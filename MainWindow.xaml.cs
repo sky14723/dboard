@@ -52,8 +52,7 @@ public partial class MainWindow : Window
         TextColor.SelectedIndex = PenColor.SelectedIndex = MarkerColor.SelectedIndex = 0;
         BackgroundMode.SelectedIndex = InkTool.SelectedIndex = PenStyle.SelectedIndex = 0;
         EraserSize.SelectedIndex = 1;
-        CameraNumber.ItemsSource = Enumerable.Range(1, 8).Select(number => $"카메라 {number}");
-        CameraNumber.SelectedIndex = 0;
+        cameraDeviceTimer.Tick += (_, _) => RefreshCameras();
 
         ready = true;
         StateChanged += (_, _) =>
@@ -74,7 +73,7 @@ public partial class MainWindow : Window
         if (e.Cancel)
             return;
 
-        StopCamera();
+        LeaveCameraMode();
         ExitOverlay();
     }
 
@@ -94,7 +93,7 @@ public partial class MainWindow : Window
     private void ShowMode(Mode next)
     {
         if (mode == Mode.Camera && next != mode)
-            StopCamera();
+            LeaveCameraMode();
         if (mode == Mode.Touch && next != mode)
             ExitOverlay();
 
@@ -115,8 +114,11 @@ public partial class MainWindow : Window
             KeyboardBoard.Focus();
         if (next == Mode.Touch)
             ApplyBackground();
-        if (next == Mode.Camera && cameraTask is null)
-            StartCamera();
+        if (next == Mode.Camera && !cameraDeviceTimer.IsEnabled)
+        {
+            RefreshCameras(reconnect: true);
+            cameraDeviceTimer.Start();
+        }
     }
 
     private static Visibility VisibilityFor(bool visible) =>

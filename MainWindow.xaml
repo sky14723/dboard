@@ -1,7 +1,7 @@
 ﻿<Window x:Class="DBoard.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="DBoard" Width="1180" Height="760" MinWidth="650" MinHeight="420"
+    Title="DBoard" Icon="Assets/DBoard.ico" Width="1180" Height="760" MinWidth="650" MinHeight="420"
     WindowStartupLocation="CenterScreen" FontFamily="{StaticResource AppFont}"
     Background="#EDF2F3" PreviewKeyDown="WindowKeyDown">
   <DockPanel>
@@ -65,7 +65,8 @@
       </DockPanel>
       <DockPanel x:Name="CameraPage" Visibility="Collapsed" Margin="16">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-          <ComboBox x:Name="CameraNumber" Width="110" SelectionChanged="SelectCamera" ToolTip="카메라 선택"/>
+          <ComboBox x:Name="CameraPicker" Width="230" DisplayMemberPath="Name"
+                    IsEnabled="False" SelectionChanged="SelectCamera" ToolTip="연결된 USB 카메라"/>
           <Button Content="다시 연결" Click="ReconnectCamera"/>
           <Button x:Name="ZoomOut" Content="줌 −" Tag="-1" Click="ChangeZoom" IsEnabled="False"/>
           <TextBlock x:Name="ZoomValue" Text="100%" VerticalAlignment="Center" Margin="4,0,12,4"/>

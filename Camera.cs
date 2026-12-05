@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using OpenCvSharp;
 
@@ -11,6 +13,9 @@ namespace DBoard;
 public partial class MainWindow
 {
     private readonly SemaphoreSlim cameraGate = new(1);
+    private readonly DispatcherTimer cameraDeviceTimer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private UsbCamera[] cameras = [];
+    private bool updatingCameraPicker;
     private CancellationTokenSource? cameraCancellation;
     private Task? cameraTask;
     private int focusRequested;
@@ -20,20 +25,70 @@ public partial class MainWindow
 
     private void SelectCamera(object sender, SelectionChangedEventArgs e)
     {
-        if (ready && mode == Mode.Camera)
-            StartCamera();
+        if (ready && mode == Mode.Camera && !updatingCameraPicker && CameraPicker.SelectedItem is UsbCamera camera)
+            StartCamera(camera);
     }
 
-    private void ReconnectCamera(object sender, RoutedEventArgs e) => StartCamera();
+    private void ReconnectCamera(object sender, RoutedEventArgs e) => RefreshCameras(reconnect: true);
 
-    private void StartCamera()
+    private void RefreshCameras(bool reconnect = false)
+    {
+        UsbCamera[] connected;
+        try
+        {
+            connected = CameraDevices.FindUsbCameras();
+        }
+        catch (COMException)
+        {
+            if (reconnect || cameras.Length == 0)
+                CameraStatus.Text = "Windows에서 USB 카메라 목록을 확인할 수 없습니다.";
+            return;
+        }
+
+        var previous = CameraPicker.SelectedItem as UsbCamera;
+        if (!cameras.SequenceEqual(connected))
+        {
+            cameras = connected;
+            updatingCameraPicker = true;
+            try
+            {
+                CameraPicker.ItemsSource = cameras;
+                CameraPicker.SelectedItem = cameras.FirstOrDefault(camera =>
+                    string.Equals(camera.Path, previous?.Path, StringComparison.OrdinalIgnoreCase))
+                    ?? cameras.FirstOrDefault();
+                CameraPicker.IsEnabled = cameras.Length > 0;
+            }
+            finally
+            {
+                updatingCameraPicker = false;
+            }
+        }
+
+        if (CameraPicker.SelectedItem is not UsbCamera selected)
+        {
+            if (previous is not null || reconnect)
+                StopCamera();
+            CameraStatus.Text = "연결된 USB 카메라가 없습니다.";
+        }
+        else if (reconnect || selected != previous)
+        {
+            StartCamera(selected);
+        }
+    }
+
+    private void LeaveCameraMode()
+    {
+        cameraDeviceTimer.Stop();
+        StopCamera();
+    }
+
+    private void StartCamera(UsbCamera camera)
     {
         StopCamera();
         CameraStatus.Text = "카메라 연결 중…";
         var cancellation = new CancellationTokenSource();
         cameraCancellation = cancellation;
-        int index = CameraNumber.SelectedIndex;
-        cameraTask = Task.Run(() => StreamCamera(index, cancellation.Token));
+        cameraTask = Task.Run(() => StreamCamera(camera.CaptureIndex, cancellation.Token));
     }
 
     private void StopCamera()
@@ -70,7 +125,7 @@ public partial class MainWindow
 
                 if (!capture.IsOpened())
                 {
-                    await ReportCamera("카메라를 열 수 없습니다. USB 연결을 확인하거나 다른 카메라 번호를 선택하세요.", token);
+                    await ReportCamera("카메라를 열 수 없습니다. USB 연결을 확인하거나 다른 카메라를 선택하세요.", token);
                     return;
                 }
 
