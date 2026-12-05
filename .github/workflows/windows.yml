@@ -1,0 +1,25 @@
+﻿name: DBoard Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish Windows x64
+        run: dotnet publish DBoard.csproj -c Release -r win-x64 --self-contained true -o artifacts/DBoard
+      - name: Upload Windows app
+        uses: actions/upload-artifact@v4
+        with:
+          name: DBoard-Windows-x64
+          path: artifacts/DBoard/
+          if-no-files-found: error

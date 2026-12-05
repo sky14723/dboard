@@ -1,0 +1,234 @@
+﻿using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using OpenCvSharp;
+
+namespace DBoard;
+
+public partial class MainWindow
+{
+    private readonly SemaphoreSlim cameraGate = new(1);
+    private CancellationTokenSource? cameraCancellation;
+    private Task? cameraTask;
+    private int focusRequested;
+    private int zoom = 100;
+    private int rotation;
+    private BitmapSource? lastFrame;
+
+    private void SelectCamera(object sender, SelectionChangedEventArgs e)
+    {
+        if (ready && mode == Mode.Camera)
+            StartCamera();
+    }
+
+    private void ReconnectCamera(object sender, RoutedEventArgs e) => StartCamera();
+
+    private void StartCamera()
+    {
+        StopCamera();
+        CameraStatus.Text = "카메라 연결 중…";
+        var cancellation = new CancellationTokenSource();
+        cameraCancellation = cancellation;
+        int index = CameraNumber.SelectedIndex;
+        cameraTask = Task.Run(() => StreamCamera(index, cancellation.Token));
+    }
+
+    private void StopCamera()
+    {
+        if (cameraCancellation is { } cancellation)
+        {
+            cancellation.Cancel();
+            if (cameraTask is { } task)
+                _ = task.ContinueWith(_ => cancellation.Dispose(), TaskScheduler.Default);
+            else
+                cancellation.Dispose();
+        }
+
+        cameraCancellation = null;
+        cameraTask = null;
+        Interlocked.Exchange(ref focusRequested, 0);
+        lastFrame = null;
+        CameraImage.Source = null;
+        SetCameraControls(false);
+    }
+
+    private async Task StreamCamera(int index, CancellationToken token)
+    {
+        try
+        {
+            await cameraGate.WaitAsync(token);
+            try
+            {
+                using var capture = new VideoCapture(index, VideoCaptureAPIs.DSHOW);
+                using var frame = new Mat();
+                using var converted = new Mat();
+                int missingFrames = 0;
+                bool receivedFrame = false;
+
+                if (!capture.IsOpened())
+                {
+                    await ReportCamera("카메라를 열 수 없습니다. USB 연결을 확인하거나 다른 카메라 번호를 선택하세요.", token);
+                    return;
+                }
+
+                while (!token.IsCancellationRequested)
+                {
+                    if (Interlocked.Exchange(ref focusRequested, 0) == 1)
+                    {
+                        bool supported = capture.Set(VideoCaptureProperties.AutoFocus, 1);
+                        await ReportCamera(supported ? "자동초점을 켰습니다." : "이 카메라 또는 드라이버는 자동초점을 지원하지 않습니다.", token);
+                    }
+
+                    if (!capture.Read(frame) || frame.Empty())
+                    {
+                        if (++missingFrames >= 30)
+                            throw new IOException("카메라 영상이 끊겼습니다. 연결을 확인한 뒤 다시 연결하세요.");
+                        await Task.Delay(50, token);
+                        continue;
+                    }
+
+                    missingFrames = 0;
+                    Mat image = frame;
+                    if (frame.Channels() != 3)
+                    {
+                        Cv2.CvtColor(frame, converted, frame.Channels() == 4
+                            ? ColorConversionCodes.BGRA2BGR : ColorConversionCodes.GRAY2BGR);
+                        image = converted;
+                    }
+
+                    int stride = checked((int)image.Step());
+                    var preview = BitmapSource.Create(image.Width, image.Height, 96, 96, PixelFormats.Bgr24,
+                        null, image.Data, checked(stride * image.Height), stride);
+                    preview.Freeze();
+
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (token.IsCancellationRequested)
+                            return;
+
+                        lastFrame = preview;
+                        RenderCameraFrame();
+                        SetCameraControls(true);
+                        if (!receivedFrame)
+                            CameraStatus.Text = "카메라 연결됨";
+                    }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
+                    receivedFrame = true;
+                }
+            }
+            finally
+            {
+                cameraGate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested)
+                        return;
+
+                    lastFrame = null;
+                    CameraImage.Source = null;
+                    SetCameraControls(false);
+                    CameraStatus.Text = error is IOException
+                        ? error.Message : "카메라를 시작할 수 없습니다. 연결과 Windows 카메라 권한을 확인하세요.";
+                }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+            }
+        }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task ReportCamera(string status, CancellationToken token)
+    {
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (!token.IsCancellationRequested)
+                CameraStatus.Text = status;
+        }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
+    }
+
+    private void SetCameraControls(bool connected)
+    {
+        FocusButton.IsEnabled = RotateButton.IsEnabled = CaptureButton.IsEnabled = connected;
+        ZoomIn.IsEnabled = connected && zoom < 400;
+        ZoomOut.IsEnabled = connected && zoom > 100;
+    }
+
+    private void ChangeZoom(object sender, RoutedEventArgs e)
+    {
+        int direction = int.Parse((string)((Button)sender).Tag);
+        zoom = Math.Clamp(zoom + 25 * direction, 100, 400);
+        ZoomValue.Text = $"{zoom}%";
+        RenderCameraFrame();
+        SetCameraControls(lastFrame is not null);
+    }
+
+    private void AutoFocus(object sender, RoutedEventArgs e) => Interlocked.Exchange(ref focusRequested, 1);
+
+    private void RotateCamera(object sender, RoutedEventArgs e)
+    {
+        rotation = (rotation + 90) % 360;
+        RenderCameraFrame();
+    }
+
+    private void RenderCameraFrame()
+    {
+        if (lastFrame is not { } frame)
+            return;
+
+        if (zoom > 100)
+        {
+            int width = Math.Max(1, frame.PixelWidth * 100 / zoom);
+            int height = Math.Max(1, frame.PixelHeight * 100 / zoom);
+            frame = new CroppedBitmap(frame, new Int32Rect((frame.PixelWidth - width) / 2,
+                (frame.PixelHeight - height) / 2, width, height));
+        }
+
+        if (rotation != 0)
+            frame = new TransformedBitmap(frame, new RotateTransform(rotation));
+        CameraImage.Source = frame;
+    }
+
+    private void CaptureCamera(object sender, RoutedEventArgs e)
+    {
+        if (CameraImage.Source is not BitmapSource source)
+            return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "실물화상기 캡처 저장",
+            Filter = "PNG 이미지 (*.png)|*.png",
+            DefaultExt = ".png",
+            FileName = $"DBoard-{DateTime.Now:yyyyMMdd-HHmmss}.png"
+        };
+
+        if (dialog.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(source));
+            using var file = File.Create(dialog.FileName);
+            encoder.Save(file);
+            CameraStatus.Text = "캡처를 저장했습니다.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            CameraStatus.Text = $"캡처를 저장할 수 없습니다. {error.Message}";
+        }
+    }
+}
