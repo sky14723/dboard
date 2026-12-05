@@ -170,6 +170,8 @@ public static class DBoardWindowProbe
         }
         if(edit==IntPtr.Zero) return false;
         SendText(edit,0x000c,IntPtr.Zero,path);
+        var value=new StringBuilder(2048);GetWindowText(edit,value,value.Capacity);
+        Console.WriteLine("Picker filename: "+value);
         Key(dialog,0x0d);
         return true;
     }

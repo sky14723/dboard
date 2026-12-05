@@ -159,6 +159,7 @@ try {
     'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
 } finally {
+    Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'dboard*' -File | Select-Object Name,Length | Format-Table | Out-Host
     # Only stop processes started by this smoke test; no user sessions or other installations.
     foreach ($processId in $started) {
         Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue

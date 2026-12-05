@@ -26,6 +26,7 @@ public partial class App : Application
     private Guid activeLogId;
     private int handlingFatalError;
     internal DispatcherQueue Queue { get; } = DispatcherQueue.GetForCurrentThread();
+    internal void LogOperation(string name,string message) => CrashLog.Append(activeLogId,name,message);
 
     public App()
     {

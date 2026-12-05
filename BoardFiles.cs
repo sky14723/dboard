@@ -105,7 +105,7 @@ public sealed partial class MainWindow
             ink.Dirty = false;
             return true;
         }
-        catch (Exception error) { await ShowErrorAsync(Texts.Format("BoardFileError",error.Message)); return false; }
+        catch (Exception error) { ((App)Application.Current).LogOperation("PNG export",error.ToString()); await ShowErrorAsync(Texts.Format("BoardFileError",error.Message)); return false; }
     }
 
     private static bool IsText(string path) => Path.GetExtension(path).Equals(".txt",StringComparison.OrdinalIgnoreCase);
