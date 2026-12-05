@@ -147,6 +147,7 @@ try {
     [DBoardWindowProbe]::Key($boardWindow,0x4f,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$projectFile) } 'Editable board open picker could not be filled.'
     Wait-For { [DBoardWindowProbe]::HasGradientShape($boardWindow) } 'Loaded gradient shapes were not rendered.'
+    Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32770') -eq [IntPtr]::Zero } 'Editable board picker did not close.'
     [DBoardWindowProbe]::Key($boardWindow,0x53,$true,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$roundtripFile) } 'Save-as picker could not be filled.'
     Wait-For { Test-Path -LiteralPath $roundtripFile } 'Edited board did not round-trip.'

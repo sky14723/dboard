@@ -36,6 +36,7 @@ public sealed partial class MainWindow
 
     private async Task<bool> SaveInkDocumentAsync(bool saveAs=false)
     {
+        ((App)Application.Current).LogOperation("Save board",$"SaveAs={saveAs}, busy={fileBusy}");
         if(ink is null || fileBusy) return false;
         fileBusy=true;overlay?.Hide();
         try

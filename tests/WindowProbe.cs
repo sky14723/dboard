@@ -142,6 +142,8 @@ public static class DBoardWindowProbe
     public static void Key(IntPtr hwnd,byte key,bool control=false,bool shift=false)
     {
         SetForegroundWindow(hwnd);
+        // Let the native picker finish returning activation/focus to its WinUI owner.
+        System.Threading.Thread.Sleep(150);
         if(control) keybd_event(0x11,0,0,UIntPtr.Zero);
         if(shift) keybd_event(0x10,0,0,UIntPtr.Zero);
         keybd_event(key,0,0,UIntPtr.Zero);keybd_event(key,0,2,UIntPtr.Zero);
