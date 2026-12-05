@@ -36,6 +36,14 @@ function Send-Mode([byte]$Mode) {
 try {
     $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
     $started.Add($tray.Id)
+    $launcherNames = [string[]]@($english.LauncherTitle,$korean.LauncherTitle)
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not appear.'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$launcherNames))
+    Wait-For {
+        (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue) -and [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -eq [IntPtr]::Zero
+    } 'Closing the launcher terminated the tray or failed to hide it.'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Hidden launcher did not reopen.'
     $modePids = @{}
     foreach ($mode in 1,2,3) {
         Send-Mode $mode
