@@ -181,7 +181,7 @@ public sealed partial class MainWindow : Window
             Background = new SolidColorBrush(Color.FromArgb(255,18,51,50)), Foreground = new SolidColorBrush(Colors.White),
             IsSpellCheckEnabled = false, AcceptsReturn = true
         };
-        keyboardBoard.TextChanged += (_, _) => keyboardEdited = true;
+        keyboardBoard.TextChanged += (_, _) => TrackKeyboardEdit();
         Body.Children.Add(keyboardBoard);
         var format = keyboardBoard.Document.GetDefaultCharacterFormat();
         format.Size = 48;
@@ -194,7 +194,7 @@ public sealed partial class MainWindow : Window
     {
         action(keyboardBoard!.Document.Selection.CharacterFormat);
         keyboardBoard.Focus(FocusState.Programmatic);
-        keyboardEdited = true;
+        TrackKeyboardEdit();
     }
 
     private void BuildInk()

@@ -9,7 +9,23 @@ public sealed partial class MainWindow
 {
     private bool keyboardEdited;
     private string? keyboardFile;
+    private string keyboardCleanText = "";
     private bool fileBusy;
+
+    private void TrackKeyboardEdit()
+    {
+        keyboardBoard!.Document.GetText(TextGetOptions.None,out var text);
+        // RichEdit raises TextChanged while it creates its initial empty paragraph and
+        // default character format. That is not an unsaved board.
+        keyboardEdited = text.TrimEnd('\r','\n').Length != 0 || keyboardCleanText.Length != 0;
+    }
+
+    private void MarkKeyboardClean()
+    {
+        keyboardBoard!.Document.GetText(TextGetOptions.None,out var text);
+        keyboardCleanText = text.TrimEnd('\r','\n');
+        keyboardEdited = false;
+    }
 
     private async Task OpenKeyboardBoardAsync()
     {
@@ -27,7 +43,7 @@ public sealed partial class MainWindow
             if (IsText(result.Path)) keyboardBoard!.Document.SetText(TextSetOptions.None,content);
             else BoardMarkdown.Read(content,keyboardBoard!.Document);
             keyboardFile = result.Path;
-            keyboardEdited = false;
+            MarkKeyboardClean();
             keyboardBoard.Focus(FocusState.Programmatic);
         }
         catch (Exception error) { await ShowErrorAsync(Texts.Format("BoardFileError",error.Message)); }
@@ -49,7 +65,7 @@ public sealed partial class MainWindow
             else content = BoardMarkdown.Write(keyboardBoard.Document);
             await AtomicSaveAsync(result.Path,temp => File.WriteAllTextAsync(temp,content));
             keyboardFile = result.Path;
-            keyboardEdited = false;
+            MarkKeyboardClean();
             return true;
         }
         catch (Exception error) { await ShowErrorAsync(Texts.Format("BoardFileError",error.Message)); return false; }
