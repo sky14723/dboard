@@ -30,15 +30,28 @@ internal static class CrashLog
         }
     }
 
-    public static string Read(Guid id)
+    public static (DateTimeOffset? Time, string? Message) ReadSummary(Guid id)
     {
         try
         {
-            return File.ReadAllText(PathFor(id));
+            using var reader = File.OpenText(PathFor(id));
+            var header = reader.ReadLine();
+            int timestampEnd = header?.IndexOf(']') ?? -1;
+            DateTimeOffset? time = timestampEnd > 1 &&
+                DateTimeOffset.TryParseExact(header!.AsSpan(1, timestampEnd - 1), "O",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp)
+                ? timestamp : null;
+
+            var message = reader.ReadLine()?.Trim();
+            if (string.IsNullOrWhiteSpace(message) || message.StartsWith(Texts.Get("ExitCode"), StringComparison.Ordinal))
+                return (time, null);
+
+            const int maxMessageLength = 240;
+            return (time, message.Length > maxMessageLength ? message[..maxMessageLength] + "…" : message);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return Texts.Get("CannotReadLog");
+            return (null, null);
         }
     }
 }

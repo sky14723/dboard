@@ -221,7 +221,6 @@ public partial class MainWindow : Window
             Background = Brushes.Transparent,
             ResizeMode = ResizeMode.NoResize,
             ShowInTaskbar = false,
-            ShowActivated = false,
             Topmost = true,
             Left = left,
             Top = top,

@@ -15,14 +15,18 @@ internal static class CrashDialog
         var restart = new Forms.TaskDialogCommandLinkButton(Texts.Get("Restart"));
         var close = new Forms.TaskDialogCommandLinkButton(Texts.Get("Close"));
         var path = CrashLog.PathFor(crash.LogId);
-        var log = CrashLog.Read(crash.LogId);
-        if (log.Length > 3600)
-            log = log[..3000] + "\n…\n" + log[^450..];
-
-        // Only the fixed log action below is rendered as a hyperlink.
-        log = log.Replace("&", "&&").Replace("<a", "<\u200Ba", StringComparison.OrdinalIgnoreCase);
+        var (time, message) = CrashLog.ReadSummary(crash.LogId);
         bool hasLog = File.Exists(path);
-        string details = $"{Texts.Get("ExitCode")}: {crash.Code}\n{Texts.Get("Pid")}: {crash.Pid}\n\n{log.TrimEnd()}";
+        string details = $"{Texts.Get("ExitCode")}: {crash.Code}\n{Texts.Get("Pid")}: {crash.Pid}";
+        if (time is { } occurred)
+            details += $"\n{Texts.Get("OccurredAt")}: {occurred.ToLocalTime():G}";
+        if (message is not null)
+        {
+            // Only the fixed log action below is rendered as a hyperlink.
+            if (hasLog)
+                message = message.Replace("&", "&&").Replace("<a", "<\u200Ba", StringComparison.OrdinalIgnoreCase);
+            details += $"\n\n{message}";
+        }
         if (hasLog)
             details += $"\n\n<a href=\"log\">{Texts.Get("OpenLog")}</a>";
 

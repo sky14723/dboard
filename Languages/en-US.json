@@ -67,7 +67,7 @@
   "CannotOpenLog": "Could not open the log in the default app.",
   "Tray": "DBoard tray",
   "NotStarted": "Not started",
-  "CannotReadLog": "Could not read the saved log.",
+  "OccurredAt": "Time of error",
   "CannotListCameras": "Windows could not list USB cameras.",
   "NoCameras": "No USB camera is connected.",
   "ConnectingCamera": "Connecting to the camera…",
