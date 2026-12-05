@@ -1,5 +1,7 @@
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Security.Principal;
 
 namespace DBoard;
@@ -8,11 +10,13 @@ internal enum BoardMode : byte { Keyboard = 1, Touch, Camera }
 
 internal static class BoardModes
 {
+    public static string GetWindowTitle(BoardMode mode) => $"DBoard · {GetTitle(mode)}";
+
     public static string GetTitle(BoardMode mode) => mode switch
     {
-        BoardMode.Keyboard => "키보드 판서",
-        BoardMode.Touch => "터치 판서",
-        BoardMode.Camera => "디지털 실물화상기",
+        BoardMode.Keyboard => Texts.Get("Keyboard"),
+        BoardMode.Touch => Texts.Get("Touch"),
+        BoardMode.Camera => Texts.Get("Camera"),
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
@@ -35,6 +39,8 @@ internal static class TrayCommands
             using var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             await pipe.ConnectAsync(timeout.Token);
+            if (GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint processId))
+                ModeWindows.GrantActivation(processId);
             byte[] message = [mode is BoardMode selected ? (byte)selected : (byte)0];
             await pipe.WriteAsync(message, timeout.Token);
             await pipe.ReadExactlyAsync(message, timeout.Token);
@@ -79,9 +85,12 @@ internal static class TrayCommands
         return process.SessionId;
     }
 
+    [DllImport("kernel32.dll")]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
     private static string UserSid()
     {
         using var identity = WindowsIdentity.GetCurrent();
-        return identity.User?.Value ?? throw new InvalidOperationException("Windows 사용자 SID를 확인할 수 없습니다.");
+        return identity.User?.Value ?? throw new InvalidOperationException(Texts.Get("CannotGetSid"));
     }
 }

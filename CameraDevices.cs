@@ -71,7 +71,7 @@ internal static class CameraDevices
 
             var name = bag.Read("FriendlyName", out var label, IntPtr.Zero) == 0 &&
                 label is string friendlyName && !string.IsNullOrWhiteSpace(friendlyName)
-                ? friendlyName : $"USB 카메라 {index + 1}";
+                ? friendlyName : Texts.Format("UsbCamera", index + 1);
             return new UsbCamera(index, path, name);
         }
         catch (COMException)

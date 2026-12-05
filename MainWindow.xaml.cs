@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -34,20 +34,20 @@ public partial class MainWindow : Window
         TextSize.SelectedItem = 48;
         var colors = new Swatch[]
         {
-            new("흰색", Colors.White), new("검정", Colors.Black), new("빨강", Colors.OrangeRed),
-            new("파랑", Colors.DodgerBlue), new("초록", Colors.LimeGreen), new("노랑", Colors.Gold)
+            new(Texts.Get("White"), Colors.White), new(Texts.Get("Black"), Colors.Black), new(Texts.Get("Red"), Colors.OrangeRed),
+            new(Texts.Get("Blue"), Colors.DodgerBlue), new(Texts.Get("Green"), Colors.LimeGreen), new(Texts.Get("Yellow"), Colors.Gold)
         };
         TextColor.ItemsSource = colors;
         PenColor.ItemsSource = colors;
         MarkerColor.ItemsSource = new Swatch[]
         {
-            new("노랑", Colors.Gold), new("초록", Colors.LimeGreen), new("분홍", Colors.HotPink),
-            new("하늘", Colors.DeepSkyBlue)
+            new(Texts.Get("Yellow"), Colors.Gold), new(Texts.Get("Green"), Colors.LimeGreen), new(Texts.Get("Pink"), Colors.HotPink),
+            new(Texts.Get("SkyBlue"), Colors.DeepSkyBlue)
         };
-        BackgroundMode.ItemsSource = new[] { "블랙보드", "화이트보드", "투명" };
-        InkTool.ItemsSource = new[] { "펜", "형광펜", "지우개" };
-        PenStyle.ItemsSource = new[] { "실선", "점선", "굵은선", "둥근 선" };
-        EraserSize.ItemsSource = new[] { "지우개 소", "지우개 중", "지우개 대" };
+        BackgroundMode.ItemsSource = new[] { Texts.Get("Blackboard"), Texts.Get("Whiteboard"), Texts.Get("Transparent") };
+        InkTool.ItemsSource = new[] { Texts.Get("Pen"), Texts.Get("Marker"), Texts.Get("Eraser") };
+        PenStyle.ItemsSource = new[] { Texts.Get("Solid"), Texts.Get("Dotted"), Texts.Get("Thick"), Texts.Get("Rounded") };
+        EraserSize.ItemsSource = new[] { Texts.Get("SmallEraser"), Texts.Get("MediumEraser"), Texts.Get("LargeEraser") };
         TextColor.SelectedIndex = PenColor.SelectedIndex = MarkerColor.SelectedIndex = 0;
         BackgroundMode.SelectedIndex = InkTool.SelectedIndex = PenStyle.SelectedIndex = 0;
         EraserSize.SelectedIndex = 1;
@@ -63,7 +63,11 @@ public partial class MainWindow : Window
         KeyboardBoard.Document.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
         KeyboardBoard.Document.LineStackingStrategy = LineStackingStrategy.MaxHeight;
         ChangeInkTool(null, null);
-        ShowMode();
+        KeyboardPage.Visibility = VisibilityFor(mode == BoardMode.Keyboard);
+        TouchPage.Visibility = VisibilityFor(mode == BoardMode.Touch);
+        CameraPage.Visibility = VisibilityFor(mode == BoardMode.Camera);
+        ModeTitle.Text = BoardModes.GetTitle(mode);
+        Title = BoardModes.GetWindowTitle(mode);
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -89,26 +93,45 @@ public partial class MainWindow : Window
             return;
 
         if (!await TrayCommands.SendAsync(next))
-            MessageBox.Show(this, "트레이 프로세스에 연결할 수 없습니다.", "DBoard", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, Texts.Get("CannotContactTray"), "DBoard", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void ShowMode()
+    internal nint HandleHostMessage(nint window, int message, nint wParam, nint lParam, ref bool handled)
     {
-        KeyboardPage.Visibility = VisibilityFor(mode == BoardMode.Keyboard);
-        TouchPage.Visibility = VisibilityFor(mode == BoardMode.Touch);
-        CameraPage.Visibility = VisibilityFor(mode == BoardMode.Camera);
-        ModeTitle.Text = BoardModes.GetTitle(mode);
-        Title = $"DBoard · {ModeTitle.Text}";
+        if (message == ModeWindows.ConcealMessage)
+        {
+            handled = true;
+            LeaveCameraMode();
+            ExitOverlay();
+            Hide();
+            return 1;
+        }
+        if (message != ModeWindows.RevealMessage)
+            return 0;
+
+        handled = true;
+        bool wasHidden = !IsVisible;
+        if (wasHidden)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        if (!wasHidden)
+            return 1;
 
         if (mode == BoardMode.Keyboard)
             KeyboardBoard.Focus();
         if (mode == BoardMode.Touch)
             ApplyBackground();
         if (mode == BoardMode.Camera)
-        {
-            RefreshCameras(reconnect: true);
-            cameraDeviceTimer.Start();
-        }
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsVisible || cameraDeviceTimer.IsEnabled)
+                    return;
+
+                RefreshCameras(reconnect: true);
+                cameraDeviceTimer.Start();
+            });
+        return 1;
     }
 
     private static Visibility VisibilityFor(bool visible) =>
@@ -230,7 +253,7 @@ public partial class MainWindow : Window
         overlay = null;
         InkHost.Child = ink;
         PointerMode.IsChecked = false;
-        PointerMode.Content = "화면 조작";
+        PointerMode.Content = Texts.Get("Interact");
         PointerMode.Visibility = Visibility.Collapsed;
         Topmost = false;
         SizeToContent = SizeToContent.Manual;
@@ -260,7 +283,7 @@ public partial class MainWindow : Window
         int style = GetWindowLong(handle, extendedStyle);
         bool passThrough = PointerMode.IsChecked == true;
         SetWindowLong(handle, extendedStyle, passThrough ? style | transparent : style & ~transparent);
-        PointerMode.Content = passThrough ? "판서로 돌아가기" : "화면 조작";
+        PointerMode.Content = passThrough ? Texts.Get("BackToDrawing") : Texts.Get("Interact");
     }
 
     private void WindowKeyDown(object sender, KeyEventArgs e)

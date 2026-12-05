@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -71,7 +71,7 @@ public partial class MainWindow
             lastFrame = null;
             CameraImage.Source = null;
             SetCameraControls(false);
-            CameraStatus.Text = "카메라 연결 중…";
+            CameraStatus.Text = Texts.Get("ConnectingCamera");
             return false;
         }
     }
@@ -104,8 +104,8 @@ public partial class MainWindow
                 {
                     focused = false;
                 }
-                await ReportCamera(focused ? "자동초점을 실행했습니다."
-                    : "이 카메라 또는 드라이버는 자동초점을 지원하지 않습니다.", token);
+                await ReportCamera(focused ? Texts.Get("AutoFocusDone")
+                    : Texts.Get("AutoFocusUnsupported"), token);
             }
 
             bool toggleLed = Interlocked.Exchange(ref ledToggleRequested, 0) == 1;
@@ -114,7 +114,7 @@ public partial class MainWindow
                 bool? led = ReadOrToggleLed(controller, toggleLed);
                 await Dispatcher.InvokeAsync(() => UpdateLedButton(led), DispatcherPriority.Background, token);
                 if (toggleLed && !led.HasValue)
-                    await ReportCamera("카메라의 LED 상태를 변경할 수 없습니다.", token);
+                    await ReportCamera(Texts.Get("CannotChangeLed"), token);
                 nextLedRefresh = now + 500;
             }
 
@@ -123,7 +123,7 @@ public partial class MainWindow
             if (bitmap is null)
             {
                 if (now - lastFrameAt >= 3500)
-                    throw new IOException("Windows에서 카메라 영상 프레임을 받지 못했습니다.");
+                    throw new IOException(Texts.Get("NoFrames"));
                 continue;
             }
 
@@ -161,7 +161,7 @@ public partial class MainWindow
                 RenderCameraFrame();
                 SetCameraControls(true);
                 if (!receivedFrame)
-                    CameraStatus.Text = "카메라 연결됨";
+                    CameraStatus.Text = Texts.Get("CameraConnected");
             }, DispatcherPriority.Background, token);
             receivedFrame = true;
             lastFrameAt = now;
@@ -197,7 +197,7 @@ public partial class MainWindow
     {
         LedButton.Visibility = VisibilityFor(enabled.HasValue);
         LedButton.IsEnabled = enabled.HasValue;
-        LedButton.Content = enabled == true ? "LED 끄기" : "LED 켜기";
+        LedButton.Content = enabled == true ? Texts.Get("LedOff") : Texts.Get("LedOn");
     }
 
     private void ToggleCameraLed(object sender, RoutedEventArgs e)

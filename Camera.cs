@@ -42,7 +42,7 @@ public partial class MainWindow
         catch (COMException)
         {
             if (reconnect || cameras.Length == 0)
-                CameraStatus.Text = "Windows에서 USB 카메라 목록을 확인할 수 없습니다.";
+                CameraStatus.Text = Texts.Get("CannotListCameras");
             return;
         }
 
@@ -69,7 +69,7 @@ public partial class MainWindow
         {
             if (previous is not null || reconnect)
                 StopCamera();
-            CameraStatus.Text = "연결된 USB 카메라가 없습니다.";
+            CameraStatus.Text = Texts.Get("NoCameras");
         }
         else if (reconnect || selected != previous)
         {
@@ -86,7 +86,7 @@ public partial class MainWindow
     private void StartCamera(UsbCamera camera)
     {
         StopCamera();
-        CameraStatus.Text = "카메라 연결 중…";
+        CameraStatus.Text = Texts.Get("ConnectingCamera");
         var cancellation = new CancellationTokenSource();
         cameraCancellation = cancellation;
         cameraTask = StreamCamera(camera, cancellation.Token);
@@ -147,7 +147,7 @@ public partial class MainWindow
                     SetCameraControls(false);
                     UpdateLedButton(null);
                     CameraStatus.Text = error is IOException
-                        ? error.Message : "카메라를 시작할 수 없습니다. 연결과 Windows 카메라 권한을 확인하세요.";
+                        ? error.Message : Texts.Get("CameraStartError");
                 }, cancellationToken: token, priority: DispatcherPriority.Background);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -169,7 +169,7 @@ public partial class MainWindow
 
         if (!capture.IsOpened())
         {
-            await ReportCamera("카메라를 열 수 없습니다. USB 연결을 확인하거나 다른 카메라를 선택하세요.", token);
+            await ReportCamera(Texts.Get("CannotOpenCamera"), token);
             return;
         }
 
@@ -178,13 +178,13 @@ public partial class MainWindow
             if (Interlocked.Exchange(ref focusRequested, 0) == 1)
             {
                 bool supported = capture.Set(VideoCaptureProperties.AutoFocus, 1);
-                await ReportCamera(supported ? "자동초점을 켰습니다." : "이 카메라 또는 드라이버는 자동초점을 지원하지 않습니다.", token);
+                await ReportCamera(supported ? Texts.Get("AutoFocusOn") : Texts.Get("AutoFocusUnsupported"), token);
             }
 
             if (!capture.Read(frame) || frame.Empty())
             {
                 if (++missingFrames >= 30)
-                    throw new IOException("카메라 영상이 끊겼습니다. 연결을 확인한 뒤 다시 연결하세요.");
+                    throw new IOException(Texts.Get("CameraDisconnected"));
                 await Task.Delay(50, token);
                 continue;
             }
@@ -212,7 +212,7 @@ public partial class MainWindow
                 RenderCameraFrame();
                 SetCameraControls(true);
                 if (!receivedFrame)
-                    CameraStatus.Text = "카메라 연결됨";
+                    CameraStatus.Text = Texts.Get("CameraConnected");
             }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
             receivedFrame = true;
         }
@@ -276,8 +276,8 @@ public partial class MainWindow
 
         var dialog = new SaveFileDialog
         {
-            Title = "실물화상기 캡처 저장",
-            Filter = "PNG 이미지 (*.png)|*.png",
+            Title = Texts.Get("SaveCaptureTitle"),
+            Filter = Texts.Get("PngFilter"),
             DefaultExt = ".png",
             FileName = $"DBoard-{DateTime.Now:yyyyMMdd-HHmmss}.png"
         };
@@ -291,11 +291,11 @@ public partial class MainWindow
             encoder.Frames.Add(BitmapFrame.Create(source));
             using var file = File.Create(dialog.FileName);
             encoder.Save(file);
-            CameraStatus.Text = "캡처를 저장했습니다.";
+            CameraStatus.Text = Texts.Get("CaptureSaved");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            CameraStatus.Text = $"캡처를 저장할 수 없습니다. {error.Message}";
+            CameraStatus.Text = Texts.Format("CaptureFailed", error.Message);
         }
     }
 }

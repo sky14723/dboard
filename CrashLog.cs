@@ -1,13 +1,13 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 
 namespace DBoard;
 
 internal sealed record CrashInfo(BoardMode? Mode, int? ProcessId, int ExitCode, Guid LogId)
 {
-    public string Title => Mode is BoardMode mode ? BoardModes.GetTitle(mode) : "DBoard 트레이";
+    public string Title => Mode is BoardMode mode ? BoardModes.GetTitle(mode) : Texts.Get("Tray");
     public string Code => $"0x{unchecked((uint)ExitCode):X8}";
-    public string Pid => ProcessId?.ToString(CultureInfo.InvariantCulture) ?? "실행되지 않음";
+    public string Pid => ProcessId?.ToString(CultureInfo.InvariantCulture) ?? Texts.Get("NotStarted");
 }
 
 internal static class CrashLog
@@ -38,7 +38,7 @@ internal static class CrashLog
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return "저장된 로그를 읽을 수 없습니다.";
+            return Texts.Get("CannotReadLog");
         }
     }
 }

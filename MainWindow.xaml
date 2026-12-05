@@ -1,5 +1,6 @@
-﻿<Window x:Class="DBoard.MainWindow"
+<Window x:Class="DBoard.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:local="clr-namespace:DBoard"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="DBoard" Icon="Assets/DBoard.ico" Width="1180" Height="760" MinWidth="650" MinHeight="420"
     WindowStartupLocation="CenterScreen" FontFamily="{StaticResource AppFont}"
@@ -10,12 +11,12 @@
         <TextBlock DockPanel.Dock="Left" Text="DBoard" Foreground="White" FontSize="22"
                    FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,20,0"
                    MouseLeftButtonDown="MoveToolbar"/>
-        <Button DockPanel.Dock="Right" Content="모드 전환 ▾" Click="OpenModes" Margin="0">
+        <Button DockPanel.Dock="Right" Content="{local:Text SwitchMode}" Click="OpenModes" Margin="0">
           <Button.ContextMenu>
             <ContextMenu Placement="Bottom">
-              <MenuItem Header="키보드 판서" Tag="Keyboard" Click="SelectMode"/>
-              <MenuItem Header="터치 판서" Tag="Touch" Click="SelectMode"/>
-              <MenuItem Header="디지털 실물화상기" Tag="Camera" Click="SelectMode"/>
+              <MenuItem Header="{local:Text Keyboard}" Tag="Keyboard" Click="SelectMode"/>
+              <MenuItem Header="{local:Text Touch}" Tag="Touch" Click="SelectMode"/>
+              <MenuItem Header="{local:Text Camera}" Tag="Camera" Click="SelectMode"/>
             </ContextMenu>
           </Button.ContextMenu>
         </Button>
@@ -25,11 +26,11 @@
     <Grid>
       <DockPanel x:Name="KeyboardPage" Visibility="Collapsed" Margin="16">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-          <ComboBox x:Name="TextSize" Width="85" SelectionChanged="FormatText" ToolTip="글자 크기"/>
-          <Button Content="굵게" FontWeight="Bold" Command="EditingCommands.ToggleBold" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
-          <Button Content="기울임" FontStyle="Italic" Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
-          <Button Content="밑줄" Command="EditingCommands.ToggleUnderline" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
-          <ComboBox x:Name="TextColor" Width="112" SelectionChanged="FormatText" ToolTip="글자 색상"/>
+          <ComboBox x:Name="TextSize" Width="85" SelectionChanged="FormatText" ToolTip="{local:Text TextSize}"/>
+          <Button Content="{local:Text Bold}" FontWeight="Bold" Command="EditingCommands.ToggleBold" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
+          <Button Content="{local:Text Italic}" FontStyle="Italic" Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
+          <Button Content="{local:Text Underline}" Command="EditingCommands.ToggleUnderline" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
+          <ComboBox x:Name="TextColor" Width="112" SelectionChanged="FormatText" ToolTip="{local:Text TextColor}"/>
         </WrapPanel>
         <RichTextBox x:Name="KeyboardBoard" Padding="22" FontSize="48" BorderThickness="0"
                      Background="#123332" Foreground="White" CaretBrush="White"
@@ -39,14 +40,14 @@
         <Border DockPanel.Dock="Top" Background="#E1EBE8" Padding="12,8,4,4">
           <WrapPanel>
             <ComboBox x:Name="BackgroundMode" Width="112" SelectionChanged="ChangeBackground"
-                      ToolTip="판서 배경" AutomationProperties.Name="판서 배경"/>
-            <ToggleButton x:Name="PointerMode" Content="화면 조작" Click="TogglePointer" Visibility="Collapsed"
-                          ToolTip="아래 창에 터치와 클릭 전달 (Esc로 판서 복귀)"/>
-            <ComboBox x:Name="InkTool" Width="100" SelectionChanged="ChangeInkTool" ToolTip="판서 도구"/>
-            <ComboBox x:Name="PenStyle" Width="98" SelectionChanged="ChangeInkTool" ToolTip="펜 스타일"/>
-            <ComboBox x:Name="PenColor" Width="100" SelectionChanged="ChangeInkTool" ToolTip="펜 색상"/>
-            <ComboBox x:Name="MarkerColor" Width="100" SelectionChanged="ChangeInkTool" ToolTip="형광펜 색상"/>
-            <ComboBox x:Name="EraserSize" Width="112" SelectionChanged="ChangeInkTool" ToolTip="지우개 크기"/>
+                      ToolTip="{local:Text BoardBackground}" AutomationProperties.Name="{local:Text BoardBackground}"/>
+            <ToggleButton x:Name="PointerMode" Content="{local:Text Interact}" Click="TogglePointer" Visibility="Collapsed"
+                          ToolTip="{local:Text InteractHint}"/>
+            <ComboBox x:Name="InkTool" Width="100" SelectionChanged="ChangeInkTool" ToolTip="{local:Text InkTool}"/>
+            <ComboBox x:Name="PenStyle" Width="98" SelectionChanged="ChangeInkTool" ToolTip="{local:Text PenStyle}"/>
+            <ComboBox x:Name="PenColor" Width="100" SelectionChanged="ChangeInkTool" ToolTip="{local:Text PenColor}"/>
+            <ComboBox x:Name="MarkerColor" Width="100" SelectionChanged="ChangeInkTool" ToolTip="{local:Text MarkerColor}"/>
+            <ComboBox x:Name="EraserSize" Width="112" SelectionChanged="ChangeInkTool" ToolTip="{local:Text EraserSize}"/>
           </WrapPanel>
         </Border>
         <Border x:Name="InkHost"/>
@@ -54,16 +55,16 @@
       <DockPanel x:Name="CameraPage" Visibility="Collapsed" Margin="16">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
           <ComboBox x:Name="CameraPicker" Width="230" DisplayMemberPath="Name"
-                    IsEnabled="False" SelectionChanged="SelectCamera" ToolTip="연결된 USB 카메라"/>
-          <Button Content="다시 연결" Click="ReconnectCamera"/>
-          <Button x:Name="ZoomOut" Content="줌 −" Tag="-1" Click="ChangeZoom" IsEnabled="False"/>
+                    IsEnabled="False" SelectionChanged="SelectCamera" ToolTip="{local:Text ConnectedCameras}"/>
+          <Button Content="{local:Text Reconnect}" Click="ReconnectCamera"/>
+          <Button x:Name="ZoomOut" Content="{local:Text ZoomOut}" Tag="-1" Click="ChangeZoom" IsEnabled="False"/>
           <TextBlock x:Name="ZoomValue" Text="100%" VerticalAlignment="Center" Margin="4,0,12,4"/>
-          <Button x:Name="ZoomIn" Content="줌 +" Tag="1" Click="ChangeZoom" IsEnabled="False"/>
-          <Button x:Name="FocusButton" Content="자동초점" Click="AutoFocus" IsEnabled="False"/>
-          <Button x:Name="LedButton" Content="LED 켜기" Click="ToggleCameraLed"
-                  Visibility="Collapsed" IsEnabled="False" ToolTip="교재를 비추는 조명 LED"/>
-          <Button x:Name="RotateButton" Content="회전 ↻" Click="RotateCamera" IsEnabled="False"/>
-          <Button x:Name="CaptureButton" Content="캡처 저장" Click="CaptureCamera" IsEnabled="False"/>
+          <Button x:Name="ZoomIn" Content="{local:Text ZoomIn}" Tag="1" Click="ChangeZoom" IsEnabled="False"/>
+          <Button x:Name="FocusButton" Content="{local:Text AutoFocus}" Click="AutoFocus" IsEnabled="False"/>
+          <Button x:Name="LedButton" Content="{local:Text LedOn}" Click="ToggleCameraLed"
+                  Visibility="Collapsed" IsEnabled="False" ToolTip="{local:Text LedHint}"/>
+          <Button x:Name="RotateButton" Content="{local:Text Rotate}" Click="RotateCamera" IsEnabled="False"/>
+          <Button x:Name="CaptureButton" Content="{local:Text Capture}" Click="CaptureCamera" IsEnabled="False"/>
         </WrapPanel>
         <TextBlock x:Name="CameraStatus" DockPanel.Dock="Bottom" Margin="0,8,0,0"
                    Foreground="#284744" TextWrapping="Wrap"/>

@@ -1,6 +1,7 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace DBoard;
@@ -14,12 +15,13 @@ public partial class App : Application
     private Process? parent;
     private bool worker;
     private Guid activeLogId;
-    private string logContext = "트레이";
+    private string logContext = Texts.Get("Tray");
     private int handlingFatalError;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        System.Windows.Forms.Application.EnableVisualStyles();
         activeLogId = logId;
         DispatcherUnhandledException += (_, args) =>
         {
@@ -96,15 +98,15 @@ public partial class App : Application
         var window = new MainWindow(mode);
         MainWindow = window;
         window.Closed += (_, _) => Shutdown();
-        window.Show();
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+        HwndSource.FromHwnd(handle).AddHook(window.HandleHostMessage);
     }
 
     private void ShowTrayError(CrashInfo crash)
     {
         worker = true;
         activeLogId = crash.LogId;
-        var window = new CrashWindow(crash);
-        if (window.ShowDialog() == true)
+        if (CrashDialog.Show(crash))
             StartProcess()?.Dispose();
         Shutdown();
     }
@@ -114,7 +116,7 @@ public partial class App : Application
         if (Interlocked.Exchange(ref handlingFatalError, 1) != 0)
             return;
 
-        CrashLog.Append(activeLogId, $"{logContext} · PID {Environment.ProcessId}", error?.ToString() ?? "알 수 없는 오류");
+        CrashLog.Append(activeLogId, $"{logContext} · PID {Environment.ProcessId}", error?.ToString() ?? Texts.Get("UnknownError"));
         if (!worker)
         {
             try
@@ -124,7 +126,7 @@ public partial class App : Application
             }
             catch (Exception startError)
             {
-                CrashLog.Append(activeLogId, "오류창 실행 실패", startError.ToString());
+                CrashLog.Append(activeLogId, Texts.Get("CannotShowError"), startError.ToString());
             }
         }
 
@@ -133,7 +135,7 @@ public partial class App : Application
 
     internal static Process? StartProcess(params string[] args)
     {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("DBoard 실행 파일 경로를 확인할 수 없습니다.");
+        var executable = Environment.ProcessPath ?? throw new InvalidOperationException(Texts.Get("CannotFindExecutable"));
         var start = new ProcessStartInfo(executable) { UseShellExecute = false };
         foreach (var arg in args)
             start.ArgumentList.Add(arg);
