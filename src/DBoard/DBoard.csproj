@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <RootNamespace>DBoard</RootNamespace>
+    <AssemblyName>DBoard</AssemblyName>
+    <!-- Release builds override this from the git tag (v1.2.3 -> 1.2.3). -->
+    <Version>1.0.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- WinUI 3, unpackaged, no separate runtime install needed -->
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+
+    <!-- Native AOT: fast startup, no JIT, smaller memory footprint -->
+    <PublishAot>true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <!-- Program.cs is the entry point so the exe can also run as the crash watchdog -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <ApplicationIcon>Assets\DBoard.ico</ApplicationIcon>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\DBoard.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Licenses\*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Languages\en-US.json" LogicalName="DBoard.LanguageFallback" />
+    <None Update="Languages\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <PackageReference Include="Markdig" Version="1.6.0" />
+  </ItemGroup>
+  <Target Name="RemoveWinmdFromPublish" AfterTargets="Publish">
+    <ItemGroup><_PublishedWinmd Include="$(PublishDir)**\*.winmd" /></ItemGroup>
+    <Delete Files="@(_PublishedWinmd)" />
+  </Target>
+  <Target Name="TrimSystemTranslations" AfterTargets="Publish">
+    <ItemGroup>
+      <_UnusedMui Include="$(PublishDir)**\*.mui" Exclude="$(PublishDir)en-US\**;$(PublishDir)ko-KR\**" />
+    </ItemGroup>
+    <Delete Files="@(_UnusedMui)" />
+  </Target>
+</Project>

@@ -1,0 +1,417 @@
+using Microsoft.UI;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+using Windows.UI;
+using Windows.Graphics;
+
+namespace DBoard;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly BoardMode mode;
+    private RichEditBox? keyboardBoard;
+    private BoardInk? ink;
+    private readonly List<Color> colors =
+    [
+        Colors.White, Colors.Black, Colors.OrangeRed, Colors.DodgerBlue, Colors.LimeGreen, Colors.Gold, Colors.MediumPurple
+    ];
+    private int boardBackgroundMode;
+    private int selectedInkTool;
+    private int selectedPenStyle;
+    private int selectedPenColor;
+    private int selectedMarkerColor;
+    private int selectedEraserSize = 1;
+
+    private OverlayWindow? overlay;
+    private RectInt32 normalBounds;
+    private bool ready;
+    private bool revealed;
+    private bool closeConfirmed;
+    private bool closeDialogOpen;
+    private bool boardFullScreen;
+    private bool boardPresentationInitialized;
+    private bool restoreBoardFullScreen;
+    private RectInt32 windowedBoardBounds;
+
+    internal MainWindow(BoardMode mode)
+    {
+        this.mode = mode;
+        InitializeComponent();
+        Title = BoardModes.GetWindowTitle(mode);
+        TitleText.Text = Title;
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        TitleBar.Loaded += (_, _) => UpdateInsets();
+        AppWindow.Changed += (_, _) => {UpdateInsets();if(mode==BoardMode.Touch) UpdatePaletteLayout();};
+        AppWindow.Resize(new SizeInt32(1180, 760));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
+        if (Appearance.UseMica(this)) Root.Background = new SolidColorBrush(Colors.Transparent);
+        Appearance.Register(this);
+        SwitchButton.Label = Texts.Get("SwitchMode");
+        ThemeButton.Label = Texts.Get("Theme");
+        BuildModeMenu();
+        foreach (var theme in Enum.GetValues<AppThemeChoice>())
+        {
+            var item = new MenuFlyoutItem { Text = Texts.Get("Theme" + theme), Tag = theme };
+            item.Click += (_, _) => Appearance.SetTheme((AppThemeChoice)item.Tag);
+            ThemeMenu.Items.Add(item);
+        }
+
+        if (mode == BoardMode.Keyboard) BuildKeyboard();
+        else if (mode == BoardMode.Touch) BuildInk();
+        else BuildCamera();
+        ready = true;
+        Root.ActualThemeChanged += (_,_) => { if (mode == BoardMode.Touch) RefreshInkPalette(); };
+
+        AppWindow.Closing += async (_, args) =>
+        {
+            if (closeConfirmed) return;
+            args.Cancel = true;
+            if(fileBusy) return;
+            if (closeDialogOpen) return;
+            closeDialogOpen = true;
+            RectInt32? compactBounds = null;
+            try
+            {
+                if (overlay is not null)
+                {
+                    compactBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+                    overlay.Hide();
+                    AppWindow.MoveAndResize(normalBounds);
+                }
+                Activate(); // A board can be hidden when the tray requests an exit.
+                if (await ConfirmCloseAsync())
+                {
+                    closeConfirmed = true;
+                    LeaveCameraMode();
+                    ExitOverlay();
+                    DispatcherQueue.TryEnqueue(Close);
+                }
+            }
+            finally
+            {
+                closeDialogOpen = false;
+                if (!closeConfirmed && overlay is not null && compactBounds is {} bounds)
+                {
+                    AppWindow.MoveAndResize(bounds);
+                    overlay.Show();
+                    Activate();
+                }
+            }
+        };
+        Closed += (_, _) =>
+        {
+            LeaveCameraMode();
+            ExitOverlay();
+            ink?.Dispose();
+        };
+        Root.Loaded += (_, _) =>
+        {
+            var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.Escape };
+            escape.Invoked += (_, e) =>
+            {
+                if (overlay is not null && overlay.PassThrough) { TogglePointer(); e.Handled = true; }
+                else if (boardFullScreen) { SetBoardFullScreen(false); e.Handled = true; }
+            };
+            Root.KeyboardAccelerators.Add(escape);
+            var fullScreen = new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.F11};
+            fullScreen.Invoked += (_, e) => { if(overlay is null) SetBoardFullScreen(!boardFullScreen); e.Handled=true; };
+            Root.KeyboardAccelerators.Add(fullScreen);
+            if (mode == BoardMode.Touch)
+            {
+                var insertPicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.I, Modifiers=VirtualKeyModifiers.Control };
+                insertPicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await InsertPictureAsync();};
+                Root.KeyboardAccelerators.Add(insertPicture);
+                var savePicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.S, Modifiers=VirtualKeyModifiers.Control };
+                savePicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await SaveInkDocumentAsync();};
+                Root.KeyboardAccelerators.Add(savePicture);
+                var openBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.O,Modifiers=VirtualKeyModifiers.Control};
+                openBoard.Invoked+=async (_,e)=>{e.Handled=true;await OpenInkDocumentAsync();};Root.KeyboardAccelerators.Add(openBoard);
+                var exportBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.E,Modifiers=VirtualKeyModifiers.Control};
+                exportBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkImageAsync();};Root.KeyboardAccelerators.Add(exportBoard);
+                var saveAsBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.S,Modifiers=VirtualKeyModifiers.Control|VirtualKeyModifiers.Shift};
+                saveAsBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkDocumentAsync(true);};Root.KeyboardAccelerators.Add(saveAsBoard);
+                var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+                {
+                    Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
+                };
+                transparent.Invoked += (_, e) =>
+                {
+                    SetBoardBackground(overlay is null ? 2 : 0);
+                    e.Handled = true;
+                };
+                Root.KeyboardAccelerators.Add(transparent);
+                ToolTipService.SetToolTip(inkPaletteHost, Texts.Get("TransparentShortcut"));
+            }
+        };
+    }
+
+    private void UpdateInsets()
+    {
+        TitleText.Margin = new Thickness(16 + AppWindow.TitleBar.LeftInset, 0, Math.Max(140, AppWindow.TitleBar.RightInset), 0);
+    }
+
+    internal bool HandleHostMessage(uint message)
+    {
+        if (message == ModeWindows.ConcealMessage)
+        {
+            LeaveCameraMode();
+            ExitOverlay();
+            AppWindow.Hide();
+            revealed = false;
+            return true;
+        }
+        if (message != ModeWindows.RevealMessage) return false;
+        if (revealed) return true;
+        Appearance.ApplyCurrent(this);
+        AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
+        Activate();
+        revealed = true;
+        keyboardBoard?.Focus(FocusState.Programmatic);
+        if (mode == BoardMode.Touch)
+        {
+            if(!boardPresentationInitialized) {boardPresentationInitialized=true;SetBoardFullScreen(true);}
+            ApplyBackground();
+        }
+        if (mode == BoardMode.Camera) StartCameraMode();
+        return true;
+    }
+
+    private void BuildModeMenu()
+    {
+        foreach (var next in Enum.GetValues<BoardMode>())
+        {
+            var item = new MenuFlyoutItem { Text = BoardModes.GetTitle(next), IsEnabled = next != mode };
+            item.Click += async (_, _) =>
+            {
+                if (!await TrayCommands.SendAsync(next)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+            };
+            ModeMenu.Items.Add(item);
+        }
+    }
+
+    private AppBarButton AddButton(string key, string glyph, Action action)
+    {
+        var button = new AppBarButton { Label = Texts.Get(key), Icon = new FontIcon { Glyph = glyph } };
+        button.Click += (_, _) => action();
+        Toolbar.PrimaryCommands.Add(button);
+        return button;
+    }
+
+    private ComboBox AddPicker(string key, object values, int selected, Action<ComboBox> change, double width = 110)
+    {
+        var picker = new ComboBox { ItemsSource = values, SelectedIndex = selected, Width = width, Margin = new Thickness(4, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center, PlaceholderText = Texts.Get(key) };
+        AutomationProperties.SetName(picker, Texts.Get(key));
+        ToolTipService.SetToolTip(picker, Texts.Get(key));
+        picker.SelectionChanged += (_, _) => { if (ready) change(picker); };
+        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = picker });
+        return picker;
+    }
+
+    private void BuildKeyboard()
+    {
+        AddButton("OpenBoard", "\uE8E5", () => _ = OpenKeyboardBoardAsync());
+        AddButton("SaveBoard", "\uE74E", () => _ = SaveKeyboardBoardAsync());
+        Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        AddPicker("TextSize", new[] {24,36,48,60,72,96}, 2, picker =>
+        {
+            keyboardBoard!.Document.Selection.CharacterFormat.Size = Convert.ToSingle(picker.SelectedItem);
+            keyboardBoard.Focus(FocusState.Programmatic);
+        }, 85);
+        AddButton("Bold", "\uE8DD", () => FormatSelection(f => f.Bold = f.Bold == FormatEffect.On ? FormatEffect.Off : FormatEffect.On));
+        AddButton("Italic", "\uE8DB", () => FormatSelection(f => f.Italic = f.Italic == FormatEffect.On ? FormatEffect.Off : FormatEffect.On));
+        AddButton("Underline", "\uE8DC", () => FormatSelection(f => f.Underline = f.Underline == UnderlineType.None ? UnderlineType.Single : UnderlineType.None));
+        AddPicker("TextColor", ColorNames(), 0, picker => FormatSelection(f => f.ForegroundColor = colors[picker.SelectedIndex]));
+        keyboardBoard = new RichEditBox
+        {
+            FontSize = 48, Padding = new Thickness(24), BorderThickness = new Thickness(0),
+            Background = new SolidColorBrush(Color.FromArgb(255,18,51,50)), Foreground = new SolidColorBrush(Colors.White),
+            IsSpellCheckEnabled = false, AcceptsReturn = true
+        };
+        // RichEdit's visual states replace Background/Foreground with theme resources.
+        // Keep the board palette in every interactive state, including high contrast.
+        var boardBackground = new SolidColorBrush(Color.FromArgb(255,18,51,50));
+        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
+        {
+            keyboardBoard.Resources["TextControlBackground" + state] = boardBackground;
+            keyboardBoard.Resources["TextControlForeground" + state] = new SolidColorBrush(Colors.White);
+            keyboardBoard.Resources["TextControlBorderBrush" + state] = new SolidColorBrush(Colors.Transparent);
+        }
+        keyboardBoard.TextChanged += (_, _) => TrackKeyboardEdit();
+        Body.Children.Add(keyboardBoard);
+        var format = keyboardBoard.Document.GetDefaultCharacterFormat();
+        format.Size = 48;
+        format.ForegroundColor = Colors.White;
+        keyboardBoard.Document.SetDefaultCharacterFormat(format);
+    }
+
+    private string[] ColorNames() => new[] {"White","Black","Red","Blue","Green","Yellow","Purple"}.Select(Texts.Get).ToArray();
+    private void FormatSelection(Action<ITextCharacterFormat> action)
+    {
+        action(keyboardBoard!.Document.Selection.CharacterFormat);
+        keyboardBoard.Focus(FocusState.Programmatic);
+        TrackKeyboardEdit();
+    }
+
+    private void BuildInk()
+    {
+        ink = new BoardInk();
+        LoadInkPreferences();
+        Root.SizeChanged+=(_,_)=>UpdatePaletteLayout();
+        Root.Loaded+=(_,_)=>{UpdatePaletteLayout();if(Root.XamlRoot is {} root) root.Changed+=(_,_)=>UpdatePaletteLayout();};
+        ink.ToolsRequested += ShowInkPalette;
+        Body.Padding = new Thickness(0);
+        Grid.SetRow(Body,1);
+        Grid.SetRowSpan(Body,2);
+        // Draw under the compact toolbar; the toolbar itself keeps normal XAML hit testing.
+        Root.Children.Remove(Body);
+        Root.Children.Insert(0,Body);
+        Toolbar.HorizontalAlignment=HorizontalAlignment.Center;
+        Toolbar.IsDynamicOverflowEnabled=false;
+        Toolbar.Background=new SolidColorBrush(Colors.Transparent);
+        Body.Children.Add(ink.View);
+        inkPaletteHost = CreateInkPalette();
+        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = inkPaletteHost });
+        ChangeInkTool();
+    }
+
+    private void ChangeInkTool()
+    {
+        if (ink is null) return;
+        bool marker = selectedInkTool == 1;
+        Color[] markers = [Colors.Gold, Colors.LimeGreen, Colors.HotPink, Colors.DeepSkyBlue];
+        ink.Color = marker ? (selectedMarkerColor<0?customMarkerColor:markers[selectedMarkerColor]) : PenColor(activePen);
+        ink.PenKind=activePen;
+        ink.Tool = selectedInkTool;
+        ink.PenStyle = marker ? 0 : selectedPenStyle;
+        ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? 12 : penWidths[activePen];
+        ink.EraserSize = selectedEraserSize switch { 0 => 14, 2 => 58, _ => 30 };
+        RefreshInkPalette();
+    }
+
+    private void SetBoardBackground(int value)
+    {
+        if(boardBackgroundMode!=value && ink is not null) ink.Dirty=true;
+        boardBackgroundMode = value;
+        ApplyBackground();
+    }
+
+    private void ApplyBackground()
+    {
+        if (ink is null) return;
+        bool white = boardBackgroundMode == 1;
+        ink.Background = white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
+        if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
+        if (boardBackgroundMode == 2) EnterOverlay();
+        else ExitOverlay();
+        ChangeInkTool();
+        ink.Invalidate();
+    }
+
+    private void EnterOverlay()
+    {
+        if (overlay is not null || ink is null) return;
+        normalBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        restoreBoardFullScreen=boardFullScreen;
+        if(boardFullScreen)
+        {
+            SetBoardFullScreen(false);
+            normalBounds=new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        }
+        overlay = new OverlayWindow(ink, AppWindow);
+        overlay.CommandSelected += ExecuteOverlayCommand;
+        overlay.PaletteRequested += ShowInkPalette;
+        ToolTipService.SetToolTip(inkPaletteHost, Texts.Get("OverlayMenuHint"));
+        Body.Visibility = Visibility.Collapsed;
+        RefreshInkPalette();
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        ResizeOverlayToolbar();
+        Activate();
+    }
+
+    private void ExitOverlay()
+    {
+        if (overlay is null) return;
+        palettePopup?.Hide();
+        overlay.Dispose();
+        overlay = null;
+        Body.Visibility = Visibility.Visible;
+        RefreshInkPalette();
+
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
+        AppWindow.MoveAndResize(normalBounds);
+        if(restoreBoardFullScreen) {restoreBoardFullScreen=false;SetBoardFullScreen(true);}
+    }
+
+    private void TogglePointer()
+    {
+        if (overlay is null) return;
+        overlay.PassThrough = !overlay.PassThrough;
+        RefreshInkPalette();
+        Activate();
+    }
+
+    private void ExecuteOverlayCommand(int command)
+    {
+        if (command == 1) { SetBoardBackground(0); Activate(); }
+        else if (command == 2) { SetBoardBackground(1); Activate(); }
+        else if (command == 3) TogglePointer();
+        else if (command == 4) { AppWindow.Show(); Activate(); ShowInkPalette(); }
+        else if (command == 5) Close();
+        else if (command == 6) _ = SaveInkImageAsync();
+        else if (command == 7) SetBoardBackground(3);
+        else if (command == 8) _=SaveInkDocumentAsync();
+        else if (command == 9) _=OpenInkDocumentAsync();
+        else if (command >= 100 && command < 103) selectedInkTool = command - 100;
+        else if (command >= 200 && command < 204) { selectedPenStyle = command - 200; selectedInkTool = 0; }
+        else if (command >= 300 && command < 306) { selectedPenColor = command - 300; selectedInkTool = 0; }
+        else if (command >= 400 && command < 404) { selectedMarkerColor = command - 400; selectedInkTool = 1; }
+        else if (command >= 500 && command < 503) { selectedEraserSize = command - 500; selectedInkTool = 2; }
+        if(command>=300 && command<306) penColors[activePen] = selectedPenColor;
+        ChangeInkTool();
+    }
+
+    private void SetBoardFullScreen(bool enabled)
+    {
+        if(overlay is not null) return;
+        if(boardFullScreen==enabled) return;
+        if(enabled) windowedBoardBounds=new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        boardFullScreen=enabled;
+        AppWindow.SetPresenter(enabled?AppWindowPresenterKind.FullScreen:AppWindowPresenterKind.Overlapped);
+        if(!enabled && windowedBoardBounds.Width>0) AppWindow.MoveAndResize(windowedBoardBounds);
+        TitleBar.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
+        Root.RowDefinitions[0].Height=new GridLength(enabled?0:40);
+    }
+
+    private async Task ShowErrorAsync(string message)
+    {
+        Root.IsHitTestVisible=true;
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "DBoard", Content = message,
+            CloseButtonText = Texts.Get("Close"), RequestedTheme = Root.ActualTheme };
+        await dialog.ShowAsync();
+    }
+
+    private async Task<bool> ConfirmCloseAsync()
+    {
+        if (!keyboardEdited && !(ink?.Dirty ?? false)) return true;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root.XamlRoot, Title = Texts.Get("SaveBoard"), Content = Texts.Get("SaveBeforeClose"),
+            PrimaryButtonText = Texts.Get("SaveBoard"), SecondaryButtonText = Texts.Get("Discard"),
+            CloseButtonText = Texts.Get("Cancel"), DefaultButton = ContentDialogButton.Primary,
+            RequestedTheme = Root.ActualTheme
+        };
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Secondary) return true;
+        if (result != ContentDialogResult.Primary) return false;
+        return keyboardBoard is not null ? await SaveKeyboardBoardAsync() : await SaveInkDocumentAsync();
+    }
+}

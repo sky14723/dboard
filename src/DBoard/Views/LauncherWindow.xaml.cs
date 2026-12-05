@@ -1,0 +1,52 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+namespace DBoard;
+
+public sealed partial class LauncherWindow : Window
+{
+    private bool ready;
+    internal bool AllowClose { get; set; }
+    internal event Action<BoardMode>? ModeSelected;
+    public LauncherWindow()
+    {
+        InitializeComponent();
+        Title = Texts.Get("LauncherTitle");
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 400));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
+        if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        Appearance.Register(this);
+        // WinUI exits when its last XAML Window closes. Keep this window alive while
+        // the native tray is running, including when the user dismisses the launcher.
+        AppWindow.Closing += (_, args) =>
+        {
+            if (AllowClose) return;
+            args.Cancel = true;
+            AppWindow.Hide();
+        };
+        Subtitle.Text = Texts.Get("ChooseMode");
+        KeyboardButton.Content = Texts.Get("Keyboard");
+        TouchButton.Content = Texts.Get("Touch");
+        CameraButton.Content = Texts.Get("Camera");
+        ThemeLabel.Text = Texts.Get("Theme");
+        UpdateButton.Content = Texts.Get("CheckUpdates");
+        ThemePicker.ItemsSource = new[] { Texts.Get("ThemeSystem"), Texts.Get("ThemeLight"), Texts.Get("ThemeDark") };
+        ThemePicker.SelectedIndex = (int)Appearance.Theme;
+        ready = true;
+        Root.Loaded += async (_, _) =>
+        {
+            await Task.Delay(1500);
+            if (Root.XamlRoot is not null) await Update.UpdateDialog.CheckAsync(Root.XamlRoot,false);
+        };
+    }
+    private void SelectMode(object sender, RoutedEventArgs args)
+    {
+        if (sender is FrameworkElement { Tag: string value } && BoardModes.TryParse(value, out var mode)) ModeSelected?.Invoke(mode);
+    }
+    private void SelectTheme(object sender, SelectionChangedEventArgs args)
+    {
+        if (ready && ThemePicker.SelectedIndex >= 0) Appearance.SetTheme((AppThemeChoice)ThemePicker.SelectedIndex);
+    }
+    private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();
+}

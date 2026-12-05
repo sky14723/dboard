@@ -1,0 +1,285 @@
+param([Parameter(Mandatory)][string]$AppDirectory)
+$ErrorActionPreference = 'Stop'
+Add-Type -Path (Join-Path $PSScriptRoot 'WindowProbe.cs')
+$appExe = Join-Path (Resolve-Path -LiteralPath $AppDirectory).Path 'DBoard.exe'
+$baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+$started = [Collections.Generic.List[int]]::new()
+$english = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/en-US.json') -Raw | ConvertFrom-Json
+$korean = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/ko-KR.json') -Raw | ConvertFrom-Json
+$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera)}
+# The crash watchdog (DBoard.exe --watchdog) is a DBoard process too; mode counts leave it out.
+function Get-WatchdogIds {
+    @(Get-CimInstance Win32_Process -Filter "Name='DBoard.exe'" | Where-Object { $_.CommandLine -like '*--watchdog*' } | ForEach-Object { [int]$_.ProcessId })
+}
+function Get-AppProcesses {
+    $watchdogs = Get-WatchdogIds
+    @(Get-Process DBoard -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $baseline -and $_.Id -notin $watchdogs })
+}
+function Wait-For([scriptblock]$Condition, [string]$Message) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding | Format-Table | Out-Host
+    Get-Process DBoard -ErrorAction SilentlyContinue | ForEach-Object { [DBoardWindowProbe]::Describe($_.Id) | Out-Host }
+    throw $Message
+}
+function Send-Mode([byte]$Mode) {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try { $sid = $identity.User.Value } finally { $identity.Dispose() }
+    $session = (Get-Process -Id $PID).SessionId
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "DBoard.$session.$sid", [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $pipe.Connect(15000)
+        $pipe.WriteByte($Mode)
+        $timeout = [Threading.CancellationTokenSource]::new(15000)
+        try {
+            $ack = [byte[]]::new(1)
+            $read = $pipe.ReadAsync($ack,0,1,$timeout.Token).GetAwaiter().GetResult()
+            if ($read -ne 1 -or $ack[0] -ne 1) { throw 'Tray did not acknowledge the mode request.' }
+        } finally { $timeout.Dispose() }
+    } finally { $pipe.Dispose() }
+}
+function Read-Board([string]$Path) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $reader = [IO.StreamReader]::new($zip.GetEntry('board.json').Open())
+        try { return $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
+function Invoke-BoardUi([string]$Id,[string]$Action='Visible',[string]$Text='') {
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $touch.Id -AutomationId $Id -Action $Action -Text $Text
+    if ($LASTEXITCODE -ne 0) { throw "Board UI action failed: $Action $Id" }
+}
+try {
+    $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
+    $started.Add($tray.Id)
+    $launcherNames = [string[]]@($english.LauncherTitle,$korean.LauncherTitle)
+    Wait-For { (Get-WatchdogIds).Count -eq 1 } 'The crash watchdog did not start with the tray.'
+    $watchdogId = (Get-WatchdogIds)[0]
+    if ($watchdogId -notin $baseline) { $started.Add($watchdogId) }
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not appear.'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$launcherNames))
+    Wait-For {
+        (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue) -and [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -eq [IntPtr]::Zero
+    } 'Closing the launcher terminated the tray or failed to hide it.'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Hidden launcher did not reopen.'
+    $modePids = @{}
+    foreach ($mode in 1,2,3) {
+        Send-Mode $mode
+        Wait-For {
+            $children = @(Get-AppProcesses | Where-Object { $_.Id -ne $tray.Id })
+            $children.Count -eq $mode
+        } "Mode $mode did not create its worker."
+        $new = Get-AppProcesses | Where-Object { $_.Id -notin $started }
+        $started.Add($new.Id)
+        $modePids[$mode] = $new.Id
+        Wait-For {
+            $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
+            $p -and [DBoardWindowProbe]::Find($p.Id,[string[]]$names[$mode]) -ne [IntPtr]::Zero
+        } "Mode $mode did not reveal a native window."
+        $p = Get-Process -Id $modePids[$mode]
+        "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
+    }
+    # Reopen existing modes: no duplicate workers, and the tray remains alive.
+    foreach ($mode in 1,2,3,1) {
+        Send-Mode $mode
+        Wait-For {
+            $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
+            $p -and [DBoardWindowProbe]::Find($p.Id,[string[]]$names[$mode]) -ne [IntPtr]::Zero
+        } "Mode $mode did not reopen."
+        if ((Get-AppProcesses).Count -ne 4) {
+            throw 'Switching mode created a duplicate process or a worker exited unexpectedly.'
+        }
+    }
+    # A normal window close must end only that worker.
+    $keyboard = Get-Process -Id $modePids[1]
+    $keyboardHandle = $keyboard.Handle
+    if (-not [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($keyboard.Id,[string[]]$names[1]))) { throw 'Could not close keyboard worker.' }
+    if (-not $keyboard.WaitForExit(10000)) { throw 'Keyboard worker did not exit within 10 seconds.' }
+    $exitCode = [DBoardWindowProbe]::ExitCode($keyboardHandle)
+    'Keyboard exit code: 0x{0:X8}' -f $exitCode
+    if ($exitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
+    if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Tray exited with its child.' }
+    Send-Mode 2
+    $touch = Get-Process -Id $modePids[2]
+    $touchHandle = $touch.Handle
+    $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
+    Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Digital board did not start in full screen.'
+    Invoke-BoardUi 'InsertPictureTool'
+    Invoke-BoardUi 'InsertTextTool'
+    Invoke-BoardUi 'DirectShapeNote'
+    [DBoardWindowProbe]::Key($boardWindow,0x1b)
+    Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
+    [DBoardWindowProbe]::ResizeBoard($boardWindow,660,620)
+    Start-Sleep -Milliseconds 200
+    Invoke-BoardUi 'DirectShapeRectangle' 'Hidden'
+    Invoke-BoardUi 'InsertPictureTool'
+    Invoke-BoardUi 'InsertTextTool'
+    if (-not [DBoardWindowProbe]::MoveAndResizeBoard($boardWindow)) { throw 'Windowed board did not resize or move by dragging its title bar.' }
+    Send-Mode 3
+    Send-Mode 2
+    Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -ne [IntPtr]::Zero } 'Windowed board did not reopen.'
+    if ([DBoardWindowProbe]::IsFullScreen($boardWindow)) { throw 'Switching modes discarded the windowed board preference.' }
+    [DBoardWindowProbe]::Key($boardWindow,0x7a)
+    Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'F11 did not restore full screen.'
+    Invoke-BoardUi 'DirectShapeNote'
+    Invoke-BoardUi 'InsertTextTool' 'Invoke'
+    Invoke-BoardUi 'BoardTextEditor' 'Text' 'Board note'
+    Invoke-BoardUi 'FinishObjectEdit' 'Invoke'
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideMenuRuler' 'Invoke'
+    Invoke-BoardUi 'PenTool0' 'Invoke'
+    [DBoardWindowProbe]::DrawAlongRuler($boardWindow)
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideMenuProtractor' 'Invoke'
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideSettingsMenu' 'Invoke'
+    Invoke-BoardUi 'HideGuideButton' 'Invoke'
+    Invoke-BoardUi 'PenTool0' 'Invoke'
+    Invoke-BoardUi 'name:#FF4169E1' 'Invoke'
+    Invoke-BoardUi ('name:'+$english.CustomColor) 'Invoke'
+    Invoke-BoardUi ('name:'+$english.AddToPalette) 'Invoke'
+    $inkPreferences=Get-ItemProperty 'HKCU:/Software/DBoard/Ink'
+    if($inkPreferences.PenColor0 -ne 'FF4169E1' -or @($inkPreferences.Palette) -notcontains 'FF4169E1') {throw 'Selected pen color or custom palette was not persisted.'}
+    for($i=0;$i -lt 4 -and [DBoardWindowProbe]::HasPopup($touch.Id);$i++) {[DBoardWindowProbe]::Key($boardWindow,0x1b)}
+    Start-Sleep -Milliseconds 300
+    if(-not [DBoardWindowProbe]::IsFullScreen($boardWindow)) {[DBoardWindowProbe]::Key($boardWindow,0x7a)}
+    Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Full screen did not resume after dismissing color flyouts.'
+    'Responsive picture/text/shape tools, text editing, ruler/protractor and custom palette UI passed.'
+    # Import through the real Windows picker and verify the resulting PNG pixels.
+    Add-Type -AssemblyName System.Drawing
+    $pictureFile = Join-Path $env:RUNNER_TEMP 'dboard-import.png'
+    $exportFile = Join-Path $env:RUNNER_TEMP 'dboard-export.png'
+    $picture = [Drawing.Bitmap]::new(200,120)
+    $drawing = [Drawing.Graphics]::FromImage($picture)
+    try { $drawing.Clear([Drawing.Color]::Red); $picture.Save($pictureFile,[Drawing.Imaging.ImageFormat]::Png) }
+    finally { $drawing.Dispose(); $picture.Dispose() }
+    [DBoardWindowProbe]::Key($boardWindow,0x49,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$pictureFile) } 'Picture open picker could not be filled.'
+    Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32770') -eq [IntPtr]::Zero } 'Picture picker did not close.'
+    Wait-For { [DBoardWindowProbe]::HasRedPicture($boardWindow) } 'Imported picture did not appear on the board.'
+    [DBoardWindowProbe]::Key($boardWindow,0x45,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$exportFile) } 'PNG save picker could not be filled.'
+    Wait-For { Test-Path -LiteralPath $exportFile } 'Imported picture was not exported.'
+    $export = [Drawing.Bitmap]::FromFile($exportFile)
+    try {
+        $color = $export.GetPixel([int]($export.Width/2),[int]($export.Height/2))
+        if ($color.R -lt 250 -or $color.G -gt 5 -or $color.B -gt 5) { throw 'Export did not contain the inserted red picture.' }
+        $background = $export.GetPixel(10,10)
+        if ($background.R -ne 0 -or $background.G -ne 0 -or $background.B -ne 0) { throw 'Blackboard export background is not black.' }
+    } finally { $export.Dispose() }
+    'Full screen, Escape/F11, native picture import and PNG composition passed.'
+    $projectFile = Join-Path $env:RUNNER_TEMP 'dboard-project.dboard'
+    $roundtripFile = Join-Path $env:RUNNER_TEMP 'dboard-roundtrip.dboard'
+    [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$projectFile) } 'Editable board save picker could not be filled.'
+    Wait-For { Test-Path -LiteralPath $projectFile } 'Editable board was not saved.'
+    $document = Read-Board $projectFile
+    if ($document.Pictures.Count -ne 1) { throw 'Project did not embed the inserted picture.' }
+    if ($document.Shapes[0].Text -ne 'Board note') { throw 'Text editor changes were not saved.' }
+    if ($document.Strokes.Count -lt 1 -or @($document.Strokes[0].Points.Y | Select-Object -Unique).Count -ne 1 -or $document.Strokes[0].Points.Count -lt 5) { $document.Strokes | ConvertTo-Json -Depth 8 | Out-Host;throw 'Ruler did not constrain the drawn stroke to a straight line.' }
+    $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
+    $document.Strokes[0].Style=1
+    $document.Shapes = @(0..5 | ForEach-Object {
+        $shape = @{ Kind=$_; Bounds=@{X=$(if($_ -lt 4){30+200*$_}else{30+200*($_-4)});Y=$(if($_ -lt 4){180}else{350});Width=180;Height=90};FillEnabled=$true;FillGradient=$true;FillStart=4294901760;FillEnd=4278190335;
+           StrokeGradient=$true;StrokeStart=4294967295;StrokeEnd=4294956800;StrokeWidth=6;GradientVertical=$false }
+        if ($_ -ge 4) { $shape.Text='Lesson note';$shape.FontSize=28;$shape.TextColor=4278190080 }
+        $shape
+    })
+    $archive = [IO.Compression.ZipFile]::Open($projectFile,[IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $archive.GetEntry('board.json').Delete()
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry('board.json').Open())
+        try { $writer.Write(($document | ConvertTo-Json -Depth 20)) } finally { $writer.Dispose() }
+    } finally { $archive.Dispose() }
+    Remove-Item -LiteralPath $pictureFile
+    [DBoardWindowProbe]::Key($boardWindow,0x4f,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$projectFile) } 'Editable board open picker could not be filled.'
+    Wait-For { [DBoardWindowProbe]::HasGradientShape($boardWindow) } 'Loaded gradient shapes were not rendered.'
+    Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32770') -eq [IntPtr]::Zero } 'Editable board picker did not close.'
+    [DBoardWindowProbe]::Key($boardWindow,0x53,$true,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$roundtripFile) } 'Save-as picker could not be filled.'
+    Wait-For { Test-Path -LiteralPath $roundtripFile } 'Edited board did not round-trip.'
+    $roundtrip = Read-Board $roundtripFile
+    if ($roundtrip.Strokes.Count -ne 3 -or $roundtrip.Strokes[0].Width -ne 7 -or $roundtrip.Strokes[0].Style -ne 1 -or $roundtrip.Strokes[0].Color -ne 4278255360 -or $roundtrip.Strokes[0].Points[1].X -ne 200 -or $roundtrip.Strokes[2].PenKind -ne 2) { throw 'Stroke coordinates, width, color or pen style changed on reopen.' }
+    if ($roundtrip.Shapes.Count -ne 6 -or $roundtrip.Shapes[0].Bounds.Width -ne 180 -or $roundtrip.Shapes[0].FillStart -ne 4294901760 -or -not $roundtrip.Shapes[0].FillGradient -or -not $roundtrip.Shapes[0].StrokeGradient -or $roundtrip.Shapes[4].Text -ne 'Lesson note') { throw 'Shape geometry, note text or gradient settings changed on reopen.' }
+    if ($roundtrip.Pictures.Count -ne 1) { throw 'Embedded picture did not survive loading without the original file.' }
+    'Editable project, embedded picture, six shapes/text objects, three pen kinds, gradients and stroke data round-trip passed.'
+    foreach ($backgroundIndex in 0,1,2,-1) {
+        $closeOverlay = $backgroundIndex -eq -1
+        $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
+        [DBoardWindowProbe]::ToggleTransparent($boardWindow)
+        Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
+        Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
+        if ($closeOverlay) {
+            [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+            Wait-For { try { (Read-Board $roundtripFile).Background -eq 2 } catch { $false } } 'Transparent board did not save before closing.'
+            'Opening menu by actual mouse hold-and-release.'
+            [DBoardWindowProbe]::HoldOnOverlay([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')),$boardWindow)
+        } else {
+            [DBoardWindowProbe]::ContextMenu([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')))
+        }
+        if ($closeOverlay) {
+            Wait-For { [DBoardWindowProbe]::FindPalettePopup($touch.Id) -ne [IntPtr]::Zero } 'Icon drawing palette did not open on hold.'
+            [DBoardWindowProbe]::ClosePalette($touch.Id)
+        } else {
+            Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
+            [DBoardWindowProbe]::SelectMenuItem($touch.Id,$backgroundIndex)
+        }
+        Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -eq [IntPtr]::Zero } 'Overlay menu did not return to blackboard or close.'
+        if (-not $closeOverlay) {
+            Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Returning from transparent board lost full screen.'
+            $themeExport = Join-Path $env:RUNNER_TEMP "dboard-theme-$backgroundIndex.png"
+            [DBoardWindowProbe]::Key($boardWindow,0x45,$true)
+            Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$themeExport) } 'Theme PNG picker could not be filled.'
+            Wait-For { Test-Path -LiteralPath $themeExport } 'Board theme export did not finish.'
+            $bitmap = [Drawing.Bitmap]::FromFile($themeExport)
+            try {
+                $color = $bitmap.GetPixel(10,10)
+                $expected = @('0,0,0','255,255,255','18,51,50')[$backgroundIndex]
+                if ("$($color.R),$($color.G),$($color.B)" -ne $expected) { throw "Incorrect board background: $color, expected $expected" }
+                $center = $bitmap.GetPixel([int]($bitmap.Width/2),[int]($bitmap.Height/2))
+                if ($center.R -lt 250 -or $center.G -gt 5 -or $center.B -gt 5) { throw 'Switching board themes lost the inserted picture.' }
+            } finally { $bitmap.Dispose() }
+        }
+        "Overlay menu selection passed (close=$closeOverlay)."
+    }
+    if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }
+    'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
+    # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
+    $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
+    Stop-Process -Id $tray.Id -Force
+    Wait-For { [DBoardWindowProbe]::Find($watchdogId,$crashNames) -ne [IntPtr]::Zero } 'The watchdog did not report the killed tray.'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($watchdogId,$crashNames))
+    Wait-For { -not (Get-Process -Id $watchdogId -ErrorAction SilentlyContinue) } 'The watchdog did not exit after its error window closed.'
+    $logs = Join-Path $env:LOCALAPPDATA 'DBoard/Logs'
+    if (-not (Get-ChildItem -LiteralPath $logs -File | Select-String -SimpleMatch $english.ExitKilled, $korean.ExitKilled -Quiet)) { throw 'The watchdog did not write the crash to the log.' }
+    'Crash watchdog: killed tray reported with the Windows error window and logged.'
+    'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
+} finally {
+    if ($touch -and -not $touch.HasExited) {
+        $area = [DBoardWindowProbe]::PaletteBounds($touch.Id)
+        if ($area) {
+            $snapshot = [Drawing.Bitmap]::new($area[2],$area[3])
+            $capture = [Drawing.Graphics]::FromImage($snapshot)
+            $bytes = [IO.MemoryStream]::new()
+            try {
+                $capture.CopyFromScreen($area[0],$area[1],0,0,$snapshot.Size)
+                $snapshot.Save($bytes,[Drawing.Imaging.ImageFormat]::Png)
+                'PALETTE_SNAPSHOT '+[Convert]::ToBase64String($bytes.ToArray())
+            } finally { $bytes.Dispose();$capture.Dispose();$snapshot.Dispose() }
+        }
+    }
+    Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'dboard*' -File | Select-Object Name,Length | Format-Table | Out-Host
+    # Only stop processes started by this smoke test; no user sessions or other installations.
+    foreach ($processId in $started) {
+        Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+    }
+    $logs = Join-Path $env:LOCALAPPDATA 'DBoard/Logs'
+    if (Test-Path -LiteralPath $logs) {
+        Get-ChildItem -LiteralPath $logs -File | ForEach-Object { Get-Content -LiteralPath $_.FullName }
+    }
+}

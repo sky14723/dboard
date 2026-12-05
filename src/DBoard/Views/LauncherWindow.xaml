@@ -1,0 +1,25 @@
+<Window x:Class="DBoard.LauncherWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+  <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <Grid x:Name="TitleBar" Background="Transparent"><TextBlock Text="DBoard" Margin="16,0,140,0" VerticalAlignment="Center" FontSize="12"/></Grid>
+  <StackPanel Grid.Row="1" Padding="32" Spacing="24">
+   <StackPanel Spacing="8">
+    <TextBlock Text="DBoard" Style="{ThemeResource TitleTextBlockStyle}"/>
+    <TextBlock x:Name="Subtitle" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+   </StackPanel>
+   <Grid ColumnSpacing="12">
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Button x:Name="KeyboardButton" Tag="Keyboard" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
+    <Button x:Name="TouchButton" Grid.Column="1" Tag="Touch" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
+    <Button x:Name="CameraButton" Grid.Column="2" Tag="Camera" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
+   </Grid>
+   <StackPanel Orientation="Horizontal" Spacing="12">
+    <TextBlock x:Name="ThemeLabel" VerticalAlignment="Center"/>
+    <ComboBox x:Name="ThemePicker" Width="180" SelectionChanged="SelectTheme"/>
+    <Button x:Name="UpdateButton" Click="OpenUpdate"/>
+   </StackPanel>
+  </StackPanel>
+ </Grid>
+</Window>
