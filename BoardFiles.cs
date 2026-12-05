@@ -100,14 +100,14 @@ public sealed partial class MainWindow
             picker.FileTypeChoices.Add("PNG",new List<string> {".png"});
             var result = await picker.PickSaveFileAsync();
             if (result is null) return false;
-            Root.IsEnabled=false;
+            Root.IsHitTestVisible=false;
             await AtomicSaveAsync(result.Path,temp => overlay is not null
                 ? ink.SaveAsync(temp,true,overlay.Width,overlay.Height,overlay.Dpi)
                 : ink.SaveAsync(temp,false));
             return true;
         }
         catch (Exception error) { ((App)Application.Current).LogOperation("PNG export",error.ToString()); await ShowErrorAsync(Texts.Format("BoardFileError",error.Message)); return false; }
-        finally {Root.IsEnabled=true;fileBusy=false;overlay?.Show();Activate();}
+        finally {Root.IsHitTestVisible=true;fileBusy=false;overlay?.Show();Activate();}
     }
 
     private static bool IsText(string path) => Path.GetExtension(path).Equals(".txt",StringComparison.OrdinalIgnoreCase);

@@ -25,13 +25,13 @@ public sealed partial class MainWindow
         {
             var picker=new FileOpenPicker(AppWindow.Id);picker.FileTypeFilter.Add(".dboard");
             var file=await picker.PickSingleFileAsync();if(file is null) return;
-            Root.IsEnabled=false;
+            Root.IsHitTestVisible=false;
             int background=await ink.LoadDocumentAsync(file.Path);
             inkDocumentPath=file.Path;selectedInkTool=3;
             SetBoardBackground(background);ink.Dirty=false;ChangeInkTool();
         }
         catch(Exception error) {((App)Application.Current).LogOperation("Open board",error.ToString());await ShowErrorAsync(Texts.Format("BoardFileError",error.Message));}
-        finally {Root.IsEnabled=true;fileBusy=false;overlay?.Show();Activate();}
+        finally {Root.IsHitTestVisible=true;fileBusy=false;overlay?.Show();Activate();}
     }
 
     private async Task<bool> SaveInkDocumentAsync(bool saveAs=false)
@@ -48,13 +48,13 @@ public sealed partial class MainWindow
                 var result=await picker.PickSaveFileAsync();if(result is null) return false;
                 path=result.Path;
             }
-            Root.IsEnabled=false;
+            Root.IsHitTestVisible=false;
             float width=overlay?.Width??(float)ink.View.ActualWidth,height=overlay?.Height??(float)ink.View.ActualHeight;
             await AtomicSaveAsync(path,temp=>ink.SaveDocumentAsync(temp,boardBackgroundMode,Math.Max(1,width),Math.Max(1,height)));
             inkDocumentPath=path;ink.Dirty=false;
             return true;
         }
         catch(Exception error) {((App)Application.Current).LogOperation("Save board",error.ToString());await ShowErrorAsync(Texts.Format("BoardFileError",error.Message));return false;}
-        finally {Root.IsEnabled=true;fileBusy=false;overlay?.Show();Activate();}
+        finally {Root.IsHitTestVisible=true;fileBusy=false;overlay?.Show();Activate();}
     }
 }
