@@ -154,7 +154,7 @@ internal static unsafe partial class ErrorDialog
         string title,
         string instruction,
         string content,
-        IReadOnlyList<Choice> choices,
+        IList<Choice> choices,
         int cancelId,
         Kind kind = Kind.Error,
         string? details = null,
@@ -177,7 +177,7 @@ internal static unsafe partial class ErrorDialog
         }
     }
 
-    private static int ShowTaskDialog(string title, string instruction, string content, IReadOnlyList<Choice> choices, int cancelId,
+    private static int ShowTaskDialog(string title, string instruction, string content, IList<Choice> choices, int cancelId,
         Kind kind, string? details, string? logPath, bool topmost, nint owner)
     {
         // Command links put an optional note on a second line.

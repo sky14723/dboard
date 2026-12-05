@@ -62,6 +62,9 @@ public partial class App : Application
                 modeWindow = new MainWindow(mode);
                 modeWindow.Closed += (_, _) => { parent?.Dispose(); Exit(); };
                 ModeWindows.Attach(modeWindow);
+                // WinUI must activate its first window during startup. Waiting for the tray to
+                // find an as-yet-unactivated HWND leaves every mode invisible.
+                modeWindow.HandleHostMessage((uint)ModeWindows.RevealMessage);
                 return;
             }
             StartTray();
