@@ -63,22 +63,32 @@ Windows 수업용 키보드 판서 · 터치 판서 · USB 실물화상기 앱.
 
 | 위치 | 역할 |
 | --- | --- |
-| App / Program | WinUI 시작, 프로세스 수명 |
-| TrayHost / TrayIcon / TrayCommands / ModeWindows | 네이티브 트레이, 단일 실행, IPC, 모드 프로세스 |
-| MainWindow | WinUI 셸과 모드별 도구 모음 |
-| BoardMarkdown / BoardFiles | 네이티브 문서 서식과 파일 저장 |
-| BoardInk / OverlayWindow | Win2D 필기와 투명 데스크톱 창 |
-| Camera / CameraDevices / WindowsCamera | 네이티브 USB 카메라 |
-| Appearance | Mica와 테마 저장 |
-| Update / Updater | 업데이트 검사, SHA-256 검증, 교체와 실패 시 롤백 |
+| `src/DBoard/App.xaml`, `Program.cs` | WinUI 시작, 프로세스 수명, 감시 프로그램 진입점 |
+| `src/DBoard/Tray/` | 네이티브 트레이, 단일 실행, IPC, 모드 프로세스 |
+| `src/DBoard/Views/` | 시작 화면, 판서 창(MainWindow), 투명 판서 창(OverlayWindow) |
+| `src/DBoard/Board/` | Win2D 필기, 도형, 편집 파일, Markdown 서식 |
+| `src/DBoard/Camera/` | 네이티브 USB 카메라 |
+| `src/DBoard/Diagnostics/` | 오류 기록, Windows 오류창, 크래시 감시 프로그램 |
+| `src/DBoard/Update/`, `src/DBoard.Updater/` | 업데이트 검사, SHA-256 검증, 교체와 실패 시 롤백 |
+| `src/DBoard/Appearance.cs` | Mica와 테마 저장 |
+| `installer/`, `updates/`, `tests/` | 설치 파일, 업데이트 매니페스트, 실제 앱 자동 테스트 |
+
+## 오류 처리
+
+Preview와 같은 방식입니다.
+
+- 트레이가 시작되면 작은 감시 프로그램(`DBoard.exe --watchdog`, UI 프레임워크 없음)이 함께 실행됩니다.
+  트레이가 정상 종료 없이 사라지면(네이티브 크래시, 강제 종료) Windows 오류창으로 알리고 다시 시작할 수 있습니다.
+- 각 판서 모드는 트레이가 감시합니다. 모드가 오류로 끝나면 트레이가 오류창 하나를 띄우고 그 모드를 다시 열 수 있습니다.
+- 오류창의 **오류 로그 열기**는 `%LOCALAPPDATA%\DBoard\Logs`의 기록을 메모장 같은 기본 텍스트 앱으로 엽니다.
 
 ## 빌드
 
 Windows, .NET 10 SDK, Visual Studio C++ 빌드 도구와 Windows SDK가 필요합니다.
 
 ```powershell
-dotnet publish DBoard.csproj -c Release -r win-x64 -p:Platform=x64 -o out/win-x64
-dotnet publish Updater/DBoard.Updater.csproj -c Release -r win-x64 -o out/updater-x64
+dotnet publish src/DBoard/DBoard.csproj -c Release -r win-x64 -p:Platform=x64 -o out/win-x64
+dotnet publish src/DBoard.Updater/DBoard.Updater.csproj -c Release -r win-x64 -o out/updater-x64
 Copy-Item out/updater-x64/DBoardUpdater.exe out/win-x64/
 ```
 

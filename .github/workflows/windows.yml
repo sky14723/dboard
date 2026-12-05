@@ -25,15 +25,15 @@ jobs:
         shell: pwsh
         run: |
           if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.Substring(1) }
-          else { $ver = ([xml](Get-Content DBoard.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          else { $ver = ([xml](Get-Content src/DBoard/DBoard.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
           "Version $ver"
           "VERSION=$ver" >> $env:GITHUB_ENV
 
       - name: Publish DBoard (Native AOT, self-contained)
-        run: dotnet publish DBoard.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }} -p:Version=${{ env.VERSION }} -o out/win-${{ matrix.arch }}
+        run: dotnet publish src/DBoard/DBoard.csproj -c Release -r win-${{ matrix.arch }} -p:Platform=${{ matrix.arch }} -p:Version=${{ env.VERSION }} -o out/win-${{ matrix.arch }}
 
       - name: Publish updater
-        run: dotnet publish Updater/DBoard.Updater.csproj -c Release -r win-${{ matrix.arch }} -p:Version=${{ env.VERSION }} -o out/updater-${{ matrix.arch }}
+        run: dotnet publish src/DBoard.Updater/DBoard.Updater.csproj -c Release -r win-${{ matrix.arch }} -p:Version=${{ env.VERSION }} -o out/updater-${{ matrix.arch }}
 
       - name: Native app smoke test
         if: matrix.arch == 'x64'

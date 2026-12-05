@@ -32,6 +32,7 @@ public partial class App : Application
     {
         InitializeComponent();
         activeLogId = logId;
+        ErrorDialog.UseTexts();
         UnhandledException += (_, args) => { args.Handled = true; FatalError(args.Exception); };
         AppDomain.CurrentDomain.UnhandledException += (_, args) => FatalError(args.ExceptionObject);
     }
@@ -67,15 +68,18 @@ public partial class App : Application
                 modeWindow.HandleHostMessage((uint)ModeWindows.RevealMessage);
                 return;
             }
-            StartTray();
+            StartTray(waitForPrevious: commandLine is [RestartArgument]);
         }
         catch (Exception error) { FatalError(error); }
     }
 
-    private async void StartTray()
+    /// <summary>"DBoard.exe --restart": started by an error window while the old tray may still be closing.</summary>
+    internal const string RestartArgument = "--restart";
+
+    private async void StartTray(bool waitForPrevious)
     {
         instanceMutex = new Mutex(false, TrayCommands.MutexName);
-        try { ownsMutex = instanceMutex.WaitOne(0); }
+        try { ownsMutex = instanceMutex.WaitOne(waitForPrevious ? TimeSpan.FromSeconds(10) : TimeSpan.Zero); }
         catch (AbandonedMutexException) { ownsMutex = true; }
         if (!ownsMutex)
         {
@@ -84,12 +88,16 @@ public partial class App : Application
             Exit();
             return;
         }
+        // Only the tray is watched by the watchdog; the tray watches the board processes itself.
+        CrashMonitor.Start(logId);
+        Watchdog.EnsureRunning(logId);
         tray = new TrayHost(this);
         tray.Start();
     }
 
     internal void Shutdown()
     {
+        CrashMonitor.MarkCleanExit();
         tray?.Dispose();
         if (ownsMutex) { instanceMutex?.ReleaseMutex(); ownsMutex = false; }
         instanceMutex?.Dispose();
@@ -100,17 +108,20 @@ public partial class App : Application
     {
         if (Interlocked.Exchange(ref handlingFatalError, 1) != 0) return;
         CrashLog.Append(activeLogId, worker ? "Board" : "Tray", error?.ToString() ?? Texts.Get("UnknownError"));
-        ErrorDialog.Show("DBoard",Texts.Get("FatalError"),Texts.Get("UnknownError"),
-            [new ErrorDialog.Choice(1,Texts.Get("Close"))],1,
-            details:error?.ToString(),logPath:CrashLog.PathFor(activeLogId));
-        Environment.Exit(1);
-    }
+        // A board only logs and exits: the tray sees the exit code and shows one error window with "restart".
+        if (worker) Environment.Exit(1);
 
-    internal static Process? StartProcess(params string[] args)
-    {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException(Texts.Get("CannotFindExecutable"));
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false };
-        foreach (var arg in args) start.ArgumentList.Add(arg);
-        return Process.Start(start);
+        const int RestartId = 1, CloseId = 2;
+        int choice = ErrorDialog.Show(Texts.Get("CrashCaption"), Texts.Get("TrayCrash"), Texts.Get("TrayCrashInfo"),
+            [new ErrorDialog.Choice(RestartId, Texts.Get("Restart")), new ErrorDialog.Choice(CloseId, Texts.Get("Close"))],
+            CloseId, details: error?.ToString(), logPath: CrashLog.PathFor(activeLogId));
+        // The user has been told: the watchdog must not report this exit a second time.
+        CrashMonitor.MarkCleanExit();
+        if (choice == RestartId)
+        {
+            try { AppProcess.Start(RestartArgument)?.Dispose(); }
+            catch (Exception startError) { CrashLog.Append(activeLogId, "Restart", startError.ToString()); }
+        }
+        Environment.Exit(1);
     }
 }
