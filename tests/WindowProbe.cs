@@ -170,6 +170,16 @@ public static class DBoardWindowProbe
         if(!GetWindowRect(hwnd,out rect) || !GetMonitorInfo(MonitorFromWindow(hwnd,2),ref info)) return false;
         return rect.Left<=info.Monitor.Left && rect.Top<=info.Monitor.Top && rect.Right>=info.Monitor.Right && rect.Bottom>=info.Monitor.Bottom;
     }
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc,int x,int y);
+    public static bool HasRedPicture(IntPtr hwnd)
+    {
+        MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return false;
+        var dc=GetDC(IntPtr.Zero);
+        try {return (GetPixel(dc,(rect.Left+rect.Right)/2,(rect.Top+rect.Bottom)/2)&0xffffff)==0x0000ff;}
+        finally {ReleaseDC(IntPtr.Zero,dc);}
+    }
     [DllImport("kernel32.dll",SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process,out uint code);
     public static uint ExitCode(IntPtr process)
     {

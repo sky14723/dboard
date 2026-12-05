@@ -101,6 +101,7 @@ try {
     [DBoardWindowProbe]::Key($boardWindow,0x49,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$pictureFile) } 'Picture open picker could not be filled.'
     Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32770') -eq [IntPtr]::Zero } 'Picture picker did not close.'
+    Wait-For { [DBoardWindowProbe]::HasRedPicture($boardWindow) } 'Imported picture did not appear on the board.'
     [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$exportFile) } 'PNG save picker could not be filled.'
     Wait-For { Test-Path -LiteralPath $exportFile } 'Imported picture was not exported.'
@@ -112,7 +113,8 @@ try {
         if ($background.R -ne 0 -or $background.G -ne 0 -or $background.B -ne 0) { throw 'Blackboard export background is not black.' }
     } finally { $export.Dispose() }
     'Full screen, Escape/F11, native picture import and PNG composition passed.'
-    foreach ($closeOverlay in $false,$true) {
+    foreach ($backgroundIndex in 0,1,2,-1) {
+        $closeOverlay = $backgroundIndex -eq -1
         $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
         [DBoardWindowProbe]::ToggleTransparent($boardWindow)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
@@ -128,9 +130,24 @@ try {
             [DBoardWindowProbe]::ClosePalette($touch.Id)
         } else {
             Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
-            [DBoardWindowProbe]::SelectMenu($touch.Id,$false)
+            [DBoardWindowProbe]::SelectMenuItem($touch.Id,$backgroundIndex)
         }
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -eq [IntPtr]::Zero } 'Overlay menu did not return to blackboard or close.'
+        if (-not $closeOverlay) {
+            Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Returning from transparent board lost full screen.'
+            $themeExport = Join-Path $env:RUNNER_TEMP "dboard-theme-$backgroundIndex.png"
+            [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+            Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$themeExport) } 'Theme PNG picker could not be filled.'
+            Wait-For { Test-Path -LiteralPath $themeExport } 'Board theme export did not finish.'
+            $bitmap = [Drawing.Bitmap]::FromFile($themeExport)
+            try {
+                $color = $bitmap.GetPixel(10,10)
+                $expected = @('0,0,0','255,255,255','18,51,50')[$backgroundIndex]
+                if ("$($color.R),$($color.G),$($color.B)" -ne $expected) { throw "Incorrect board background: $color, expected $expected" }
+                $center = $bitmap.GetPixel([int]($bitmap.Width/2),[int]($bitmap.Height/2))
+                if ($center.R -lt 250 -or $center.G -gt 5 -or $center.B -gt 5) { throw 'Switching board themes lost the inserted picture.' }
+            } finally { $bitmap.Dispose() }
+        }
         "Overlay menu selection passed (close=$closeOverlay)."
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }

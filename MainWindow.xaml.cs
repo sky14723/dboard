@@ -254,6 +254,13 @@ public sealed partial class MainWindow : Window
         ink = new BoardInk();
         ink.ToolsRequested += ShowInkPalette;
         Body.Padding = new Thickness(0);
+        Grid.SetRow(Body,1);
+        Grid.SetRowSpan(Body,2);
+        // Draw under the compact toolbar; the toolbar itself keeps normal XAML hit testing.
+        Root.Children.Remove(Body);
+        Root.Children.Insert(0,Body);
+        Toolbar.HorizontalAlignment=HorizontalAlignment.Center;
+        Toolbar.Background=new SolidColorBrush(Colors.Transparent);
         Body.Children.Add(ink.View);
         inkPaletteHost = CreateInkPalette();
         Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = inkPaletteHost });
