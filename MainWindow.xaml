@@ -26,6 +26,8 @@
     <Grid>
       <DockPanel x:Name="KeyboardPage" Visibility="Collapsed" Margin="16">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+          <Button Content="{local:Text OpenBoard}" Click="OpenKeyboardBoard"/>
+          <Button Content="{local:Text SaveBoard}" Click="SaveKeyboardBoard"/>
           <ComboBox x:Name="TextSize" Width="85" SelectionChanged="FormatText" ToolTip="{local:Text TextSize}"/>
           <Button Content="{local:Text Bold}" FontWeight="Bold" Command="EditingCommands.ToggleBold" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
           <Button Content="{local:Text Italic}" FontStyle="Italic" Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=KeyboardBoard}"/>
@@ -39,6 +41,7 @@
       <DockPanel x:Name="TouchPage" Visibility="Collapsed">
         <Border DockPanel.Dock="Top" Background="#E1EBE8" Padding="12,8,4,4">
           <WrapPanel>
+            <Button Content="{local:Text SaveImage}" Click="SaveInkImage"/>
             <ComboBox x:Name="BackgroundMode" Width="112" SelectionChanged="ChangeBackground"
                       ToolTip="{local:Text BoardBackground}" AutomationProperties.Name="{local:Text BoardBackground}"/>
             <ToggleButton x:Name="PointerMode" Content="{local:Text Interact}" Click="TogglePointer" Visibility="Collapsed"

@@ -91,5 +91,11 @@
   "CannotFindExecutable": "The DBoard executable path could not be determined.",
   "CannotGetSid": "The Windows user SID could not be determined.",
   "CannotStartProcess": "Windows could not start the process.",
-  "UnexpectedExit": "{0} closed unexpectedly"
+  "UnexpectedExit": "{0} closed unexpectedly",
+  "OpenBoard": "Open board",
+  "SaveBoard": "Save board",
+  "SaveImage": "Save PNG",
+  "MarkdownFilter": "Markdown (*.md)|*.md|Plain text (*.txt)|*.txt",
+  "ReplaceBoard": "Save changes to this board before opening another file?",
+  "BoardFileError": "Could not open or save the file.\n\n{0}"
 }

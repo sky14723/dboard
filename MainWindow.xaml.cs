@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         KeyboardBoard.Document.Blocks.Clear();
         KeyboardBoard.Document.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
         KeyboardBoard.Document.LineStackingStrategy = LineStackingStrategy.MaxHeight;
+        KeyboardBoard.TextChanged += (_, _) => keyboardEdited = true;
         ChangeInkTool(null, null);
         KeyboardPage.Visibility = VisibilityFor(mode == BoardMode.Keyboard);
         TouchPage.Visibility = VisibilityFor(mode == BoardMode.Touch);

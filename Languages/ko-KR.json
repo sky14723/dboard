@@ -91,5 +91,11 @@
   "CannotFindExecutable": "DBoard 실행 파일 경로를 확인할 수 없습니다.",
   "CannotGetSid": "Windows 사용자 SID를 확인할 수 없습니다.",
   "CannotStartProcess": "Windows에서 프로세스를 시작할 수 없습니다.",
-  "UnexpectedExit": "{0} 비정상 종료"
+  "UnexpectedExit": "{0} 비정상 종료",
+  "OpenBoard": "불러오기",
+  "SaveBoard": "저장",
+  "SaveImage": "PNG 저장",
+  "MarkdownFilter": "마크다운 (*.md)|*.md|텍스트 파일 (*.txt)|*.txt",
+  "ReplaceBoard": "다른 파일을 열기 전에 현재 판서를 저장할까요?",
+  "BoardFileError": "파일을 열거나 저장할 수 없습니다.\n\n{0}"
 }
