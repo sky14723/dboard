@@ -43,4 +43,11 @@ public static class DBoardWindowProbe
         return windows.ToArray();
     }
     public static bool Close(IntPtr hwnd) => PostMessage(hwnd,0x0010,IntPtr.Zero,IntPtr.Zero);
+    [DllImport("kernel32.dll",SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process,out uint code);
+    public static uint ExitCode(IntPtr process)
+    {
+        uint code;
+        if(!GetExitCodeProcess(process,out code)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        return code;
+    }
 }

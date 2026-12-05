@@ -14,7 +14,6 @@ public partial class App : Application
         window.Closed += (_, _) =>
         {
             extraWindows.Remove(window);
-            if (extraWindows.Count == 0 && ((App)Current).tray is null) Current.Exit();
         };
     }
     private readonly Guid logId = Guid.NewGuid();
@@ -60,7 +59,8 @@ public partial class App : Application
                 }
                 catch (ArgumentException) { Exit(); return; }
                 modeWindow = new MainWindow(mode);
-                modeWindow.Closed += (_, _) => { parent?.Dispose(); Exit(); };
+                // WinUI exits naturally when this process's last XAML window closes.
+                modeWindow.Closed += (_, _) => parent?.Dispose();
                 ModeWindows.Attach(modeWindow);
                 // Activate the first WinUI window before accepting subsequent tray messages.
                 modeWindow.HandleHostMessage((uint)ModeWindows.RevealMessage);

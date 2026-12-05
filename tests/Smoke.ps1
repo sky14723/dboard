@@ -74,8 +74,12 @@ try {
     }
     # A normal window close must end only that worker.
     $keyboard = Get-Process -Id $modePids[1]
+    $keyboardHandle = $keyboard.Handle
     if (-not [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($keyboard.Id,[string[]]$names[1]))) { throw 'Could not close keyboard worker.' }
-    if (-not $keyboard.WaitForExit(10000) -or $keyboard.ExitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
+    if (-not $keyboard.WaitForExit(10000)) { throw 'Keyboard worker did not exit within 10 seconds.' }
+    $exitCode = [DBoardWindowProbe]::ExitCode($keyboardHandle)
+    'Keyboard exit code: 0x{0:X8}' -f $exitCode
+    if ($exitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Tray exited with its child.' }
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
 } finally {
