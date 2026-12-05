@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
         Appearance.Register(this);
         SwitchButton.Label = Texts.Get("SwitchMode");
         ThemeButton.Label = Texts.Get("Theme");
+        BuildModeMenu();
         foreach (var theme in Enum.GetValues<AppThemeChoice>())
         {
             var item = new MenuFlyoutItem { Text = Texts.Get("Theme" + theme), Tag = theme };
@@ -69,8 +70,15 @@ public sealed partial class MainWindow : Window
             args.Cancel = true;
             if (closeDialogOpen) return;
             closeDialogOpen = true;
+            RectInt32? compactBounds = null;
             try
             {
+                if (overlay is not null)
+                {
+                    compactBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+                    overlay.Hide();
+                    AppWindow.MoveAndResize(normalBounds);
+                }
                 Activate(); // A board can be hidden when the tray requests an exit.
                 if (await ConfirmCloseAsync())
                 {
@@ -80,7 +88,16 @@ public sealed partial class MainWindow : Window
                     DispatcherQueue.TryEnqueue(Close);
                 }
             }
-            finally { closeDialogOpen = false; }
+            finally
+            {
+                closeDialogOpen = false;
+                if (!closeConfirmed && overlay is not null && compactBounds is {} bounds)
+                {
+                    AppWindow.MoveAndResize(bounds);
+                    overlay.Show();
+                    Activate();
+                }
+            }
         };
         Closed += (_, _) =>
         {
@@ -96,6 +113,20 @@ public sealed partial class MainWindow : Window
                 if (overlay is not null && overlay.PassThrough) { TogglePointer(); e.Handled = true; }
             };
             Root.KeyboardAccelerators.Add(escape);
+            if (mode == BoardMode.Touch)
+            {
+                var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+                {
+                    Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
+                };
+                transparent.Invoked += (_, e) =>
+                {
+                    backgroundPicker!.SelectedIndex = overlay is null ? 2 : 0;
+                    e.Handled = true;
+                };
+                Root.KeyboardAccelerators.Add(transparent);
+                ToolTipService.SetToolTip(backgroundPicker, Texts.Get("TransparentShortcut"));
+            }
         };
     }
 
@@ -127,9 +158,8 @@ public sealed partial class MainWindow : Window
         return true;
     }
 
-    private void OpenModes(object sender, RoutedEventArgs args)
+    private void BuildModeMenu()
     {
-        var flyout = new MenuFlyout();
         foreach (var next in Enum.GetValues<BoardMode>())
         {
             var item = new MenuFlyoutItem { Text = BoardModes.GetTitle(next), IsEnabled = next != mode };
@@ -137,9 +167,8 @@ public sealed partial class MainWindow : Window
             {
                 if (!await TrayCommands.SendAsync(next)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
             };
-            flyout.Items.Add(item);
+            ModeMenu.Items.Add(item);
         }
-        flyout.ShowAt(SwitchButton);
     }
 
     private AppBarButton AddButton(string key, string glyph, Action action)
@@ -181,6 +210,15 @@ public sealed partial class MainWindow : Window
             Background = new SolidColorBrush(Color.FromArgb(255,18,51,50)), Foreground = new SolidColorBrush(Colors.White),
             IsSpellCheckEnabled = false, AcceptsReturn = true
         };
+        // RichEdit's visual states replace Background/Foreground with theme resources.
+        // Keep the board palette in every interactive state, including high contrast.
+        var boardBackground = new SolidColorBrush(Color.FromArgb(255,18,51,50));
+        foreach (var state in new[] { "", "PointerOver", "Focused", "Disabled" })
+        {
+            keyboardBoard.Resources["TextControlBackground" + state] = boardBackground;
+            keyboardBoard.Resources["TextControlForeground" + state] = new SolidColorBrush(Colors.White);
+            keyboardBoard.Resources["TextControlBorderBrush" + state] = new SolidColorBrush(Colors.Transparent);
+        }
         keyboardBoard.TextChanged += (_, _) => TrackKeyboardEdit();
         Body.Children.Add(keyboardBoard);
         var format = keyboardBoard.Document.GetDefaultCharacterFormat();
@@ -206,6 +244,7 @@ public sealed partial class MainWindow : Window
         backgroundPicker = AddPicker("BoardBackground", new[] {Texts.Get("Blackboard"),Texts.Get("Whiteboard"),Texts.Get("Transparent")},0,_ => ApplyBackground());
         interactButton = AddButton("Interact", "\uE7C9", TogglePointer);
         interactButton.Visibility = Visibility.Collapsed;
+        AddButton("CloseBoard", "\uE711", Close);
         toolPicker = AddPicker("InkTool",new[] {Texts.Get("Pen"),Texts.Get("Marker"),Texts.Get("Eraser")},0,_ => ChangeInkTool());
         stylePicker = AddPicker("PenStyle",new[] {Texts.Get("Solid"),Texts.Get("Dotted"),Texts.Get("Thick"),Texts.Get("Rounded")},0,_ => ChangeInkTool());
         penPicker = AddPicker("PenColor",ColorNames(),0,_ => ChangeInkTool());
@@ -246,6 +285,8 @@ public sealed partial class MainWindow : Window
         if (overlay is not null || ink is null) return;
         normalBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
         overlay = new OverlayWindow(ink, AppWindow);
+        overlay.CommandSelected += ExecuteOverlayCommand;
+        ToolTipService.SetToolTip(interactButton, Texts.Get("OverlayMenuHint"));
         Body.Visibility = Visibility.Collapsed;
         interactButton!.Visibility = Visibility.Visible;
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
@@ -271,6 +312,21 @@ public sealed partial class MainWindow : Window
         overlay.PassThrough = !overlay.PassThrough;
         interactButton!.Label = Texts.Get(overlay.PassThrough ? "BackToDrawing" : "Interact");
         Activate();
+    }
+
+    private void ExecuteOverlayCommand(int command)
+    {
+        if (command == 1) { backgroundPicker!.SelectedIndex = 0; Activate(); }
+        else if (command == 2) { backgroundPicker!.SelectedIndex = 1; Activate(); }
+        else if (command == 3) TogglePointer();
+        else if (command == 4) { AppWindow.Show(); Activate(); }
+        else if (command == 5) Close();
+        else if (command == 6) _ = SaveInkImageAsync();
+        else if (command >= 100 && command < 103) toolPicker!.SelectedIndex = command - 100;
+        else if (command >= 200 && command < 204) stylePicker!.SelectedIndex = command - 200;
+        else if (command >= 300 && command < 306) penPicker!.SelectedIndex = command - 300;
+        else if (command >= 400 && command < 404) markerPicker!.SelectedIndex = command - 400;
+        else if (command >= 500 && command < 503) eraserPicker!.SelectedIndex = command - 500;
     }
 
     private async Task ShowErrorAsync(string message)

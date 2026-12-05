@@ -108,5 +108,9 @@
   "PlainText": "일반 텍스트",
   "FatalError": "DBoard에 오류가 발생했습니다. 오류 기록 위치:",
   "RestartQuestion": "이 모드를 다시 시작할까요?",
-  "CheckUpdates": "업데이트 확인"
+  "CheckUpdates": "업데이트 확인",
+  "OverlayMenuHint": "우클릭하거나 길게 눌러 옵션을 여세요. Ctrl+Shift+F10으로도 열 수 있습니다.",
+  "ShowToolbar": "도구 모음 보기",
+  "CloseBoard": "판서 종료",
+  "TransparentShortcut": "투명 판서 전환: Ctrl+Shift+F11"
 }

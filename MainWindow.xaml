@@ -12,8 +12,9 @@
    HorizontalContentAlignment="Left" IsDynamicOverflowEnabled="True"
    Background="{ThemeResource LayerFillColorDefaultBrush}">
    <CommandBar.SecondaryCommands>
-    <AppBarButton x:Name="SwitchButton" Click="OpenModes">
+    <AppBarButton x:Name="SwitchButton">
      <AppBarButton.Icon><FontIcon Glyph="&#xE8A7;"/></AppBarButton.Icon>
+     <AppBarButton.Flyout><MenuFlyout x:Name="ModeMenu"/></AppBarButton.Flyout>
     </AppBarButton>
     <AppBarButton x:Name="ThemeButton">
      <AppBarButton.Icon><FontIcon Glyph="&#xE790;"/></AppBarButton.Icon>

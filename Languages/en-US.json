@@ -108,5 +108,9 @@
   "PlainText": "Plain text",
   "FatalError": "DBoard encountered an error. Details were saved to:",
   "RestartQuestion": "Restart this mode?",
-  "CheckUpdates": "Check for updates"
+  "CheckUpdates": "Check for updates",
+  "OverlayMenuHint": "Right-click or hold to open options. Ctrl+Shift+F10 also opens the menu.",
+  "ShowToolbar": "Show toolbar",
+  "CloseBoard": "Close board",
+  "TransparentShortcut": "Toggle transparent board: Ctrl+Shift+F11"
 }

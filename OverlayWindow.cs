@@ -60,6 +60,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
             bounds.X,bounds.Y,bounds.Width,bounds.Height,0,0,module,0);
         if (window == 0) throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
         instance = this;
+        InitializeMenu();
         var screen = GetDC(0);
         try
         {
@@ -140,6 +141,11 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
             var self = instance;
             if (self is not null && self.window == hwnd && !self.disposed)
             {
+                if (message is 0x007b or 0x0312) // context menu / registered hotkey
+                {
+                    self.ShowContextMenu();
+                    return 0;
+                }
                 if (message == 0x0084) return self.passThrough ? -1 : 1; // WM_NCHITTEST
                 if (message is 0x0246 or 0x0245 or 0x0247) // WM_POINTERDOWN / UPDATE / UP
                 {
@@ -151,11 +157,20 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                         {
                             self.activePointer = id;
                             self.drawing = true;
-                            self.ink.Begin(point);
+                            self.pendingTouch = info.Type == 2;
+                            self.touchStart = point;
+                            if (self.pendingTouch) self.holdTimer!.Start();
+                            else self.ink.Begin(point);
                         }
                         else if (self.drawing && self.activePointer == id)
                         {
-                            self.ink.Move(point);
+                            if (self.pendingTouch && (message == 0x0247 || Vector2.Distance(point,self.touchStart)>10))
+                            {
+                                self.pendingTouch = false;
+                                self.holdTimer!.Stop();
+                                self.ink.Begin(self.touchStart);
+                            }
+                            if (!self.pendingTouch) self.ink.Move(point);
                             if (message == 0x0247) { self.ink.End(); self.drawing = false; }
                         }
                         return 0;
@@ -173,7 +188,12 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     }
                     return 0;
                 }
-                if (message == 0x0215 || message == 0x024c) { self.drawing = false; self.ink.End(); }
+                if (message == 0x0215 || message == 0x024c)
+                {
+                    self.drawing = self.pendingTouch = false;
+                    self.holdTimer?.Stop();
+                    self.ink.End();
+                }
             }
         }
         catch (Exception error) { CrashLog.Append(Guid.Empty,"Overlay input",error.ToString()); }
@@ -185,6 +205,8 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         if (disposed) return;
         disposed = true;
         timer.Stop();
+        holdTimer?.Stop();
+        if (hotkeyRegistered) UnregisterHotKey(window,1);
         ink.Changed -= OnChanged;
         ink.End();
         target.Dispose();
