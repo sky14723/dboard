@@ -1,42 +1,30 @@
-﻿using System.Globalization;
-using System.IO;
+using System.Globalization;
 using System.Text.Json;
-using System.Windows.Markup;
+using System.Text.Json.Serialization;
 
 namespace DBoard;
 
 public static class Texts
 {
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> English = new(() =>
+    private static readonly Lazy<Dictionary<string, string>> English = new(() =>
     {
         using var stream = typeof(Texts).Assembly.GetManifestResourceStream("DBoard.LanguageFallback")!;
-        return JsonSerializer.Deserialize<Dictionary<string, string>>(stream)!;
+        return JsonSerializer.Deserialize(stream, LanguageJsonContext.Default.DictionaryStringString)!;
     });
-
-    private static readonly Lazy<IReadOnlyDictionary<string, string>> Selected = new(LoadPack);
-
-    public static string Get(string key) => Selected.Value.TryGetValue(key, out var value)
-        ? value : English.Value.GetValueOrDefault(key, key);
-
+    private static readonly Lazy<Dictionary<string, string>> Selected = new(LoadPack);
+    public static string Get(string key) => Selected.Value.GetValueOrDefault(key, English.Value.GetValueOrDefault(key, key));
     public static string Format(string key, params object[] args) => string.Format(CultureInfo.CurrentCulture, Get(key), args);
-
-    private static IReadOnlyDictionary<string, string> LoadPack()
+    private static Dictionary<string, string> LoadPack()
     {
-        string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ko" ? "ko-KR" : "en-US";
+        var language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ko" ? "ko-KR" : "en-US";
         try
         {
-            using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Languages", $"{language}.json"));
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(stream) ?? English.Value;
+            using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Languages", language + ".json"));
+            return JsonSerializer.Deserialize(stream, LanguageJsonContext.Default.DictionaryStringString) ?? English.Value;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return English.Value;
-        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return English.Value; }
     }
 }
 
-[MarkupExtensionReturnType(typeof(string))]
-public sealed class TextExtension(string key) : MarkupExtension
-{
-    public override object ProvideValue(IServiceProvider serviceProvider) => Texts.Get(key);
-}
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal partial class LanguageJsonContext : JsonSerializerContext { }

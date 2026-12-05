@@ -1,304 +1,298 @@
-using System.Runtime.InteropServices;
-using System.ComponentModel;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Documents;
-using System.Windows.Ink;
-using System.Windows.Input;
-using System.Windows.Interop;
-using System.Windows.Media;
+using Microsoft.UI;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+using Windows.UI;
+using Windows.Graphics;
 
 namespace DBoard;
 
-public partial class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
-    private readonly BoardInk ink = new();
-    private Window? overlay;
-    private Rect normalBounds;
-    private WindowState normalState;
     private readonly BoardMode mode;
+    private RichEditBox? keyboardBoard;
+    private BoardInk? ink;
+    private readonly List<Color> colors =
+    [
+        Colors.White, Colors.Black, Colors.OrangeRed, Colors.DodgerBlue, Colors.LimeGreen, Colors.Gold
+    ];
+    private ComboBox? backgroundPicker;
+    private ComboBox? toolPicker;
+    private ComboBox? stylePicker;
+    private ComboBox? penPicker;
+    private ComboBox? markerPicker;
+    private ComboBox? eraserPicker;
+    private AppBarButton? interactButton;
+    private OverlayWindow? overlay;
+    private RectInt32 normalBounds;
     private bool ready;
-
-    private sealed record Swatch(string Name, Color Color)
-    {
-        public override string ToString() => Name;
-    }
+    private bool revealed;
+    private bool closeConfirmed;
+    private bool closeDialogOpen;
 
     internal MainWindow(BoardMode mode)
     {
         this.mode = mode;
         InitializeComponent();
-        InkHost.Child = ink;
-        TextSize.ItemsSource = new[] { 24, 36, 48, 60, 72, 96 };
-        TextSize.SelectedItem = 48;
-        var colors = new Swatch[]
-        {
-            new(Texts.Get("White"), Colors.White), new(Texts.Get("Black"), Colors.Black), new(Texts.Get("Red"), Colors.OrangeRed),
-            new(Texts.Get("Blue"), Colors.DodgerBlue), new(Texts.Get("Green"), Colors.LimeGreen), new(Texts.Get("Yellow"), Colors.Gold)
-        };
-        TextColor.ItemsSource = colors;
-        PenColor.ItemsSource = colors;
-        MarkerColor.ItemsSource = new Swatch[]
-        {
-            new(Texts.Get("Yellow"), Colors.Gold), new(Texts.Get("Green"), Colors.LimeGreen), new(Texts.Get("Pink"), Colors.HotPink),
-            new(Texts.Get("SkyBlue"), Colors.DeepSkyBlue)
-        };
-        BackgroundMode.ItemsSource = new[] { Texts.Get("Blackboard"), Texts.Get("Whiteboard"), Texts.Get("Transparent") };
-        InkTool.ItemsSource = new[] { Texts.Get("Pen"), Texts.Get("Marker"), Texts.Get("Eraser") };
-        PenStyle.ItemsSource = new[] { Texts.Get("Solid"), Texts.Get("Dotted"), Texts.Get("Thick"), Texts.Get("Rounded") };
-        EraserSize.ItemsSource = new[] { Texts.Get("SmallEraser"), Texts.Get("MediumEraser"), Texts.Get("LargeEraser") };
-        TextColor.SelectedIndex = PenColor.SelectedIndex = MarkerColor.SelectedIndex = 0;
-        BackgroundMode.SelectedIndex = InkTool.SelectedIndex = PenStyle.SelectedIndex = 0;
-        EraserSize.SelectedIndex = 1;
-        cameraDeviceTimer.Tick += (_, _) => RefreshCameras();
-
-        ready = true;
-        StateChanged += (_, _) =>
-        {
-            if (overlay is not null)
-                overlay.Visibility = VisibilityFor(WindowState != WindowState.Minimized);
-        };
-        KeyboardBoard.Document.Blocks.Clear();
-        KeyboardBoard.Document.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
-        KeyboardBoard.Document.LineStackingStrategy = LineStackingStrategy.MaxHeight;
-        KeyboardBoard.TextChanged += (_, _) => keyboardEdited = true;
-        ChangeInkTool(null, null);
-        KeyboardPage.Visibility = VisibilityFor(mode == BoardMode.Keyboard);
-        TouchPage.Visibility = VisibilityFor(mode == BoardMode.Touch);
-        CameraPage.Visibility = VisibilityFor(mode == BoardMode.Camera);
-        ModeTitle.Text = BoardModes.GetTitle(mode);
         Title = BoardModes.GetWindowTitle(mode);
+        TitleText.Text = Title;
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        TitleBar.Loaded += (_, _) => UpdateInsets();
+        AppWindow.Changed += (_, _) => UpdateInsets();
+        AppWindow.Resize(new SizeInt32(1180, 760));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
+        if (Appearance.UseMica(this)) Root.Background = new SolidColorBrush(Colors.Transparent);
+        Appearance.Register(this);
+        SwitchButton.Label = Texts.Get("SwitchMode");
+        ThemeButton.Label = Texts.Get("Theme");
+        foreach (var theme in Enum.GetValues<AppThemeChoice>())
+        {
+            var item = new MenuFlyoutItem { Text = Texts.Get("Theme" + theme), Tag = theme };
+            item.Click += (_, _) => Appearance.SetTheme((AppThemeChoice)item.Tag);
+            ThemeMenu.Items.Add(item);
+        }
+
+        if (mode == BoardMode.Keyboard) BuildKeyboard();
+        else if (mode == BoardMode.Touch) BuildInk();
+        else BuildCamera();
+        ready = true;
+
+        AppWindow.Closing += async (_, args) =>
+        {
+            if (closeConfirmed) return;
+            args.Cancel = true;
+            if (closeDialogOpen) return;
+            closeDialogOpen = true;
+            try
+            {
+                Activate(); // A board can be hidden when the tray requests an exit.
+                if (await ConfirmCloseAsync())
+                {
+                    closeConfirmed = true;
+                    LeaveCameraMode();
+                    ExitOverlay();
+                    Close();
+                }
+            }
+            finally { closeDialogOpen = false; }
+        };
+        Closed += (_, _) =>
+        {
+            LeaveCameraMode();
+            ExitOverlay();
+            ink?.Dispose();
+        };
+        Root.Loaded += (_, _) =>
+        {
+            var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.Escape };
+            escape.Invoked += (_, e) =>
+            {
+                if (overlay is not null && overlay.PassThrough) { TogglePointer(); e.Handled = true; }
+            };
+            Root.KeyboardAccelerators.Add(escape);
+        };
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    private void UpdateInsets()
     {
-        base.OnClosing(e);
-        if (e.Cancel)
-            return;
-
-        LeaveCameraMode();
-        ExitOverlay();
+        TitleText.Margin = new Thickness(16 + AppWindow.TitleBar.LeftInset, 0, Math.Max(140, AppWindow.TitleBar.RightInset), 0);
     }
 
-    private void OpenModes(object sender, RoutedEventArgs e)
-    {
-        var button = (Button)sender;
-        button.ContextMenu.PlacementTarget = button;
-        button.ContextMenu.IsOpen = true;
-    }
-
-    private async void SelectMode(object sender, RoutedEventArgs e)
-    {
-        if (((FrameworkElement)sender).Tag is not string tag || !BoardModes.TryParse(tag, out var next) || mode == next)
-            return;
-
-        if (!await TrayCommands.SendAsync(next))
-            MessageBox.Show(this, Texts.Get("CannotContactTray"), "DBoard", MessageBoxButton.OK, MessageBoxImage.Warning);
-    }
-
-    internal nint HandleHostMessage(nint window, int message, nint wParam, nint lParam, ref bool handled)
+    internal bool HandleHostMessage(uint message)
     {
         if (message == ModeWindows.ConcealMessage)
         {
-            handled = true;
             LeaveCameraMode();
             ExitOverlay();
-            Hide();
-            return 1;
+            AppWindow.Hide();
+            revealed = false;
+            return true;
         }
-        if (message != ModeWindows.RevealMessage)
-            return 0;
-
-        handled = true;
-        bool wasHidden = !IsVisible;
-        if (wasHidden)
-            Show();
-        if (WindowState == WindowState.Minimized)
-            WindowState = WindowState.Normal;
-        if (!wasHidden)
-            return 1;
-
-        if (mode == BoardMode.Keyboard)
-            KeyboardBoard.Focus();
-        if (mode == BoardMode.Touch)
-            ApplyBackground();
-        if (mode == BoardMode.Camera)
-            _ = Dispatcher.InvokeAsync(() =>
-            {
-                if (!IsVisible || cameraDeviceTimer.IsEnabled)
-                    return;
-
-                RefreshCameras(reconnect: true);
-                cameraDeviceTimer.Start();
-            });
-        return 1;
+        if (message != ModeWindows.RevealMessage) return false;
+        if (revealed) return true;
+        Appearance.ApplyCurrent(this);
+        AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
+        Activate();
+        revealed = true;
+        keyboardBoard?.Focus(FocusState.Programmatic);
+        if (mode == BoardMode.Touch) ApplyBackground();
+        if (mode == BoardMode.Camera) StartCameraMode();
+        return true;
     }
 
-    private static Visibility VisibilityFor(bool visible) =>
-        visible ? Visibility.Visible : Visibility.Collapsed;
-
-    private void FormatText(object sender, SelectionChangedEventArgs e)
+    private void OpenModes(object sender, RoutedEventArgs args)
     {
-        if (!ready)
-            return;
-
-        if (sender == TextSize && TextSize.SelectedItem is int size)
-            KeyboardBoard.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, (double)size);
-        if (sender == TextColor && TextColor.SelectedItem is Swatch swatch)
-            KeyboardBoard.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, new SolidColorBrush(swatch.Color));
-        KeyboardBoard.Focus();
-    }
-
-    private void ChangeInkTool(object? sender, SelectionChangedEventArgs? e)
-    {
-        if (!ready)
-            return;
-
-        bool marker = InkTool.SelectedIndex == 1;
-        bool eraser = InkTool.SelectedIndex == 2;
-        var swatch = (Swatch)(marker ? MarkerColor.SelectedItem : PenColor.SelectedItem);
-        var width = marker ? 22 : PenStyle.SelectedIndex switch { 2 => 12, 3 => 7, _ => 4 };
-        ink.DefaultDrawingAttributes = new DrawingAttributes
+        var flyout = new MenuFlyout();
+        foreach (var next in Enum.GetValues<BoardMode>())
         {
-            Color = swatch.Color,
-            Width = width,
-            Height = marker ? 10 : width,
-            StylusTip = marker ? StylusTip.Rectangle : StylusTip.Ellipse,
-            IsHighlighter = marker,
-            FitToCurve = false,
-            IgnorePressure = true
-        };
-        ink.PenStyle = marker ? 0 : PenStyle.SelectedIndex;
-        if (ink.EditingMode == InkCanvasEditingMode.EraseByPoint)
-            ink.EditingMode = InkCanvasEditingMode.None;
-        var size = EraserSize.SelectedIndex switch { 0 => 14, 2 => 58, _ => 30 };
-        ink.EraserShape = new EllipseStylusShape(size, size);
-        ink.EditingMode = eraser ? InkCanvasEditingMode.EraseByPoint : InkCanvasEditingMode.Ink;
-        PenStyle.IsEnabled = PenColor.IsEnabled = !marker && !eraser;
-        MarkerColor.IsEnabled = marker;
-        EraserSize.IsEnabled = eraser;
+            var item = new MenuFlyoutItem { Text = BoardModes.GetTitle(next), IsEnabled = next != mode };
+            item.Click += async (_, _) =>
+            {
+                if (!await TrayCommands.SendAsync(next)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+            };
+            flyout.Items.Add(item);
+        }
+        flyout.ShowAt(SwitchButton);
     }
 
-    private void ChangeBackground(object sender, SelectionChangedEventArgs e)
+    private AppBarButton AddButton(string key, string glyph, Action action)
     {
-        if (!ready)
-            return;
+        var button = new AppBarButton { Label = Texts.Get(key), Icon = new FontIcon { Glyph = glyph } };
+        button.Click += (_, _) => action();
+        Toolbar.PrimaryCommands.Add(button);
+        return button;
+    }
 
-        if (PenColor.SelectedIndex is 0 or 1)
-            PenColor.SelectedIndex = BackgroundMode.SelectedIndex == 1 ? 1 : 0;
-        ApplyBackground();
+    private ComboBox AddPicker(string key, object values, int selected, Action<ComboBox> change, double width = 110)
+    {
+        var picker = new ComboBox { ItemsSource = values, SelectedIndex = selected, Width = width, Margin = new Thickness(4, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center, PlaceholderText = Texts.Get(key) };
+        AutomationProperties.SetName(picker, Texts.Get(key));
+        ToolTipService.SetToolTip(picker, Texts.Get(key));
+        picker.SelectionChanged += (_, _) => { if (ready) change(picker); };
+        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = picker });
+        return picker;
+    }
+
+    private void BuildKeyboard()
+    {
+        AddButton("OpenBoard", "\uE8E5", () => _ = OpenKeyboardBoardAsync());
+        AddButton("SaveBoard", "\uE74E", () => _ = SaveKeyboardBoardAsync());
+        Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        AddPicker("TextSize", new[] {24,36,48,60,72,96}, 2, picker =>
+        {
+            keyboardBoard!.Document.Selection.CharacterFormat.Size = Convert.ToSingle(picker.SelectedItem);
+            keyboardBoard.Focus(FocusState.Programmatic);
+        }, 85);
+        AddButton("Bold", "\uE8DD", () => FormatSelection(f => f.Bold = f.Bold == FormatEffect.On ? FormatEffect.Off : FormatEffect.On));
+        AddButton("Italic", "\uE8DB", () => FormatSelection(f => f.Italic = f.Italic == FormatEffect.On ? FormatEffect.Off : FormatEffect.On));
+        AddButton("Underline", "\uE8DC", () => FormatSelection(f => f.Underline = f.Underline == UnderlineType.None ? UnderlineType.Single : UnderlineType.None));
+        AddPicker("TextColor", ColorNames(), 0, picker => FormatSelection(f => f.ForegroundColor = colors[picker.SelectedIndex]));
+        keyboardBoard = new RichEditBox
+        {
+            FontSize = 48, Padding = new Thickness(24), BorderThickness = new Thickness(0),
+            Background = new SolidColorBrush(Color.FromArgb(255,18,51,50)), Foreground = new SolidColorBrush(Colors.White),
+            IsSpellCheckEnabled = false, AcceptsReturn = true
+        };
+        keyboardBoard.TextChanged += (_, _) => keyboardEdited = true;
+        Body.Children.Add(keyboardBoard);
+        var format = keyboardBoard.Document.GetDefaultCharacterFormat();
+        format.Size = 48;
+        format.ForegroundColor = Colors.White;
+        keyboardBoard.Document.SetDefaultCharacterFormat(format);
+    }
+
+    private string[] ColorNames() => new[] {"White","Black","Red","Blue","Green","Yellow"}.Select(Texts.Get).ToArray();
+    private void FormatSelection(Action<ITextCharacterFormat> action)
+    {
+        action(keyboardBoard!.Document.Selection.CharacterFormat);
+        keyboardBoard.Focus(FocusState.Programmatic);
+        keyboardEdited = true;
+    }
+
+    private void BuildInk()
+    {
+        ink = new BoardInk();
+        Body.Padding = new Thickness(0);
+        Body.Children.Add(ink.View);
+        AddButton("SaveImage", "\uE74E", () => _ = SaveInkImageAsync());
+        backgroundPicker = AddPicker("BoardBackground", new[] {Texts.Get("Blackboard"),Texts.Get("Whiteboard"),Texts.Get("Transparent")},0,_ => ApplyBackground());
+        interactButton = AddButton("Interact", "\uE7C9", TogglePointer);
+        interactButton.Visibility = Visibility.Collapsed;
+        toolPicker = AddPicker("InkTool",new[] {Texts.Get("Pen"),Texts.Get("Marker"),Texts.Get("Eraser")},0,_ => ChangeInkTool());
+        stylePicker = AddPicker("PenStyle",new[] {Texts.Get("Solid"),Texts.Get("Dotted"),Texts.Get("Thick"),Texts.Get("Rounded")},0,_ => ChangeInkTool());
+        penPicker = AddPicker("PenColor",ColorNames(),0,_ => ChangeInkTool());
+        markerPicker = AddPicker("MarkerColor",new[] {Texts.Get("Yellow"),Texts.Get("Green"),Texts.Get("Pink"),Texts.Get("SkyBlue")},0,_ => ChangeInkTool());
+        eraserPicker = AddPicker("EraserSize",new[] {Texts.Get("SmallEraser"),Texts.Get("MediumEraser"),Texts.Get("LargeEraser")},1,_ => ChangeInkTool());
+        ChangeInkTool();
+    }
+
+    private void ChangeInkTool()
+    {
+        if (ink is null || toolPicker is null || stylePicker is null || penPicker is null || markerPicker is null || eraserPicker is null) return;
+        bool marker = toolPicker.SelectedIndex == 1;
+        bool eraser = toolPicker.SelectedIndex == 2;
+        Color[] markers = [Colors.Gold, Colors.LimeGreen, Colors.HotPink, Colors.DeepSkyBlue];
+        ink.Color = marker ? markers[markerPicker.SelectedIndex] : colors[penPicker.SelectedIndex];
+        ink.Tool = toolPicker.SelectedIndex;
+        ink.PenStyle = marker ? 0 : stylePicker.SelectedIndex;
+        ink.Width = marker ? 22 : stylePicker.SelectedIndex switch { 2 => 12, 3 => 7, _ => 4 };
+        ink.EraserSize = eraserPicker.SelectedIndex switch {0 => 14,2 => 58,_ => 30};
+        stylePicker.IsEnabled = penPicker.IsEnabled = !marker && !eraser;
+        markerPicker.IsEnabled = marker;
+        eraserPicker.IsEnabled = eraser;
     }
 
     private void ApplyBackground()
     {
-        if (BackgroundMode.SelectedIndex == 2)
-        {
-            ink.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-            EnterOverlay();
-        }
-        else
-        {
-            ExitOverlay();
-            ink.Background = BackgroundMode.SelectedIndex == 1
-                ? Brushes.White : new SolidColorBrush(Color.FromRgb(27, 32, 34));
-        }
+        if (ink is null || backgroundPicker is null) return;
+        bool white = backgroundPicker.SelectedIndex == 1;
+        ink.Background = white ? Colors.White : Color.FromArgb(255,27,32,34);
+        if (penPicker?.SelectedIndex is 0 or 1) penPicker.SelectedIndex = white ? 1 : 0;
+        if (backgroundPicker.SelectedIndex == 2) EnterOverlay();
+        else ExitOverlay();
+        ink.Invalidate();
     }
 
     private void EnterOverlay()
     {
-        if (overlay is not null)
-            return;
-
-        normalState = WindowState;
-        normalBounds = RestoreBounds;
-        var left = Left;
-        var top = Top;
-        InkHost.Child = null;
-        overlay = new Window
-        {
-            WindowStyle = WindowStyle.None,
-            AllowsTransparency = true,
-            Background = Brushes.Transparent,
-            ResizeMode = ResizeMode.NoResize,
-            ShowInTaskbar = false,
-            Topmost = true,
-            Left = left,
-            Top = top,
-            WindowState = WindowState.Maximized,
-            Content = ink
-        };
-        overlay.PreviewKeyDown += WindowKeyDown;
-        overlay.Show();
-
-        WindowState = WindowState.Normal;
-        MinHeight = 0;
-        SizeToContent = SizeToContent.Height;
-        Width = Math.Min(1040, Math.Max(650, normalBounds.Width));
-        Left = left;
-        Top = top;
-        ResizeMode = ResizeMode.NoResize;
-        PointerMode.Visibility = Visibility.Visible;
-        Topmost = true;
+        if (overlay is not null || ink is null) return;
+        normalBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        overlay = new OverlayWindow(ink, AppWindow);
+        Body.Visibility = Visibility.Collapsed;
+        interactButton!.Visibility = Visibility.Visible;
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        AppWindow.Resize(new SizeInt32(Math.Max(760, normalBounds.Width),150));
         Activate();
     }
 
     private void ExitOverlay()
     {
-        if (overlay is null)
-            return;
-
-        overlay.Content = null;
-        overlay.Close();
+        if (overlay is null) return;
+        overlay.Dispose();
         overlay = null;
-        InkHost.Child = ink;
-        PointerMode.IsChecked = false;
-        PointerMode.Content = Texts.Get("Interact");
-        PointerMode.Visibility = Visibility.Collapsed;
-        Topmost = false;
-        SizeToContent = SizeToContent.Manual;
-        ResizeMode = ResizeMode.CanResize;
-        MinHeight = 420;
-        Left = normalBounds.Left;
-        Top = normalBounds.Top;
-        Width = normalBounds.Width;
-        Height = normalBounds.Height;
-        WindowState = normalState;
+        Body.Visibility = Visibility.Visible;
+        interactButton!.Visibility = Visibility.Collapsed;
+        interactButton.Label = Texts.Get("Interact");
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
+        AppWindow.MoveAndResize(normalBounds);
     }
 
-    private void MoveToolbar(object sender, MouseButtonEventArgs e)
+    private void TogglePointer()
     {
-        if (overlay is not null)
-            DragMove();
+        if (overlay is null) return;
+        overlay.PassThrough = !overlay.PassThrough;
+        interactButton!.Label = Texts.Get(overlay.PassThrough ? "BackToDrawing" : "Interact");
+        Activate();
     }
 
-    private void TogglePointer(object sender, RoutedEventArgs e)
+    private async Task ShowErrorAsync(string message)
     {
-        if (overlay is null)
-            return;
-
-        const int extendedStyle = -20;
-        const int transparent = 0x20;
-        var handle = new WindowInteropHelper(overlay).Handle;
-        int style = GetWindowLong(handle, extendedStyle);
-        bool passThrough = PointerMode.IsChecked == true;
-        SetWindowLong(handle, extendedStyle, passThrough ? style | transparent : style & ~transparent);
-        PointerMode.Content = passThrough ? Texts.Get("BackToDrawing") : Texts.Get("Interact");
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "DBoard", Content = message,
+            CloseButtonText = Texts.Get("Close"), RequestedTheme = Root.ActualTheme };
+        await dialog.ShowAsync();
     }
 
-    private void WindowKeyDown(object sender, KeyEventArgs e)
+    private async Task<bool> ConfirmCloseAsync()
     {
-        if (e.Key == Key.Escape && PointerMode.IsChecked == true)
+        if (!keyboardEdited && !(ink?.Dirty ?? false)) return true;
+        var dialog = new ContentDialog
         {
-            PointerMode.IsChecked = false;
-            TogglePointer(PointerMode, new RoutedEventArgs());
-            e.Handled = true;
-        }
+            XamlRoot = Root.XamlRoot, Title = Texts.Get("SaveBoard"), Content = Texts.Get("SaveBeforeClose"),
+            PrimaryButtonText = Texts.Get("SaveBoard"), SecondaryButtonText = Texts.Get("Discard"),
+            CloseButtonText = Texts.Get("Cancel"), DefaultButton = ContentDialogButton.Primary,
+            RequestedTheme = Root.ActualTheme
+        };
+        var result = await dialog.ShowAsync();
+        if (result == ContentDialogResult.Secondary) return true;
+        if (result != ContentDialogResult.Primary) return false;
+        return keyboardBoard is not null ? await SaveKeyboardBoardAsync() : await SaveInkImageAsync();
     }
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
-    private static extern int GetWindowLong(nint handle, int index);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
-    private static extern int SetWindowLong(nint handle, int index, int value);
 }

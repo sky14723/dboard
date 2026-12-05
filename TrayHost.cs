@@ -1,138 +1,112 @@
 using System.Diagnostics;
-using System.Drawing;
 using System.ComponentModel;
 using System.Globalization;
-using System.Windows;
-using System.Windows.Threading;
-using Forms = System.Windows.Forms;
+using Microsoft.UI.Dispatching;
 
 namespace DBoard;
 
+// Keep mode processes separate so a camera driver crash cannot destroy the other boards.
 internal sealed class TrayHost : IDisposable
 {
     private sealed record Worker(Process Process, Guid LogId);
-
     private readonly App app;
     private readonly Dictionary<BoardMode, Worker> workers = [];
-    private readonly Queue<CrashInfo> crashes = new();
     private readonly CancellationTokenSource stop = new();
-    private readonly TrayMenu menu = new();
-    private readonly Forms.Timer leftClick = new() { Interval = Forms.SystemInformation.DoubleClickTime };
-    private readonly DispatcherTimer revealTimer = new() { Interval = TimeSpan.FromMilliseconds(70) };
-    private readonly Icon? icon;
-    private readonly Forms.NotifyIcon notifyIcon;
+    private readonly DispatcherQueueTimer revealTimer;
+    private readonly TrayIcon icon;
     private LauncherWindow? launcher;
     private BoardMode? activeMode;
-    private bool showingCrash;
     private bool closing;
+    private bool showingCrash;
 
     public TrayHost(App app)
     {
         this.app = app;
-        icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        notifyIcon = new Forms.NotifyIcon { Text = "DBoard", Icon = icon ?? SystemIcons.Application };
-        notifyIcon.MouseClick += (_, args) =>
-        {
-            if (args.Button == Forms.MouseButtons.Right)
-            {
-                leftClick.Stop();
-                ShowMenu();
-            }
-            else if (args.Button == Forms.MouseButtons.Left && args.Clicks == 1)
-            {
-                leftClick.Start();
-            }
-        };
-        notifyIcon.MouseDoubleClick += (_, args) =>
-        {
-            if (args.Button != Forms.MouseButtons.Left)
-                return;
-            leftClick.Stop();
-            ShowLauncher();
-        };
-        leftClick.Tick += (_, _) =>
-        {
-            leftClick.Stop();
-            ShowMenu();
-        };
+        revealTimer = app.Queue.CreateTimer();
+        revealTimer.Interval = TimeSpan.FromMilliseconds(70);
         revealTimer.Tick += (_, _) => RevealActiveMode();
+        icon = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"), "DBoard");
+        icon.Activated += ShowLauncher;
+        icon.MenuItems = () =>
+        [
+            (Texts.Get("Open"), true, ShowLauncher),
+            (null, false, null),
+            (Texts.Get("Keyboard"), true, () => OpenMode(BoardMode.Keyboard)),
+            (Texts.Get("Touch"), true, () => OpenMode(BoardMode.Touch)),
+            (Texts.Get("Camera"), true, () => OpenMode(BoardMode.Camera)),
+            (null, false, null),
+            (Texts.Get("Exit"), true, () => _ = ExitAsync())
+        ];
     }
 
     public void Start()
     {
-        notifyIcon.Visible = true;
+        Update.UpdateService.PrepareForUpdateAsync = PrepareUpdateAsync;
         Listen();
         ShowLauncher();
     }
 
+    private async Task<bool> PrepareUpdateAsync()
+    {
+        foreach (var entry in workers.ToArray())
+        {
+            if (entry.Value.Process.HasExited) continue;
+            var handle = ModeWindows.Find(entry.Key,entry.Value.Process.Id);
+            if (handle == 0) return false;
+            ModeWindows.Close(handle);
+            try { await entry.Value.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
+            catch (TimeoutException) { return false; }
+        }
+        return true;
+    }
     private async void Listen()
     {
         try
         {
-            await TrayCommands.ListenAsync(mode => app.Dispatcher.InvokeAsync(() =>
+            await TrayCommands.ListenAsync(mode =>
             {
-                if (mode is BoardMode selected)
-                    OpenMode(selected);
-                else
-                    BringCurrentScreen();
-            }).Task, stop.Token);
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (!app.Queue.TryEnqueue(() =>
+                {
+                    try
+                    {
+                        if (mode is BoardMode selected) OpenMode(selected);
+                        else if (activeMode.HasValue) RevealActiveMode();
+                        else ShowLauncher();
+                        done.TrySetResult();
+                    }
+                    catch (Exception error) { done.TrySetException(error); }
+                })) done.TrySetCanceled();
+                return done.Task;
+            }, stop.Token);
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        catch (Exception error)
         {
+            CrashLog.Append(Guid.Empty, "Tray command listener", error.ToString());
+            if (!closing) await ExitAsync();
         }
-    }
-
-    private async void ShowMenu()
-    {
-        if (closing)
-            return;
-
-        int item = menu.Show();
-        if (item == TrayMenu.Open)
-            ShowLauncher();
-        else if (item == TrayMenu.Exit)
-            await ExitAsync();
-        else if (item > 0 && item <= byte.MaxValue && Enum.IsDefined((BoardMode)item))
-            OpenMode((BoardMode)item);
     }
 
     private void ShowLauncher()
     {
-        if (closing || ActivateCrash() || !ConcealActiveMode())
-            return;
-
+        if (closing || showingCrash || !ConcealActiveMode()) return;
         if (launcher is null)
         {
-            var window = new LauncherWindow();
-            launcher = window;
-            window.ModeSelected += OpenMode;
-            window.Closed += (_, _) => launcher = null;
-            window.Show();
+            launcher = new LauncherWindow();
+            launcher.ModeSelected += OpenMode;
+            launcher.Closed += (_, _) => launcher = null;
         }
-        if (launcher.WindowState == WindowState.Minimized)
-            launcher.WindowState = WindowState.Normal;
         launcher.Activate();
-    }
-
-    private void BringCurrentScreen()
-    {
-        if (closing || ActivateCrash())
-            return;
-        if (activeMode.HasValue)
-            RevealActiveMode();
-        else
-            ShowLauncher();
     }
 
     private bool ConcealActiveMode()
     {
         if (activeMode is BoardMode mode && workers.TryGetValue(mode, out var worker) && !worker.Process.HasExited)
         {
-            var window = ModeWindows.Find(mode, worker.Process.Id);
-            if (window != 0 && !ModeWindows.Conceal(window))
-                return false;
+            var handle = ModeWindows.Find(mode, worker.Process.Id);
+            if (handle != 0 && !ModeWindows.Conceal(handle)) return false;
         }
-
         activeMode = null;
         revealTimer.Stop();
         return true;
@@ -141,198 +115,91 @@ internal sealed class TrayHost : IDisposable
     private void RevealActiveMode()
     {
         if (activeMode is not BoardMode mode || !workers.TryGetValue(mode, out var worker) || worker.Process.HasExited)
-        {
-            revealTimer.Stop();
-            return;
-        }
-
-        var window = ModeWindows.Find(mode, worker.Process.Id);
-        if (window != 0 && ModeWindows.Reveal(window))
-            revealTimer.Stop();
-        else
-            revealTimer.Start();
+        { revealTimer.Stop(); return; }
+        var handle = ModeWindows.Find(mode, worker.Process.Id);
+        if (handle != 0 && ModeWindows.Reveal(handle)) revealTimer.Stop();
+        else revealTimer.Start();
     }
 
     private void OpenMode(BoardMode mode)
     {
-        if (closing || ActivateCrash())
-            return;
-
-        if (activeMode == mode)
-        {
-            RevealActiveMode();
-            return;
-        }
-
-        if (!ConcealActiveMode())
-            return;
-
+        if (closing || showingCrash) return;
+        if (activeMode == mode) { RevealActiveMode(); return; }
+        if (!ConcealActiveMode()) return;
         launcher?.Close();
-        if (workers.TryGetValue(mode, out var current) && current.Process.HasExited)
+        if (workers.TryGetValue(mode, out var old) && old.Process.HasExited) HandleExit(mode, old);
+        if (!workers.ContainsKey(mode))
         {
-            HandleExit(mode, current);
-            if (crashes.Count > 0)
+            var id = Guid.NewGuid();
+            try
+            {
+                var process = App.StartProcess("--mode", mode.ToString(), Environment.ProcessId.ToString(CultureInfo.InvariantCulture), id.ToString("N"))
+                    ?? throw new InvalidOperationException(Texts.Get("CannotStartProcess"));
+                var worker = new Worker(process, id);
+                workers.Add(mode, worker);
+                process.Exited += (_, _) => app.Queue.TryEnqueue(() => HandleExit(mode, worker));
+                process.EnableRaisingEvents = true;
+            }
+            catch (Exception error)
+            {
+                CrashLog.Append(id, BoardModes.GetTitle(mode), error.ToString());
+                ShowCrash(new CrashInfo(mode, null, 1, id));
                 return;
+            }
         }
-
-        if (!workers.ContainsKey(mode) && !StartWorker(mode))
-            return;
-
         activeMode = mode;
         RevealActiveMode();
     }
 
-    private bool StartWorker(BoardMode mode)
-    {
-        var logId = Guid.NewGuid();
-        Process process;
-        try
-        {
-            process = App.StartProcess("--mode", mode.ToString(),
-                Environment.ProcessId.ToString(CultureInfo.InvariantCulture), logId.ToString("N"))
-                ?? throw new InvalidOperationException(Texts.Get("CannotStartProcess"));
-        }
-        catch (Exception error)
-        {
-            CrashLog.Append(logId, BoardModes.GetTitle(mode), error.ToString());
-            QueueCrash(new CrashInfo(mode, null, 1, logId));
-            return false;
-        }
-
-        var worker = new Worker(process, logId);
-        workers.Add(mode, worker);
-        process.Exited += (_, _) => _ = app.Dispatcher.InvokeAsync(() => HandleExit(mode, worker));
-        process.EnableRaisingEvents = true;
-        return true;
-    }
-
     private void HandleExit(BoardMode mode, Worker worker)
     {
-        if (closing || !workers.TryGetValue(mode, out var current) || current != worker)
-            return;
-
-        if (activeMode == mode)
-        {
-            activeMode = null;
-            revealTimer.Stop();
-        }
+        if (closing || !workers.TryGetValue(mode, out var current) || current != worker) return;
         workers.Remove(mode);
-        var process = worker.Process;
-        var crash = new CrashInfo(mode, process.Id, process.ExitCode, worker.LogId);
-        process.Dispose();
-        if (crash.ExitCode == 0)
-            return;
-
-        CrashLog.Append(crash.LogId, Texts.Format("UnexpectedExit", crash.Title),
-            $"{Texts.Get("ExitCode")} {crash.Code}{Environment.NewLine}{Texts.Get("Pid")} {crash.Pid}");
-        QueueCrash(crash);
+        if (activeMode == mode) { activeMode = null; revealTimer.Stop(); }
+        var crash = new CrashInfo(mode, worker.Process.Id, worker.Process.ExitCode, worker.LogId);
+        worker.Process.Dispose();
+        if (crash.ExitCode == 0) return;
+        CrashLog.Append(crash.LogId, crash.Title, Texts.Get("ExitCode") + " " + crash.Code);
+        ShowCrash(crash);
     }
 
-    private void QueueCrash(CrashInfo crash)
+    private void ShowCrash(CrashInfo crash)
     {
-        crashes.Enqueue(crash);
-        _ = app.Dispatcher.InvokeAsync(ShowCrashes, DispatcherPriority.Background);
-    }
-
-    private void ShowCrashes()
-    {
-        if (closing || showingCrash || crashes.Count == 0)
-            return;
-
-        var resumeMode = activeMode;
-        bool resumeLauncher = launcher is not null;
-        if (!ConcealActiveMode())
-            return;
-        launcher?.Close();
-
         showingCrash = true;
-        try
-        {
-            while (!closing && crashes.TryDequeue(out var crash))
-                if (CrashDialog.Show(crash))
-                    resumeMode = crash.Mode;
-        }
-        finally
-        {
-            showingCrash = false;
-        }
-
-        if (closing)
-            return;
-        if (resumeMode is BoardMode mode)
-            OpenMode(mode);
-        else if (resumeLauncher)
-            ShowLauncher();
-    }
-
-    private bool ActivateCrash()
-    {
-        if (!showingCrash)
-            return false;
-
-        var window = ModeWindows.Find(CrashDialog.Caption, Environment.ProcessId);
-        if (window != 0)
-            ModeWindows.Activate(window);
-        return true;
+        bool restart;
+        try { restart = CrashDialog.Show(crash); }
+        finally { showingCrash = false; }
+        if (restart && crash.Mode is BoardMode mode) OpenMode(mode);
+        else if (!activeMode.HasValue) ShowLauncher();
     }
 
     private async Task ExitAsync()
     {
-        if (closing)
-            return;
-
+        if (closing) return;
+        // Ask each board to close. Its unsaved-work dialog may cancel the exit.
+        foreach (var entry in workers.ToArray())
+        {
+            if (entry.Value.Process.HasExited) continue;
+            var handle = ModeWindows.Find(entry.Key, entry.Value.Process.Id);
+            if (handle == 0) continue;
+            ModeWindows.Close(handle);
+            // Do not terminate a process with unsaved work on a timeout.
+            try { await entry.Value.Process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30)); }
+            catch (TimeoutException) { return; }
+        }
         closing = true;
-        notifyIcon.Visible = false;
         revealTimer.Stop();
         stop.Cancel();
-        if (showingCrash)
-        {
-            var window = ModeWindows.Find(CrashDialog.Caption, Environment.ProcessId);
-            if (window != 0)
-                ModeWindows.Close(window);
-        }
-        await Task.WhenAll(workers.Select(entry => CloseWorkerAsync(entry.Key, entry.Value.Process)));
+        launcher?.Close();
         app.Shutdown();
-    }
-
-    private static async Task CloseWorkerAsync(BoardMode mode, Process process)
-    {
-        try
-        {
-            if (process.HasExited)
-                return;
-            var window = ModeWindows.Find(mode, process.Id);
-            if (window != 0)
-                ModeWindows.Close(window);
-            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
-        }
-        catch (TimeoutException)
-        {
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill();
-                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2));
-            }
-            catch (Exception error) when (error is InvalidOperationException or Win32Exception or TimeoutException)
-            {
-            }
-        }
-        catch (Exception error) when (error is InvalidOperationException or Win32Exception)
-        {
-        }
     }
 
     public void Dispose()
     {
         stop.Cancel();
         revealTimer.Stop();
-        leftClick.Dispose();
-        notifyIcon.Dispose();
-        menu.Dispose();
-        icon?.Dispose();
-        foreach (var worker in workers.Values)
-            worker.Process.Dispose();
+        icon.Dispose();
+        foreach (var worker in workers.Values) worker.Process.Dispose();
         stop.Dispose();
     }
 }

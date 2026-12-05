@@ -1,240 +1,168 @@
-﻿using System.Globalization;
+using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Documents;
-using System.Windows.Media;
 using Markdig;
 using Markdig.Syntax;
-using MarkdownInline = Markdig.Syntax.Inlines;
+using Microsoft.UI;
+using Microsoft.UI.Text;
+using Windows.UI;
+using Inline = Markdig.Syntax.Inlines;
 
 namespace DBoard;
 
+// Translate Markdown to native RichEdit ranges; no HTML renderer or WebView is involved.
 internal static partial class BoardMarkdown
 {
-    private const string EmptyParagraph = "&#8203;";
-    private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-
-    public static FlowDocument Read(string source)
+    private readonly record struct Style(bool Bold = false, bool Italic = false, bool Underline = false,
+        float Size = 48, byte R = 255, byte G = 255, byte B = 255);
+    private sealed record Run(int Start,int Length,Style Style);
+    private sealed class Reader
     {
-        var document = NewDocument();
-        AddBlocks(Markdown.Parse(source), document);
-        if (document.Blocks.Count == 0)
-            document.Blocks.Add(NewParagraph());
-        return document;
+        public readonly StringBuilder Text = new();
+        public readonly List<Run> Runs = [];
+        private readonly Stack<(string Tag,Style Previous)> tags = new();
+        public Style Current = new();
+        public void Append(string text)
+        {
+            text = text.Replace("\u200b","");
+            if (text.Length == 0) return;
+            Runs.Add(new Run(Text.Length,text.Length,Current));
+            Text.Append(text);
+        }
+        public void Open(string tag,Style style) { tags.Push((tag,Current)); Current = style; }
+        public void Close(string tag)
+        {
+            if (tags.TryPeek(out var previous) && previous.Tag == tag) { Current = previous.Previous; tags.Pop(); }
+        }
     }
 
-    public static FlowDocument FromPlainText(string source)
+    public static void Read(string source, ITextDocument document)
     {
-        var document = NewDocument();
-        foreach (string line in source.ReplaceLineEndings("\n").Split('\n'))
-            document.Blocks.Add(NewParagraph(line));
-        return document;
+        var reader = new Reader();
+        AddBlocks(Markdown.Parse(source),reader);
+        document.SetText(TextSetOptions.None,reader.Text.ToString());
+        foreach (var run in reader.Runs)
+        {
+            var format = document.GetRange(run.Start,run.Start+run.Length).CharacterFormat;
+            format.Bold = run.Style.Bold ? FormatEffect.On : FormatEffect.Off;
+            format.Italic = run.Style.Italic ? FormatEffect.On : FormatEffect.Off;
+            format.Underline = run.Style.Underline ? UnderlineType.Single : UnderlineType.None;
+            format.Size = run.Style.Size;
+            format.ForegroundColor = Color.FromArgb(255,run.Style.R,run.Style.G,run.Style.B);
+        }
     }
 
-    public static string Write(FlowDocument document, double fontSize, Color? foreground)
-    {
-        return string.Join("\n\n", WriteBlocks(document.Blocks, fontSize, foreground)) + "\n";
-    }
-
-    private static IEnumerable<string> WriteBlocks(BlockCollection blocks, double fontSize, Color? foreground)
+    private static void AddBlocks(ContainerBlock blocks,Reader reader)
     {
         foreach (var block in blocks)
         {
-            if (block is Section section)
+            if (block is LeafBlock { Inline: {} children } leaf)
             {
-                foreach (string child in WriteBlocks(section.Blocks, fontSize, foreground))
-                    yield return child;
-                continue;
+                var original = reader.Current;
+                if (leaf is HeadingBlock) reader.Current = original with {Bold = true};
+                AddInlines(children,reader);
+                reader.Append("\r");
+                reader.Current = original;
             }
-
-            if (block is Paragraph paragraph)
+            else if (block is CodeBlock code)
             {
-                string line = WriteInlines(paragraph.Inlines, fontSize, foreground, underlined: false);
-                yield return line.Length == 0 ? EmptyParagraph : line;
+                reader.Append(code.Lines.ToString().ReplaceLineEndings("\r"));
+                reader.Append("\r");
             }
-            else
-            {
-                var text = new TextRange(block.ContentStart, block.ContentEnd).Text.TrimEnd('\r', '\n');
-                yield return Escape(text.ReplaceLineEndings(" "));
-            }
+            else if (block is ContainerBlock container) AddBlocks(container,reader);
         }
     }
 
-    private static string WriteInlines(InlineCollection inlines, double fontSize, Color? foreground, bool underlined)
-    {
-        var output = new StringBuilder();
-        foreach (var inline in inlines)
-        {
-            switch (inline)
-            {
-                case LineBreak:
-                    output.Append("  \n");
-                    break;
-                case Run run when run.Text.Length != 0:
-                    string text = Escape(run.Text);
-                    if (run.FontWeight >= FontWeights.SemiBold)
-                        text = $"<strong>{text}</strong>";
-                    if (run.FontStyle != FontStyles.Normal)
-                        text = $"<em>{text}</em>";
-                    if (underlined || HasUnderline(run))
-                        text = $"<u>{text}</u>";
-
-                    var color = (run.Foreground as SolidColorBrush)?.Color;
-                    var style = new StringBuilder();
-                    if (color is { } rgb && color != foreground)
-                        style.Append(Invariant, $"color:#{rgb.R:X2}{rgb.G:X2}{rgb.B:X2};");
-                    if (Math.Abs(run.FontSize - fontSize) > 0.01)
-                        style.Append(Invariant, $"font-size:{run.FontSize:0.##}px;");
-                    if (style.Length != 0)
-                        text = $"<span style=\"{style}\">{text}</span>";
-                    output.Append(text);
-                    break;
-                case Span span:
-                    output.Append(WriteInlines(span.Inlines, fontSize, foreground, underlined || HasUnderline(span)));
-                    break;
-            }
-        }
-        return output.ToString();
-    }
-
-    private static bool HasUnderline(Inline inline) =>
-        inline.TextDecorations?.Any(item => item.Location == TextDecorationLocation.Underline) == true;
-
-    private static string Escape(string text)
-    {
-        var output = new StringBuilder(text.Length);
-        for (int index = 0; index < text.Length; index++)
-        {
-            char character = text[index];
-            if (character == ' ' && (index == 0 || index == text.Length - 1 || text[index - 1] == ' '))
-            {
-                output.Append("&#32;");
-                continue;
-            }
-            if ("\\`*_{}[]<>#+-.!|~&".Contains(character))
-                output.Append('\\');
-            output.Append(character);
-        }
-        return output.ToString();
-    }
-
-    private static void AddBlocks(ContainerBlock blocks, FlowDocument document)
-    {
-        foreach (var block in blocks)
-        {
-            switch (block)
-            {
-                case LeafBlock { Inline: { } children } leaf:
-                    var paragraph = NewParagraph();
-                    if (leaf is HeadingBlock)
-                        paragraph.FontWeight = FontWeights.Bold;
-                    var state = new InlineState(paragraph.Inlines);
-                    AddInlines(children, state);
-                    document.Blocks.Add(paragraph);
-                    break;
-                case CodeBlock code:
-                    foreach (string line in code.Lines.ToString().ReplaceLineEndings("\n").Split('\n'))
-                        document.Blocks.Add(NewParagraph(line));
-                    break;
-                case ContainerBlock container:
-                    AddBlocks(container, document);
-                    break;
-            }
-        }
-    }
-
-    private static void AddInlines(MarkdownInline.ContainerInline children, InlineState state)
+    private static void AddInlines(Inline.ContainerInline children,Reader reader)
     {
         foreach (var child in children)
         {
             switch (child)
             {
-                case MarkdownInline.LiteralInline literal:
-                    state.AddText(literal.Content.ToString());
+                case Inline.LiteralInline literal: reader.Append(literal.Content.ToString()); break;
+                case Inline.HtmlEntityInline entity: reader.Append(entity.Transcoded.ToString()); break;
+                case Inline.CodeInline code: reader.Append(code.Content); break;
+                case Inline.LineBreakInline: reader.Append("\r"); break;
+                case Inline.HtmlInline html: ApplyHtml(html.Tag,reader); break;
+                case Inline.EmphasisInline emphasis:
+                    var previous = reader.Current;
+                    reader.Current = emphasis.DelimiterCount == 2 ? previous with {Bold = true} : previous with {Italic = true};
+                    AddInlines(emphasis,reader);
+                    reader.Current = previous;
                     break;
-                case MarkdownInline.HtmlEntityInline entity:
-                    state.AddText(entity.Transcoded.ToString());
-                    break;
-                case MarkdownInline.CodeInline code:
-                    state.AddText(code.Content);
-                    break;
-                case MarkdownInline.LineBreakInline:
-                    state.Inlines.Add(new LineBreak());
-                    break;
-                case MarkdownInline.HtmlInline html:
-                    ApplyHtml(html.Tag, state);
-                    break;
-                case MarkdownInline.EmphasisInline emphasis:
-                    var styled = emphasis.DelimiterCount == 2 ? (Span)new Bold() : new Italic();
-                    state.Inlines.Add(styled);
-                    AddInlines(emphasis, new InlineState(styled.Inlines));
-                    break;
-                case MarkdownInline.ContainerInline container:
-                    AddInlines(container, state);
-                    break;
+                case Inline.ContainerInline nested: AddInlines(nested,reader); break;
             }
         }
     }
 
-    private static void ApplyHtml(string tag, InlineState state)
+    private static void ApplyHtml(string tag,Reader reader)
     {
-        string normalized = tag.ToLowerInvariant();
-        switch (normalized)
+        switch (tag.ToLowerInvariant())
         {
-            case "<strong>": case "<b>": state.Open("strong", new Bold()); return;
-            case "<em>": case "<i>": state.Open("em", new Italic()); return;
-            case "<u>": state.Open("u", new Underline()); return;
-            case "</strong>": case "</b>": state.Close("strong"); return;
-            case "</em>": case "</i>": state.Close("em"); return;
-            case "</u>": state.Close("u"); return;
-            case "</span>": state.Close("span"); return;
-            case "<br>": case "<br />": state.Inlines.Add(new LineBreak()); return;
+            case "<strong>": case "<b>": reader.Open("strong",reader.Current with {Bold=true}); return;
+            case "<em>": case "<i>": reader.Open("em",reader.Current with {Italic=true}); return;
+            case "<u>": reader.Open("u",reader.Current with {Underline=true}); return;
+            case "</strong>": case "</b>": reader.Close("strong"); return;
+            case "</em>": case "</i>": reader.Close("em"); return;
+            case "</u>": reader.Close("u"); return;
+            case "</span>": reader.Close("span"); return;
+            case "<br>": case "<br />": reader.Append("\r"); return;
         }
-
         var match = SpanStyle().Match(tag);
-        if (!match.Success)
-            return;
-        var span = new Span();
-        var color = match.Groups["color"];
-        if (color.Success && int.TryParse(color.ValueSpan, NumberStyles.HexNumber, Invariant, out int rgb))
-            span.Foreground = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-        var size = match.Groups["size"];
-        if (size.Success && double.TryParse(size.ValueSpan, NumberStyles.AllowDecimalPoint, Invariant, out double pixels)
-            && pixels is >= 1 and <= 400)
-            span.FontSize = pixels;
-        state.Open("span", span);
+        if (!match.Success) return;
+        var style = reader.Current;
+        if (int.TryParse(match.Groups["color"].Value,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out int rgb))
+            style = style with {R=(byte)(rgb>>16),G=(byte)(rgb>>8),B=(byte)rgb};
+        if (float.TryParse(match.Groups["size"].Value,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out float size) && size is >=1 and <=400)
+            style = style with {Size=size};
+        reader.Open("span",style);
     }
+
+    public static string Write(ITextDocument document)
+    {
+        document.GetText(TextGetOptions.None,out var text);
+        // RichEdit always appends the final story paragraph.
+        if (text.EndsWith('\r')) text = text[..^1];
+        var output = new StringBuilder();
+        int position = 0;
+        while (position < text.Length)
+        {
+            if (text[position] == '\r')
+            {
+                if (position == 0 || text[position-1] == '\r') output.Append("&#8203;");
+                output.Append("\n\n");
+                position++;
+                continue;
+            }
+            var format = Snapshot(document.GetRange(position,position+1).CharacterFormat);
+            int end = position+1;
+            while (end < text.Length && text[end] != '\r' && Snapshot(document.GetRange(end,end+1).CharacterFormat) == format) end++;
+            var value = WebUtility.HtmlEncode(text[position..end]);
+            // Escape Markdown syntax while preserving arbitrary user whitespace.
+            value = MarkdownPunctuation().Replace(value,@"\$0").Replace(" ","&#32;");
+            if (format.Bold) value = "<strong>"+value+"</strong>";
+            if (format.Italic) value = "<em>"+value+"</em>";
+            if (format.Underline) value = "<u>"+value+"</u>";
+            var css = new StringBuilder();
+            if (format.R != 255 || format.G != 255 || format.B != 255)
+                css.Append(CultureInfo.InvariantCulture,$"color:#{format.R:X2}{format.G:X2}{format.B:X2};");
+            if (Math.Abs(format.Size-48) > .01)
+                css.Append(CultureInfo.InvariantCulture,$"font-size:{format.Size:0.##}px;");
+            if (css.Length > 0) value = "<span style=\""+css+"\">"+value+"</span>";
+            output.Append(value);
+            position = end;
+        }
+        return output.Append('\n').ToString();
+    }
+
+    private static Style Snapshot(ITextCharacterFormat format) => new(format.Bold==FormatEffect.On,
+        format.Italic==FormatEffect.On,format.Underline!=UnderlineType.None,format.Size,
+        format.ForegroundColor.R,format.ForegroundColor.G,format.ForegroundColor.B);
 
     [GeneratedRegex("^<span style=\"(?:color:#(?<color>[0-9a-f]{6});)?(?:font-size:(?<size>[0-9]+(?:\\.[0-9]+)?)px;)?\">$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SpanStyle();
-
-    private static FlowDocument NewDocument() => new() { LineStackingStrategy = LineStackingStrategy.MaxHeight };
-
-    private static Paragraph NewParagraph(string text = "") => new(new Run(text)) { Margin = new Thickness(0) };
-
-    private sealed class InlineState(InlineCollection root)
-    {
-        private readonly Stack<(string Tag, Span Span)> stack = new();
-        public InlineCollection Inlines => stack.TryPeek(out var current) ? current.Span.Inlines : root;
-
-        public void AddText(string text)
-        {
-            if (text != "\u200b")
-                Inlines.Add(new Run(text));
-        }
-
-        public void Open(string tag, Span span)
-        {
-            Inlines.Add(span);
-            stack.Push((tag, span));
-        }
-
-        public void Close(string tag)
-        {
-            if (stack.TryPeek(out var current) && current.Tag == tag)
-                stack.Pop();
-        }
-    }
+    [GeneratedRegex(@"[\\`*_{}\[\]#+.!|~-]")]
+    private static partial Regex MarkdownPunctuation();
 }

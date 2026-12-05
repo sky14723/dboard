@@ -1,16 +1,38 @@
-﻿using System.Windows;
-
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 namespace DBoard;
 
-public partial class LauncherWindow : Window
+public sealed partial class LauncherWindow : Window
 {
+    private bool ready;
     internal event Action<BoardMode>? ModeSelected;
-
-    public LauncherWindow() => InitializeComponent();
-
-    private void SelectMode(object sender, RoutedEventArgs e)
+    public LauncherWindow()
     {
-        if (sender is FrameworkElement { Tag: string tag } && BoardModes.TryParse(tag, out var mode))
-            ModeSelected?.Invoke(mode);
+        InitializeComponent();
+        Title = Texts.Get("LauncherTitle");
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 400));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
+        if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        Appearance.Register(this);
+        Subtitle.Text = Texts.Get("ChooseMode");
+        KeyboardButton.Content = Texts.Get("Keyboard");
+        TouchButton.Content = Texts.Get("Touch");
+        CameraButton.Content = Texts.Get("Camera");
+        ThemeLabel.Text = Texts.Get("Theme");
+        UpdateButton.Content = Texts.Get("CheckUpdates");
+        ThemePicker.ItemsSource = new[] { Texts.Get("ThemeSystem"), Texts.Get("ThemeLight"), Texts.Get("ThemeDark") };
+        ThemePicker.SelectedIndex = (int)Appearance.Theme;
+        ready = true;
     }
+    private void SelectMode(object sender, RoutedEventArgs args)
+    {
+        if (sender is FrameworkElement { Tag: string value } && BoardModes.TryParse(value, out var mode)) ModeSelected?.Invoke(mode);
+    }
+    private void SelectTheme(object sender, SelectionChangedEventArgs args)
+    {
+        if (ready && ThemePicker.SelectedIndex >= 0) Appearance.SetTheme((AppThemeChoice)ThemePicker.SelectedIndex);
+    }
+    private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();
 }

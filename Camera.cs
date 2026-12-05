@@ -1,301 +1,216 @@
-using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
-using System.Runtime.InteropServices;
-using Microsoft.Win32;
-using OpenCvSharp;
+using System.Numerics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.Windows.Storage.Pickers;
+using Windows.Foundation;
+using Windows.Graphics.Imaging;
+using Windows.UI;
 
 namespace DBoard;
 
-public partial class MainWindow
+public sealed partial class MainWindow
 {
+    private ComboBox? cameraPicker;
+    private TextBlock? cameraStatus;
+    private Image? cameraImage;
+    private Grid? cameraFrameHost;
+    private AppBarButton? focusButton, ledButton, rotateButton, captureButton, zoomIn, zoomOut;
+    private TextBlock? zoomLabel;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? cameraDeviceTimer;
     private readonly SemaphoreSlim cameraGate = new(1);
-    private readonly DispatcherTimer cameraDeviceTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private UsbCamera[] cameras = [];
     private bool updatingCameraPicker;
+    private bool refreshingCameras;
     private CancellationTokenSource? cameraCancellation;
     private Task? cameraTask;
-    private int focusRequested;
-    private int ledToggleRequested;
-    private int zoom = 100;
-    private int rotation;
-    private BitmapSource? lastFrame;
+    private int focusRequested, ledToggleRequested;
+    private int zoom = 100, rotation;
+    private SoftwareBitmap? lastFrame;
+    private SoftwareBitmapSource? previewSource;
 
-    private void SelectCamera(object sender, SelectionChangedEventArgs e)
+    private void BuildCamera()
     {
-        if (ready && mode == BoardMode.Camera && !updatingCameraPicker && CameraPicker.SelectedItem is UsbCamera camera)
-            StartCamera(camera);
+        cameraPicker = AddPicker("ConnectedCameras",Array.Empty<UsbCamera>(),-1,picker =>
+        {
+            if (!updatingCameraPicker && picker.SelectedItem is UsbCamera device) StartCamera(device);
+        },240);
+        cameraPicker.DisplayMemberPath = "Name";
+        AddButton("Reconnect","\uE72C",() => _ = RefreshCamerasAsync(true));
+        zoomOut = AddButton("ZoomOut","\uE71F",() => ChangeZoom(-1));
+        zoomLabel = new TextBlock {Text="100%",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(8,0,8,0)};
+        Toolbar.PrimaryCommands.Add(new AppBarElementContainer {Content=zoomLabel});
+        zoomIn = AddButton("ZoomIn","\uE8A3",() => ChangeZoom(1));
+        focusButton = AddButton("AutoFocus","\uE722",() => Interlocked.Exchange(ref focusRequested,1));
+        ledButton = AddButton("LedOn","\uE706",() =>
+        {
+            ledButton!.IsEnabled = false;
+            Interlocked.Exchange(ref ledToggleRequested,1);
+        });
+        ledButton.Visibility = Visibility.Collapsed;
+        rotateButton = AddButton("Rotate","\uE7AD",() => { rotation = (rotation+90)%360; RenderCameraFrame(); });
+        captureButton = AddButton("Capture","\uE722",() => _ = CaptureCameraAsync());
+        var panel = new Grid();
+        panel.RowDefinitions.Add(new RowDefinition());
+        panel.RowDefinitions.Add(new RowDefinition {Height=GridLength.Auto});
+        cameraFrameHost = new Grid { Background=new SolidColorBrush(Color.FromArgb(255,20,20,20)),RequestedTheme=ElementTheme.Dark };
+        cameraFrameHost.SizeChanged += (_, _) =>
+        {
+            cameraFrameHost.Clip = new RectangleGeometry {Rect=new Rect(0,0,cameraFrameHost.ActualWidth,cameraFrameHost.ActualHeight)};
+        };
+        cameraImage = new Image {Stretch=Stretch.Uniform,RenderTransformOrigin=new Windows.Foundation.Point(.5,.5)};
+        cameraFrameHost.Children.Add(cameraImage);
+        panel.Children.Add(cameraFrameHost);
+        cameraStatus = new TextBlock {Text=Texts.Get("NoCameras"),Margin=new Thickness(0,10,0,0),TextWrapping=TextWrapping.Wrap};
+        Grid.SetRow(cameraStatus,1);
+        panel.Children.Add(cameraStatus);
+        Body.Children.Add(panel);
+        cameraDeviceTimer = DispatcherQueue.CreateTimer();
+        cameraDeviceTimer.Interval = TimeSpan.FromSeconds(2);
+        cameraDeviceTimer.Tick += (_, _) => _ = RefreshCamerasAsync();
+        SetCameraControls(false);
     }
 
-    private void ReconnectCamera(object sender, RoutedEventArgs e) => RefreshCameras(reconnect: true);
-
-    private void RefreshCameras(bool reconnect = false)
+    private void StartCameraMode()
     {
-        UsbCamera[] connected;
+        cameraDeviceTimer!.Start();
+        _ = RefreshCamerasAsync(true);
+    }
+
+    private async Task RefreshCamerasAsync(bool reconnect=false)
+    {
+        if (refreshingCameras || mode != BoardMode.Camera) return;
+        refreshingCameras = true;
         try
         {
-            connected = CameraDevices.FindUsbCameras();
-        }
-        catch (COMException)
-        {
-            if (reconnect || cameras.Length == 0)
-                CameraStatus.Text = Texts.Get("CannotListCameras");
-            return;
-        }
-
-        var previous = CameraPicker.SelectedItem as UsbCamera;
-        if (!cameras.SequenceEqual(connected))
-        {
-            cameras = connected;
-            updatingCameraPicker = true;
-            try
+            var connected = await CameraDevices.FindUsbCamerasAsync();
+            if (!revealed) return;
+            var previous = cameraPicker!.SelectedItem as UsbCamera;
+            if (!cameras.SequenceEqual(connected))
             {
-                CameraPicker.ItemsSource = cameras;
-                CameraPicker.SelectedItem = cameras.FirstOrDefault(camera =>
-                    string.Equals(camera.Path, previous?.Path, StringComparison.OrdinalIgnoreCase))
-                    ?? cameras.FirstOrDefault();
-                CameraPicker.IsEnabled = cameras.Length > 0;
+                cameras = connected;
+                updatingCameraPicker = true;
+                try
+                {
+                    cameraPicker.ItemsSource = cameras;
+                    cameraPicker.SelectedItem = cameras.FirstOrDefault(d => d.Path == previous?.Path) ?? cameras.FirstOrDefault();
+                    cameraPicker.IsEnabled = cameras.Length > 0;
+                }
+                finally { updatingCameraPicker = false; }
             }
-            finally
+            if (cameraPicker.SelectedItem is not UsbCamera selected)
             {
-                updatingCameraPicker = false;
-            }
-        }
-
-        if (CameraPicker.SelectedItem is not UsbCamera selected)
-        {
-            if (previous is not null || reconnect)
                 StopCamera();
-            CameraStatus.Text = Texts.Get("NoCameras");
+                cameraStatus!.Text = Texts.Get("NoCameras");
+            }
+            else if (reconnect || selected != previous) StartCamera(selected);
         }
-        else if (reconnect || selected != previous)
+        catch (Exception error)
         {
-            StartCamera(selected);
+            cameraStatus!.Text = Texts.Get("CannotListCameras");
+            CrashLog.Append(Guid.Empty,"Camera enumeration",error.ToString());
         }
+        finally { refreshingCameras = false; }
     }
 
     private void LeaveCameraMode()
     {
-        cameraDeviceTimer.Stop();
-        StopCamera();
+        cameraDeviceTimer?.Stop();
+        if (mode == BoardMode.Camera) StopCamera();
     }
 
-    private void StartCamera(UsbCamera camera)
+    private void StartCamera(UsbCamera device)
     {
         StopCamera();
-        CameraStatus.Text = Texts.Get("ConnectingCamera");
+        cameraStatus!.Text = Texts.Get("ConnectingCamera");
         var cancellation = new CancellationTokenSource();
         cameraCancellation = cancellation;
-        cameraTask = StreamCamera(camera, cancellation.Token);
+        cameraTask = StreamCameraAsync(device,cancellation.Token);
     }
 
     private void StopCamera()
     {
-        if (cameraCancellation is { } cancellation)
+        if (cameraCancellation is {} cancellation)
         {
             cancellation.Cancel();
-            if (cameraTask is { } task)
-                _ = task.ContinueWith(_ => cancellation.Dispose(), TaskScheduler.Default);
-            else
-                cancellation.Dispose();
+            if (cameraTask is {} task) _ = task.ContinueWith(_ => cancellation.Dispose(),TaskScheduler.Default);
+            else cancellation.Dispose();
         }
-
         cameraCancellation = null;
         cameraTask = null;
-        Interlocked.Exchange(ref focusRequested, 0);
-        Interlocked.Exchange(ref ledToggleRequested, 0);
-        UpdateLedButton(null);
+        lastFrame?.Dispose();
         lastFrame = null;
-        CameraImage.Source = null;
+        if (cameraImage is not null) cameraImage.Source = null;
+        previewSource?.Dispose();
+        previewSource = null;
+        Interlocked.Exchange(ref focusRequested,0);
+        Interlocked.Exchange(ref ledToggleRequested,0);
         SetCameraControls(false);
+        UpdateLedButton(null);
     }
 
-    private async Task StreamCamera(UsbCamera camera, CancellationToken token)
+    private void SetCameraControls(bool enabled)
     {
-        try
-        {
-            await cameraGate.WaitAsync(token);
-            try
-            {
-                if (await TryStreamWithWindowsCamera(camera, token))
-                    return;
-                token.ThrowIfCancellationRequested();
-                await Task.Run(() => StreamWithDirectShow(camera.CaptureIndex, token), token);
-            }
-            finally
-            {
-                cameraGate.Release();
-            }
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-        }
-        catch (Exception error) when (!token.IsCancellationRequested)
-        {
-            try
-            {
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    if (token.IsCancellationRequested)
-                        return;
-
-                    lastFrame = null;
-                    CameraImage.Source = null;
-                    SetCameraControls(false);
-                    UpdateLedButton(null);
-                    CameraStatus.Text = error is IOException
-                        ? error.Message : Texts.Get("CameraStartError");
-                }, cancellationToken: token, priority: DispatcherPriority.Background);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-            }
-        }
-        catch (Exception) when (token.IsCancellationRequested)
-        {
-        }
+        if (focusButton is null) return;
+        focusButton.IsEnabled = rotateButton!.IsEnabled = captureButton!.IsEnabled = enabled;
+        zoomIn!.IsEnabled = enabled && zoom < 400;
+        zoomOut!.IsEnabled = enabled && zoom > 100;
     }
 
-    private async Task StreamWithDirectShow(int index, CancellationToken token)
+    private void ChangeZoom(int direction)
     {
-        using var capture = new VideoCapture(index, VideoCaptureAPIs.DSHOW);
-        using var frame = new Mat();
-        using var converted = new Mat();
-        int missingFrames = 0;
-        bool receivedFrame = false;
-
-        if (!capture.IsOpened())
-        {
-            await ReportCamera(Texts.Get("CannotOpenCamera"), token);
-            return;
-        }
-
-        while (!token.IsCancellationRequested)
-        {
-            if (Interlocked.Exchange(ref focusRequested, 0) == 1)
-            {
-                bool supported = capture.Set(VideoCaptureProperties.AutoFocus, 1);
-                await ReportCamera(supported ? Texts.Get("AutoFocusOn") : Texts.Get("AutoFocusUnsupported"), token);
-            }
-
-            if (!capture.Read(frame) || frame.Empty())
-            {
-                if (++missingFrames >= 30)
-                    throw new IOException(Texts.Get("CameraDisconnected"));
-                await Task.Delay(50, token);
-                continue;
-            }
-
-            missingFrames = 0;
-            Mat image = frame;
-            if (frame.Channels() != 3)
-            {
-                Cv2.CvtColor(frame, converted, frame.Channels() == 4
-                    ? ColorConversionCodes.BGRA2BGR : ColorConversionCodes.GRAY2BGR);
-                image = converted;
-            }
-
-            int stride = checked((int)image.Step());
-            var preview = BitmapSource.Create(image.Width, image.Height, 96, 96, PixelFormats.Bgr24,
-                null, image.Data, checked(stride * image.Height), stride);
-            preview.Freeze();
-
-            await Dispatcher.InvokeAsync(() =>
-            {
-                if (token.IsCancellationRequested)
-                    return;
-
-                lastFrame = preview;
-                RenderCameraFrame();
-                SetCameraControls(true);
-                if (!receivedFrame)
-                    CameraStatus.Text = Texts.Get("CameraConnected");
-            }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
-            receivedFrame = true;
-        }
-    }
-
-    private async Task ReportCamera(string status, CancellationToken token)
-    {
-        await Dispatcher.InvokeAsync(() =>
-        {
-            if (!token.IsCancellationRequested)
-                CameraStatus.Text = status;
-        }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
-    }
-
-    private void SetCameraControls(bool connected)
-    {
-        FocusButton.IsEnabled = RotateButton.IsEnabled = CaptureButton.IsEnabled = connected;
-        ZoomIn.IsEnabled = connected && zoom < 400;
-        ZoomOut.IsEnabled = connected && zoom > 100;
-    }
-
-    private void ChangeZoom(object sender, RoutedEventArgs e)
-    {
-        int direction = int.Parse((string)((Button)sender).Tag);
-        zoom = Math.Clamp(zoom + 25 * direction, 100, 400);
-        ZoomValue.Text = $"{zoom}%";
+        zoom = Math.Clamp(zoom+25*direction,100,400);
+        zoomLabel!.Text = zoom+"%";
         RenderCameraFrame();
         SetCameraControls(lastFrame is not null);
     }
 
-    private void AutoFocus(object sender, RoutedEventArgs e) => Interlocked.Exchange(ref focusRequested, 1);
-
-    private void RotateCamera(object sender, RoutedEventArgs e)
-    {
-        rotation = (rotation + 90) % 360;
-        RenderCameraFrame();
-    }
-
     private void RenderCameraFrame()
     {
-        if (lastFrame is not { } frame)
-            return;
-
-        if (zoom > 100)
-        {
-            int width = Math.Max(1, frame.PixelWidth * 100 / zoom);
-            int height = Math.Max(1, frame.PixelHeight * 100 / zoom);
-            frame = new CroppedBitmap(frame, new Int32Rect((frame.PixelWidth - width) / 2,
-                (frame.PixelHeight - height) / 2, width, height));
-        }
-
-        if (rotation != 0)
-            frame = new TransformedBitmap(frame, new RotateTransform(rotation));
-        CameraImage.Source = frame;
+        if (cameraImage is null) return;
+        cameraImage.RenderTransform = new CompositeTransform {Rotation=rotation,ScaleX=zoom/100d,ScaleY=zoom/100d};
     }
 
-    private void CaptureCamera(object sender, RoutedEventArgs e)
+    private void UpdateLedButton(bool? enabled)
     {
-        if (CameraImage.Source is not BitmapSource source)
-            return;
+        if (ledButton is null) return;
+        ledButton.Visibility = enabled.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        ledButton.IsEnabled = enabled.HasValue;
+        ledButton.Label = Texts.Get(enabled == true ? "LedOff" : "LedOn");
+    }
 
-        var dialog = new SaveFileDialog
-        {
-            Title = Texts.Get("SaveCaptureTitle"),
-            Filter = Texts.Get("PngFilter"),
-            DefaultExt = ".png",
-            FileName = $"DBoard-{DateTime.Now:yyyyMMdd-HHmmss}.png"
-        };
-
-        if (dialog.ShowDialog(this) != true)
-            return;
-
+    private async Task CaptureCameraAsync()
+    {
+        if (lastFrame is null) return;
+        // Snapshot before the picker awaits: camera streaming continues while it is open.
+        using var snapshot = SoftwareBitmap.Copy(lastFrame);
+        int capturedZoom = zoom, capturedRotation = rotation;
         try
         {
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(source));
-            using var file = File.Create(dialog.FileName);
-            encoder.Save(file);
-            CameraStatus.Text = Texts.Get("CaptureSaved");
+            var picker = new FileSavePicker(AppWindow.Id) {SuggestedFileName=$"DBoard-{DateTime.Now:yyyyMMdd-HHmmss}"};
+            picker.FileTypeChoices.Add("PNG",new List<string> {".png"});
+            var result = await picker.PickSaveFileAsync();
+            if (result is null) return;
+            await AtomicSaveAsync(result.Path, async temp =>
+            {
+                using var image = CanvasBitmap.CreateFromSoftwareBitmap(CanvasDevice.GetSharedDevice(),snapshot);
+                float w = image.SizeInPixels.Width*100f/capturedZoom, h = image.SizeInPixels.Height*100f/capturedZoom;
+                bool sideways = capturedRotation is 90 or 270;
+                using var target = new CanvasRenderTarget(image.Device,sideways?h:w,sideways?w:h,96);
+                using (var drawing = target.CreateDrawingSession())
+                {
+                    drawing.Transform = Matrix3x2.CreateTranslation(-w/2,-h/2) *
+                        Matrix3x2.CreateRotation(capturedRotation*MathF.PI/180) *
+                        Matrix3x2.CreateTranslation((float)target.Size.Width/2,(float)target.Size.Height/2);
+                    drawing.DrawImage(image,new Rect(0,0,w,h),new Rect((image.Size.Width-w)/2,(image.Size.Height-h)/2,w,h));
+                }
+                await target.SaveAsync(temp,CanvasBitmapFileFormat.Png);
+            });
+            cameraStatus!.Text = Texts.Get("CaptureSaved");
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            CameraStatus.Text = Texts.Format("CaptureFailed", error.Message);
-        }
+        catch (Exception error) { await ShowErrorAsync(Texts.Format("CaptureFailed",error.Message)); }
     }
 }

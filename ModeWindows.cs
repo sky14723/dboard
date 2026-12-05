@@ -1,9 +1,44 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 
 namespace DBoard;
 
-internal static class ModeWindows
+internal static unsafe partial class ModeWindows
 {
+    private static readonly Dictionary<nint, MainWindow> Windows = [];
+    public static void Attach(MainWindow window)
+    {
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        Windows.Add(handle, window);
+        if (!SetWindowSubclass(handle, &WindowProcedure, 1, 0))
+            throw new InvalidOperationException("Could not attach board window message handler.");
+        window.Closed += (_, _) =>
+        {
+            RemoveWindowSubclass(handle, &WindowProcedure, 1);
+            Windows.Remove(handle);
+        };
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
+    private static nint WindowProcedure(nint handle, uint message, nint wParam, nint lParam, nuint id, nuint data)
+    {
+        try
+        {
+            if (Windows.TryGetValue(handle, out var window) && window.HandleHostMessage(message))
+                return 1;
+        }
+        catch (Exception error) { CrashLog.Append(Guid.Empty, "Window message", error.ToString()); }
+        return DefSubclassProc(handle, message, wParam, lParam);
+    }
+
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetWindowSubclass(nint window, delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nuint, nuint, nint> callback, nuint id, nuint data);
+    [LibraryImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RemoveWindowSubclass(nint window, delegate* unmanaged[Stdcall]<nint, uint, nint, nint, nuint, nuint, nint> callback, nuint id);
+    [LibraryImport("comctl32.dll")]
+    private static partial nint DefSubclassProc(nint window, uint message, nint wParam, nint lParam);
+
     public static readonly int RevealMessage = RegisterWindowMessage("DBoard.RevealMode.v1");
     public static readonly int ConcealMessage = RegisterWindowMessage("DBoard.ConcealMode.v1");
 
@@ -38,25 +73,28 @@ internal static class ModeWindows
     private static bool Send(nint window, int message) =>
         SendMessageTimeout(window, message, 0, 0, 0x23, 650, out var handled) != 0 && handled == 1;
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int RegisterWindowMessage(string message);
+    [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegisterWindowMessage(string message);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint FindWindow(string? className, string title);
+    [LibraryImport("user32.dll", EntryPoint = "FindWindowW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint FindWindow(string? className, string title);
 
-    [DllImport("user32.dll")]
-    private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint window, out uint processId);
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint SendMessageTimeout(nint window, int message, nint wParam, nint lParam,
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static partial nint SendMessageTimeout(nint window, int message, nint wParam, nint lParam,
         uint flags, uint timeout, out nint result);
 
-    [DllImport("user32.dll")]
-    private static extern bool PostMessage(nint window, int message, nint wParam, nint lParam);
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(nint window, int message, nint wParam, nint lParam);
 
-    [DllImport("user32.dll")]
-    private static extern bool SetForegroundWindow(nint window);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(nint window);
 
-    [DllImport("user32.dll")]
-    private static extern bool AllowSetForegroundWindow(uint processId);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(uint processId);
 }

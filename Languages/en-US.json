@@ -97,5 +97,16 @@
   "SaveImage": "Save PNG",
   "MarkdownFilter": "Markdown (*.md)|*.md|Plain text (*.txt)|*.txt",
   "ReplaceBoard": "Save changes to this board before opening another file?",
-  "BoardFileError": "Could not open or save the file.\n\n{0}"
+  "BoardFileError": "Could not open or save the file.\n\n{0}",
+  "Theme": "Theme",
+  "ThemeSystem": "Use system setting",
+  "ThemeLight": "Light",
+  "ThemeDark": "Dark",
+  "SaveBeforeClose": "Save your board before closing?",
+  "Discard": "Discard",
+  "Cancel": "Cancel",
+  "PlainText": "Plain text",
+  "FatalError": "DBoard encountered an error. Details were saved to:",
+  "RestartQuestion": "Restart this mode?",
+  "CheckUpdates": "Check for updates"
 }

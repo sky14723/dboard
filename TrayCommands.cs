@@ -24,7 +24,7 @@ internal static class BoardModes
         Enum.TryParse(value, out mode) && Enum.IsDefined(mode);
 }
 
-internal static class TrayCommands
+internal static partial class TrayCommands
 {
     private static readonly string Instance = $"DBoard.{SessionId()}.{UserSid()}";
 
@@ -85,8 +85,9 @@ internal static class TrayCommands
         return process.SessionId;
     }
 
-    [DllImport("kernel32.dll")]
-    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
 
     private static string UserSid()
     {

@@ -97,5 +97,16 @@
   "SaveImage": "PNG 저장",
   "MarkdownFilter": "마크다운 (*.md)|*.md|텍스트 파일 (*.txt)|*.txt",
   "ReplaceBoard": "다른 파일을 열기 전에 현재 판서를 저장할까요?",
-  "BoardFileError": "파일을 열거나 저장할 수 없습니다.\n\n{0}"
+  "BoardFileError": "파일을 열거나 저장할 수 없습니다.\n\n{0}",
+  "Theme": "테마",
+  "ThemeSystem": "시스템 설정 따르기",
+  "ThemeLight": "밝게",
+  "ThemeDark": "어둡게",
+  "SaveBeforeClose": "창을 닫기 전에 판서를 저장할까요?",
+  "Discard": "버리기",
+  "Cancel": "취소",
+  "PlainText": "일반 텍스트",
+  "FatalError": "DBoard에 오류가 발생했습니다. 오류 기록 위치:",
+  "RestartQuestion": "이 모드를 다시 시작할까요?",
+  "CheckUpdates": "업데이트 확인"
 }
