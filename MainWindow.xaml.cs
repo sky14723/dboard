@@ -124,10 +124,10 @@ public sealed partial class MainWindow : Window
             if (mode == BoardMode.Touch)
             {
                 var insertPicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.I, Modifiers=VirtualKeyModifiers.Control };
-                insertPicture.Invoked += (_,e)=>{palettePopup?.Hide();_=InsertPictureAsync();e.Handled=true;};
+                insertPicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await InsertPictureAsync();};
                 Root.KeyboardAccelerators.Add(insertPicture);
                 var savePicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.S, Modifiers=VirtualKeyModifiers.Control };
-                savePicture.Invoked += (_,e)=>{palettePopup?.Hide();_=SaveInkImageAsync();e.Handled=true;};
+                savePicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await SaveInkImageAsync();};
                 Root.KeyboardAccelerators.Add(savePicture);
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
                 {
