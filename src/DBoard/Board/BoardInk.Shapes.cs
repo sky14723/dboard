@@ -26,54 +26,40 @@ internal sealed class BoardShape
     public string Text { get; set; } = "";
     public float FontSize { get; set; } = 28;
     public Color TextColor { get; set; } = Colors.Black;
+
+    public BoardShape Clone() => (BoardShape)MemberwiseClone();
 }
 
 internal sealed partial class BoardInk
 {
     private readonly List<BoardShape> shapes = [];
-    public BoardShape? SelectedShape { get; private set; }
-    public bool HasSelectedObject => SelectedShape is not null || selectedPicture is not null;
-    public Rect? SelectedBounds => SelectedShape?.Bounds ?? selectedPicture?.Bounds;
-    public event Action? SelectionChanged;
 
     public void AddShape(BoardShapeKind kind,float width,float height)
     {
         double w=kind==BoardShapeKind.Ellipse?180:240,h=kind==BoardShapeKind.Line?80:160;
-        var shape=new BoardShape {Kind=kind,Bounds=new Rect(Math.Max(0,(width-w)/2),Math.Max(0,(height-h)/2),w,h)};
+        if(kind is BoardShapeKind.Note or BoardShapeKind.Text) {w=280;h=200;}
+        // Same size on screen at any zoom, in the middle of what is visible.
+        w/=Zoom;h/=Zoom;
+        var center=ViewCenter(width,height);
+        var shape=new BoardShape {Kind=kind,Bounds=new Rect(center.X-w/2,center.Y-h/2,w,h)};
         if(kind is BoardShapeKind.Note or BoardShapeKind.Text)
         {
-            shape.Bounds=new Rect(shape.Bounds.X,shape.Bounds.Y,280,200);
             shape.FillStart=Colors.Gold;shape.StrokeWidth=0;
             shape.FillEnabled=kind==BoardShapeKind.Note;
             if(kind==BoardShapeKind.Text) shape.TextColor=Background==Colors.White?Colors.Black:Colors.White;
         }
-        shapes.Add(shape); SelectedShape=shape; selectedPicture=null;Tool=3;
-        Touch();SelectionChanged?.Invoke();
-    }
-
-    private void BeginSelection(Vector2 point)
-    {
-        SelectedShape=shapes.LastOrDefault(shape=>shape.Kind==BoardShapeKind.Line
-            ? DistanceToSegment(point,new Vector2((float)shape.Bounds.Left,(float)shape.Bounds.Top),new Vector2((float)shape.Bounds.Right,(float)shape.Bounds.Bottom))<=Math.Max(10,shape.StrokeWidth)
-            : shape.Bounds.Contains(new Point(point.X,point.Y)));
-        selectedPicture=SelectedShape is not null?null:pictures.LastOrDefault(p=>p.Bounds.Contains(new Point(point.X,point.Y)));
-        pictureDragPoint=HasSelectedObject?point:null;
-        Invalidate();SelectionChanged?.Invoke();
+        Checkpoint();
+        shapes.Add(shape);
+        SelectOnly(shape);
+        Tool=SelectTool;
+        Touch();
     }
 
     public void UpdateSelectedShape(Action<BoardShape> update)
     {
-        if(SelectedShape is null) return;
-        update(SelectedShape);Touch();
-    }
-
-    public void ResizeSelectedObject(double width,double height)
-    {
-        if(!double.IsFinite(width) || !double.IsFinite(height) || SelectedBounds is not {} old) return;
-        var bounds=new Rect(old.X,old.Y,Math.Clamp(width,1,16384),Math.Clamp(height,1,16384));
-        if(SelectedShape is not null) SelectedShape.Bounds=bounds;
-        else if(selectedPicture is not null) selectedPicture.Bounds=bounds;
-        Touch();
+        if(SelectedShape is not {} shape) return;
+        Checkpoint(shape);
+        update(shape);Touch();
     }
 
     private static ICanvasBrush Paint(CanvasDrawingSession drawing,Rect bounds,Color start,Color end,bool gradient,bool vertical)

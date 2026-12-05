@@ -3,191 +3,206 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
-using Microsoft.UI.Xaml.Input;
-using Windows.UI;
-using Windows.Foundation;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
+using Windows.Foundation;
+using Windows.UI;
 
 namespace DBoard;
 
+/// <summary>
+/// The digital board: strokes, shapes and pictures drawn with Win2D. Board content lives in world
+/// coordinates; the window shows it through a pan/zoom view (BoardInk.View.cs), so the board is
+/// endless. The transparent overlay always uses the identity view.
+/// Tools: 0 pen, 1 marker, 2 eraser, 3 select (lasso), 4 move the board.
+/// </summary>
 internal sealed partial class BoardInk : IDisposable
 {
-    internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker, int PenKind=0);
-    private readonly List<Stroke> strokes = [];
-    private Stroke? current;
-    private uint? pointer;
-    private sealed class Picture(CanvasBitmap bitmap,Rect bounds)
+    public const int PenTool = 0, MarkerTool = 1, EraserTool = 2, SelectTool = 3, PanTool = 4;
+
+    internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker, int PenKind = 0);
+
+    private sealed class Picture(CanvasBitmap bitmap, Rect bounds)
     {
         public CanvasBitmap Bitmap { get; } = bitmap;
         public Rect Bounds { get; set; } = bounds;
     }
+
+    private readonly List<Stroke> strokes = [];
     private readonly List<Picture> pictures = [];
-    private Picture? selectedPicture;
-    private Vector2? pictureDragPoint;
+    private Stroke? current;
+    private bool eraseCheckpointPending;
+
     public CanvasControl View { get; } = new();
     public Color Color { get; set; } = Colors.White;
-    public Color Background { get; set; } = Windows.UI.Color.FromArgb(255,27,32,34);
+    public Color Background { get; set; } = Windows.UI.Color.FromArgb(255, 27, 32, 34);
     public float Width { get; set; } = 4;
+    /// <summary>Eraser diameter in screen pixels.</summary>
     public float EraserSize { get; set; } = 30;
+    /// <summary>True: the eraser removes whole strokes it touches. False: only the part under it.</summary>
+    public bool EraseWholeStrokes { get; set; }
     public int Tool { get; set; }
     public int PenStyle { get; set; }
     public int PenKind { get; set; }
     public bool Dirty { get; set; }
     public event Action? Changed;
     public event Action? ToolsRequested;
+
     private readonly DispatcherQueueTimer holdTimer;
-    private Vector2 pendingPoint;
-    private bool pendingHold,holdRecognized;
 
     public BoardInk()
     {
-        holdTimer=DispatcherQueue.GetForCurrentThread().CreateTimer();
-        holdTimer.Interval=TimeSpan.FromMilliseconds(650);holdTimer.IsRepeating=false;
-        holdTimer.Tick+=(_,_)=>{if(pendingHold){pendingHold=false;holdRecognized=true;}};
+        holdTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        holdTimer.Interval = TimeSpan.FromMilliseconds(650);
+        holdTimer.IsRepeating = false;
+        holdTimer.Tick += (_, _) =>
+        {
+            if (pendingHold) { pendingHold = false; holdRecognized = true; }
+        };
         View.ClearColor = Background;
         View.Draw += (_, args) => Draw(args.DrawingSession, false, false, true);
-        View.PointerPressed += (_, args) =>
-        {
-            if (pointer.HasValue) return;
-            pointer = args.Pointer.PointerId;
-            View.CapturePointer(args.Pointer);
-            var p = args.GetCurrentPoint(View).Position;
-            pendingPoint=new Vector2((float)p.X,(float)p.Y);
-            holdRecognized=false;
-            pendingHold=args.Pointer.PointerDeviceType!=PointerDeviceType.Pen;
-            if(pendingHold) holdTimer.Start();else Begin(pendingPoint);
-            args.Handled = true;
-        };
-        View.PointerMoved += (_, args) =>
-        {
-            if (pointer != args.Pointer.PointerId) return;
-            foreach (var point in args.GetIntermediatePoints(View).Reverse())
-            {
-                var position=new Vector2((float)point.Position.X,(float)point.Position.Y);
-                if(pendingHold && Vector2.Distance(position,pendingPoint)>10) {pendingHold=false;holdTimer.Stop();Begin(pendingPoint);}
-                if(!pendingHold && !holdRecognized) Move(position);
-            }
-            args.Handled = true;
-        };
-        View.PointerReleased += (_, args) =>
-        {
-            if (pointer != args.Pointer.PointerId) return;
-            holdTimer.Stop();
-            bool showTools=holdRecognized;
-            if(pendingHold) Begin(pendingPoint);
-            pendingHold=holdRecognized=false;
-            End();
-            View.ReleasePointerCapture(args.Pointer);
-            pointer = null;
-            if(showTools) ToolsRequested?.Invoke();
-            args.Handled = true;
-        };
-        View.PointerCanceled += (_, _) => { holdTimer.Stop();pendingHold=holdRecognized=false;End(); pointer = null; };
-        View.PointerCaptureLost += (_, _) => { holdTimer.Stop();pendingHold=holdRecognized=false;End(); pointer = null; };
+        AttachViewInput();
     }
 
+    /// <summary>Starts a stroke, erase, selection or guide drag at a world point.</summary>
     public void Begin(Vector2 point)
     {
-        if(BeginGuideInteraction(point)) return;
-        if (Tool == 3)
+        if (BeginGuideInteraction(point)) return;
+        if (Tool == SelectTool) { BeginSelection(point); return; }
+        if (Tool == PanTool) return;
+        if (Tool == EraserTool)
         {
-            BeginSelection(point);
+            eraseCheckpointPending = true;
+            Erase(point);
             return;
         }
-        if (Tool == 2) { Erase(point); return; }
-        point=BeginRulerLine(point);
-        current = new Stroke([point],Color,Width,PenStyle,Tool == 1,PenKind);
+
+        point = BeginRulerLine(point);
+        Checkpoint();
+        current = new Stroke([point], Color, Width, PenStyle, Tool == MarkerTool, PenKind);
         strokes.Add(current);
         Touch();
     }
 
     public void Move(Vector2 point)
     {
-        if(MoveGuideInteraction(point)) return;
-        if (Tool==3)
-        {
-            if(SelectedShape is not null && pictureDragPoint is {} last)
-            {
-                var delta=point-last;
-                if(delta.LengthSquared()>.01f) {var rect=SelectedShape.Bounds;SelectedShape.Bounds=new Rect(rect.X+delta.X,rect.Y+delta.Y,rect.Width,rect.Height);pictureDragPoint=point;Touch();}
-                return;
-            }
-            if(selectedPicture is not null && pictureDragPoint is {} previous)
-            {
-                var delta=point-previous;
-                if(delta.LengthSquared()>.01f)
-                {
-                    var rect=selectedPicture.Bounds;
-                    selectedPicture.Bounds=new Rect(rect.X+delta.X,rect.Y+delta.Y,rect.Width,rect.Height);
-                    pictureDragPoint=point;
-                    Touch();
-                }
-            }
-            return;
-        }
-        if (Tool == 2) { Erase(point); return; }
+        if (MoveGuideInteraction(point)) return;
+        if (Tool == SelectTool) { MoveSelection(point); return; }
+        if (Tool == EraserTool) { Erase(point); return; }
         if (current is null) return;
-        point=SnapRulerPoint(point);
-        if (Vector2.DistanceSquared(current.Points[^1],point) < .25f) return;
+        point = SnapRulerPoint(point);
+        if (Vector2.DistanceSquared(current.Points[^1], point) < .25f / (Zoom * Zoom)) return;
         current.Points.Add(point);
         Touch();
     }
-    public void End() {current = null;pictureDragPoint=null;EndGuideInteraction();}
 
-    public async Task InsertPictureAsync(string path,float width,float height)
+    public void End()
     {
-        var bitmap=await LoadPictureBitmapAsync(await File.ReadAllBytesAsync(path));
-        double factor=Math.Min(1,Math.Min(Math.Max(100,width)*.65/bitmap.Size.Width,Math.Max(100,height)*.65/bitmap.Size.Height));
-        double w=bitmap.Size.Width*factor,h=bitmap.Size.Height*factor;
-        var picture=new Picture(bitmap,new Rect(Math.Max(0,(width-w)/2),Math.Max(0,(height-h)/2),w,h));
-        pictures.Add(picture);selectedPicture=picture;SelectedShape=null;Tool=3;Touch();SelectionChanged?.Invoke();
+        if (current is not null) FinishStroke(current);
+        current = null;
+        eraseCheckpointPending = false;
+        EndSelection();
+        EndGuideInteraction();
     }
 
-    public void ScaleSelectedPicture(double factor)
+    /// <summary>Drops the stroke being drawn (a second finger turned the touch into a pan/zoom gesture).</summary>
+    private void CancelStroke()
     {
-        if(SelectedBounds is not {} rect) return;
-        double w=Math.Clamp(rect.Width*factor,16,16384),h=w*rect.Height/rect.Width;
-        var bounds=new Rect(rect.X+(rect.Width-w)/2,rect.Y+(rect.Height-h)/2,w,h);
-        if(SelectedShape is not null) SelectedShape.Bounds=bounds;else selectedPicture!.Bounds=bounds;
+        if (current is null) return;
+        strokes.Remove(current);
+        current = null;
+        DiscardLastCheckpoint();
+        Invalidate();
+    }
+
+    /// <summary>Straightens a finished pen stroke into a line, triangle, rectangle or ellipse when that option is on.</summary>
+    private void FinishStroke(Stroke stroke)
+    {
+        if (!ShapeRecognition || stroke.Marker || rulerEdge is not null) return;
+        if (Recognize(stroke.Points) is not { } shaped) return;
+        int index = strokes.IndexOf(stroke);
+        if (index < 0) return;
+        strokes[index] = stroke with { Points = shaped };
         Touch();
     }
 
-    public void DeleteSelectedPicture()
+    public async Task InsertPictureAsync(string path, float width, float height)
     {
-        if(SelectedShape is not null) {shapes.Remove(SelectedShape);SelectedShape=null;Touch();SelectionChanged?.Invoke();return;}
-        if(selectedPicture is null) return;
-        pictures.Remove(selectedPicture);selectedPicture.Bitmap.Dispose();selectedPicture=null;Touch();SelectionChanged?.Invoke();
+        var bitmap = await LoadPictureBitmapAsync(await File.ReadAllBytesAsync(path));
+        ownedBitmaps.Add(bitmap);
+        // Fit into 65% of what is visible, at the current zoom.
+        float viewWidth = Math.Max(100, width) / Zoom, viewHeight = Math.Max(100, height) / Zoom;
+        double factor = Math.Min(1 / Zoom, Math.Min(viewWidth * .65 / bitmap.Size.Width, viewHeight * .65 / bitmap.Size.Height));
+        double w = bitmap.Size.Width * factor, h = bitmap.Size.Height * factor;
+        var center = ViewCenter(width, height);
+        var picture = new Picture(bitmap, new Rect(center.X - w / 2, center.Y - h / 2, w, h));
+        Checkpoint();
+        pictures.Add(picture);
+        SelectOnly(picture);
+        Tool = SelectTool;
+        Touch();
     }
-    public void Invalidate() { View.Invalidate(); Changed?.Invoke(); }
-    private void Touch() { Dirty = true; Invalidate(); }
+
+    public void Invalidate()
+    {
+        View.Invalidate();
+        Changed?.Invoke();
+    }
+
+    private void Touch()
+    {
+        Dirty = true;
+        Invalidate();
+    }
 
     private void Erase(Vector2 point)
     {
         bool changed = false;
-        // Split strokes around erased points, including a hit in the middle of a long segment.
+        float eraser = EraserSize / Zoom;
         var next = new List<Stroke>();
         foreach (var stroke in strokes)
         {
+            float radius = (eraser + stroke.Width) / 2;
+            bool Hit(int i) => Vector2.DistanceSquared(point, stroke.Points[i]) <= radius * radius
+                || i > 0 && DistanceToSegment(point, stroke.Points[i - 1], stroke.Points[i]) <= radius;
+
+            if (EraseWholeStrokes)
+            {
+                bool hit = false;
+                for (int i = 0; i < stroke.Points.Count && !hit; i++) hit = Hit(i);
+                if (hit) changed = true;
+                else next.Add(stroke);
+                continue;
+            }
+
+            // Split strokes around erased points, including a hit in the middle of a long segment.
             var pieces = new List<List<Vector2>>();
             var piece = new List<Vector2>();
-            float radius = (EraserSize + stroke.Width) / 2;
+            bool strokeHit = false;
             for (int i = 0; i < stroke.Points.Count; i++)
             {
-                var p = stroke.Points[i];
-                bool hit = Vector2.DistanceSquared(point,p) <= radius * radius ||
-                    i > 0 && DistanceToSegment(point,stroke.Points[i-1],p) <= radius;
-                if (hit)
+                if (Hit(i))
                 {
-                    changed = true;
+                    strokeHit = true;
                     if (piece.Count > 0) { pieces.Add(piece); piece = []; }
                 }
-                else piece.Add(p);
+                else piece.Add(stroke.Points[i]);
             }
+
+            if (!strokeHit) { next.Add(stroke); continue; }
+            changed = true;
             if (piece.Count > 0) pieces.Add(piece);
             next.AddRange(pieces.Select(points => stroke with { Points = points }));
         }
+
         if (!changed) return;
+        if (eraseCheckpointPending)
+        {
+            Checkpoint();
+            eraseCheckpointPending = false;
+        }
+
+        selectedStrokes.Clear();
         strokes.Clear();
         strokes.AddRange(next);
         Touch();
@@ -195,48 +210,92 @@ internal sealed partial class BoardInk : IDisposable
 
     private static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
     {
-        var ab = b-a;
-        float t = ab.LengthSquared() == 0 ? 0 : Math.Clamp(Vector2.Dot(point-a,ab)/ab.LengthSquared(),0,1);
-        return Vector2.Distance(point,a+ab*t);
+        var ab = b - a;
+        float t = ab.LengthSquared() == 0 ? 0 : Math.Clamp(Vector2.Dot(point - a, ab) / ab.LengthSquared(), 0, 1);
+        return Vector2.Distance(point, a + ab * t);
     }
 
+    /// <summary>
+    /// Draws the board. On the window (not transparent) it uses the pan/zoom view and the background
+    /// pattern; the transparent overlay draws in screen coordinates.
+    /// </summary>
     public void Draw(CanvasDrawingSession drawing, bool transparent, bool captureInput = false, bool showSelection = false)
     {
         drawing.Clear(transparent
             ? captureInput ? Windows.UI.Color.FromArgb(1, 0, 0, 0) : Colors.Transparent
             : Background);
-        foreach(var picture in pictures) drawing.DrawImage(picture.Bitmap,picture.Bounds);
-        DrawShapes(drawing);
-        foreach (var stroke in strokes)
+        var outer = drawing.Transform;
+        if (!transparent)
         {
-            if(!stroke.Marker && stroke.PenKind!=0 && stroke.Style!=1) {DrawArtisticStroke(drawing,stroke);continue;}
-            var color = stroke.Marker ? Windows.UI.Color.FromArgb(96,stroke.Color.R,stroke.Color.G,stroke.Color.B) : stroke.Color;
-            using var style = new CanvasStrokeStyle
-            {
-                StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round,
-                DashCap = CanvasCapStyle.Round, LineJoin = CanvasLineJoin.Round,
-                DashStyle = stroke.Style == 1 ? CanvasDashStyle.Dot : CanvasDashStyle.Solid
-            };
-            if (stroke.Points.Count == 1) { drawing.FillCircle(stroke.Points[0],stroke.Width/2,color); continue; }
-            using var builder = new CanvasPathBuilder(drawing);
-            builder.BeginFigure(stroke.Points[0]);
-            foreach (var p in stroke.Points.Skip(1)) builder.AddLine(p);
-            builder.EndFigure(CanvasFigureLoop.Open);
-            using var geometry = CanvasGeometry.CreatePath(builder);
-            drawing.DrawGeometry(geometry,color,stroke.Width,style);
+            drawing.Transform = ViewMatrix * outer;
+            DrawPattern(drawing);
         }
-        if(showSelection && Tool==3 && SelectedBounds is {} selection)
-            drawing.DrawRectangle(selection,Colors.DodgerBlue,2);
-        if(showSelection) DrawGuide(drawing);
+
+        try
+        {
+            foreach (var picture in pictures) drawing.DrawImage(picture.Bitmap, picture.Bounds);
+            DrawShapes(drawing);
+            foreach (var stroke in strokes) DrawStroke(drawing, stroke);
+            if (showSelection)
+            {
+                DrawSelection(drawing);
+                DrawGuide(drawing);
+            }
+        }
+        finally
+        {
+            drawing.Transform = outer;
+        }
     }
 
+    private static void DrawStroke(CanvasDrawingSession drawing, Stroke stroke)
+    {
+        if (!stroke.Marker && stroke.PenKind != 0 && stroke.Style != 1)
+        {
+            DrawArtisticStroke(drawing, stroke);
+            return;
+        }
+
+        var color = stroke.Marker ? Windows.UI.Color.FromArgb(96, stroke.Color.R, stroke.Color.G, stroke.Color.B) : stroke.Color;
+        if (stroke.Points.Count == 1)
+        {
+            drawing.FillCircle(stroke.Points[0], stroke.Width / 2, color);
+            return;
+        }
+
+        using var style = new CanvasStrokeStyle
+        {
+            StartCap = CanvasCapStyle.Round,
+            EndCap = CanvasCapStyle.Round,
+            DashCap = CanvasCapStyle.Round,
+            LineJoin = CanvasLineJoin.Round,
+            DashStyle = stroke.Style == 1 ? CanvasDashStyle.Dot : CanvasDashStyle.Solid,
+        };
+        using var builder = new CanvasPathBuilder(drawing);
+        builder.BeginFigure(stroke.Points[0]);
+        for (int i = 1; i < stroke.Points.Count; i++) builder.AddLine(stroke.Points[i]);
+        builder.EndFigure(CanvasFigureLoop.Open);
+        using var geometry = CanvasGeometry.CreatePath(builder);
+        drawing.DrawGeometry(geometry, color, stroke.Width, style);
+    }
+
+    /// <summary>Saves what is visible on the board (or the whole transparent overlay) as a PNG.</summary>
     public async Task SaveAsync(string path, bool transparent, float? width = null, float? height = null, float dpi = 96)
     {
         using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(),
-            Math.Max(1,width ?? (float)View.ActualWidth),Math.Max(1,height ?? (float)View.ActualHeight),dpi);
-        using (var drawing = target.CreateDrawingSession()) Draw(drawing,transparent);
-        await target.SaveAsync(path,CanvasBitmapFileFormat.Png);
+            Math.Max(1, width ?? (float)View.ActualWidth), Math.Max(1, height ?? (float)View.ActualHeight), dpi);
+        using (var drawing = target.CreateDrawingSession()) Draw(drawing, transparent);
+        await target.SaveAsync(path, CanvasBitmapFileFormat.Png);
     }
 
-    public void Dispose() { holdTimer.Stop();View.RemoveFromVisualTree(); strokes.Clear();foreach(var picture in pictures)picture.Bitmap.Dispose();pictures.Clear(); }
+    public void Dispose()
+    {
+        holdTimer.Stop();
+        View.RemoveFromVisualTree();
+        strokes.Clear();
+        pictures.Clear();
+        ClearHistory();
+        foreach (var bitmap in ownedBitmaps) bitmap.Dispose();
+        ownedBitmaps.Clear();
+    }
 }

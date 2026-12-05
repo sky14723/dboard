@@ -10,9 +10,11 @@ using Shape=Microsoft.UI.Xaml.Shapes;
 namespace DBoard;
 public sealed partial class MainWindow
 {
-    private sealed record PaletteLayout(Border Card,List<Button> Shapes,StackPanel Guides,bool Popup);
+    private sealed record PaletteLayout(Border Card,List<Button> Shapes,StackPanel Guides,List<Button> Extras,bool Popup);
     private readonly List<PaletteLayout> paletteLayouts=[];
-    private const double CompactPaletteWidth=612;
+    // Always-visible buttons, including undo. Optional groups take the room left, in this order:
+    // direct shape buttons, then redo and the move-board tool, then the ruler/protractor buttons.
+    private const double CompactPaletteWidth=664;
 
     private List<Button> AddDirectShapes(StackPanel row)
     {
@@ -66,7 +68,10 @@ public sealed partial class MainWindow
                 group.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
                 for(int i=0;i<layout.Shapes.Count;i++) layout.Shapes[i].Visibility=i<count?Visibility.Visible:Visibility.Collapsed;
             }
-            layout.Guides.Visibility=budget>=CompactPaletteWidth+count*52+104?Visibility.Visible:Visibility.Collapsed;
+            double extrasWidth=layout.Extras.Count*52;
+            bool extras=budget>=CompactPaletteWidth+count*52+extrasWidth;
+            foreach(var button in layout.Extras) button.Visibility=extras?Visibility.Visible:Visibility.Collapsed;
+            layout.Guides.Visibility=budget>=CompactPaletteWidth+count*52+(extras?extrasWidth:0)+104?Visibility.Visible:Visibility.Collapsed;
         }
     }
     private void ResizeOverlayToolbar()

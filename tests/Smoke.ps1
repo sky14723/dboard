@@ -181,6 +181,14 @@ try {
     if ($document.Pictures.Count -ne 1) { throw 'Project did not embed the inserted picture.' }
     if ($document.Shapes[0].Text -ne 'Board note') { throw 'Text editor changes were not saved.' }
     if ($document.Strokes.Count -lt 1 -or @($document.Strokes[0].Points.Y | Select-Object -Unique).Count -ne 1 -or $document.Strokes[0].Points.Count -lt 5) { $document.Strokes | ConvertTo-Json -Depth 8 | Out-Host;throw 'Ruler did not constrain the drawn stroke to a straight line.' }
+    # Undo removes the last change (the inserted picture) and redo brings it back.
+    foreach ($step in @(@{Key=0x5a;Pictures=0;Name='Undo'},@{Key=0x59;Pictures=1;Name='Redo'})) {
+        [DBoardWindowProbe]::Key($boardWindow,$step.Key,$true)
+        Start-Sleep -Milliseconds 200
+        [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+        Wait-For { try { (Read-Board $projectFile).Pictures.Count -eq $step.Pictures } catch { $false } } "$($step.Name) did not change the inserted picture."
+    }
+    'Undo and redo of the inserted picture passed.'
     $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
     $document.Strokes[0].Style=1
     $document.Shapes = @(0..5 | ForEach-Object {

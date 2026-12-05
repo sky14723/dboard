@@ -61,6 +61,12 @@ public sealed partial class MainWindow
         paletteButtons.Add((pointer,3,0));
         pointer.Click += (_,_)=>{selectedInkTool=3;if(overlay?.PassThrough==true) TogglePointer();ChangeInkTool();};
         row.Children.Add(pointer);
+        // Undo is always in the row; redo and the move-board tool appear when there is room
+        // (they are also in the … menu and on Ctrl+Y / two fingers / the mouse wheel).
+        var extras=new List<Button>();
+        var pan=CreatePanButton();row.Children.Add(pan);extras.Add(pan);
+        var (undoButton,redoButton)=CreateHistoryButtons();
+        row.Children.Add(undoButton);row.Children.Add(redoButton);extras.Add(redoButton);
         var insert=PaletteButton(Texts.Get("InsertPicture"));insert.Content=new FontIcon {Glyph="\uEB9F",FontSize=22};
         AutomationProperties.SetAutomationId(insert,"InsertPictureTool");
         insert.Click+=async (_,_)=>{palettePopup?.Hide();await InsertPictureAsync();};row.Children.Add(insert);
@@ -106,6 +112,7 @@ public sealed partial class MainWindow
         var interact=new MenuFlyoutItem {Text=Texts.Get("Interact")};
         interact.Click+=(_,_)=>TogglePointer();
         menu.Items.Add(interact);
+        AddBoardViewMenuItems(menu);
         menu.Opening+=(_,_)=>
         {
             fullscreen.IsEnabled=overlay is null;
@@ -124,7 +131,7 @@ public sealed partial class MainWindow
         var card=new Border {Child=contents,Padding=new Thickness(8,4,8,4),CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(1),
             Margin=new Thickness(6,4,6,4)};
         paletteCards.Add(card);
-        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,popup));
+        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,extras,popup));
         AutomationProperties.SetName(card,Texts.Get("InkTools"));
         RefreshInkPalette();
         UpdatePaletteLayout();
@@ -195,6 +202,7 @@ public sealed partial class MainWindow
                 sizes.Children.Add(button);
             }
             panel.Children.Add(sizes);
+            panel.Children.Add(CreateEraserModeSetting());
         }
         return panel;
     }
@@ -211,7 +219,7 @@ public sealed partial class MainWindow
         {
             bool selected=selectedInkTool==entry.Tool && (entry.Tool!=0 || activePen==entry.Slot) && !(overlay?.PassThrough??false);
             entry.Button.BorderBrush=new SolidColorBrush(selected?Colors.DodgerBlue:Colors.Transparent);
-            if(entry.Tool==3) continue;
+            if(entry.Tool>=BoardInk.SelectTool) continue;
             Color[] markers=[Colors.Gold,Colors.LimeGreen,Colors.HotPink,Colors.DeepSkyBlue];
             var color=entry.Tool==0?PenColor(entry.Slot):entry.Tool==1?(selectedMarkerColor<0?customMarkerColor:markers[selectedMarkerColor]):Colors.LightPink;
             entry.Button.Content=ToolIcon(entry.Tool,color,entry.Slot);
