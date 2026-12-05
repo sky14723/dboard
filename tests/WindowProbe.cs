@@ -38,7 +38,8 @@ public static class DBoardWindowProbe
             var text=new StringBuilder(512);
             GetWindowText(hwnd,text,text.Capacity);
             var className=new StringBuilder(256);GetClassName(hwnd,className,className.Capacity);
-            windows.Add(pid+" hwnd="+hwnd+" class="+className+" visible="+IsWindowVisible(hwnd)+" title="+text);
+            MenuRect area;GetWindowRect(hwnd,out area);
+            windows.Add(pid+" hwnd="+hwnd+" class="+className+" visible="+IsWindowVisible(hwnd)+" rect="+area.Left+","+area.Top+","+area.Right+","+area.Bottom+" title="+text);
             if(IsWindowVisible(hwnd) && className.ToString()=="#32770") EnumChildWindows(hwnd,(child,unused)=>
             {
                 var childClass=new StringBuilder(256);GetClassName(child,childClass,childClass.Capacity);
@@ -71,18 +72,33 @@ public static class DBoardWindowProbe
         {
             uint owner; GetWindowThreadProcessId(hwnd,out owner);
             var name=new StringBuilder(256);GetClassName(hwnd,name,name.Capacity);
-            if(owner==(uint)pid && IsWindowVisible(hwnd) && name.ToString().Contains("PopupWindow")) {found=hwnd;return false;}
+            MenuRect rect;
+            if(owner==(uint)pid && IsWindowVisible(hwnd) && name.ToString().Contains("PopupWindow") && GetWindowRect(hwnd,out rect)
+                && rect.Right-rect.Left>400 && rect.Bottom-rect.Top>=60 && rect.Bottom-rect.Top<200) {found=hwnd;return false;}
             return true;
         },IntPtr.Zero);
         return found;
     }
     public static void ClosePalette(int pid)
     {
+        System.Threading.Thread.Sleep(300);
         var popup=FindPalettePopup(pid);
         MenuRect rect;
         if(popup==IntPtr.Zero || !GetWindowRect(popup,out rect)) throw new InvalidOperationException("Drawing palette missing.");
-        SetCursorPos(rect.Right-50,(rect.Top+rect.Bottom)/2);
+        int x=rect.Right-50,y=(rect.Top+rect.Bottom)/2;
+        var deadline=DateTime.UtcNow.AddSeconds(3);
+        IntPtr hit;
+        while((hit=WindowFromPoint(new ScreenPoint {X=x,Y=y}))!=popup && GetAncestor(hit,2)!=popup && DateTime.UtcNow<deadline)
+            System.Threading.Thread.Sleep(20);
+        if(hit!=popup && GetAncestor(hit,2)!=popup) throw new InvalidOperationException("The palette close button is covered by another window.");
+        Console.WriteLine("Palette close: rect="+rect.Left+","+rect.Top+","+rect.Right+","+rect.Bottom+" hit="+hit);
+        SetCursorPos(x,y);
         mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
+    public static int[] PaletteBounds(int pid)
+    {
+        MenuRect rect;var popup=FindPalettePopup(pid);
+        return popup!=IntPtr.Zero && GetWindowRect(popup,out rect)?new[]{rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top}:null;
     }
     public static void ToggleTransparent(IntPtr hwnd)
     {

@@ -199,6 +199,19 @@ try {
     'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
 } finally {
+    if ($touch -and -not $touch.HasExited) {
+        $area = [DBoardWindowProbe]::PaletteBounds($touch.Id)
+        if ($area) {
+            $snapshot = [Drawing.Bitmap]::new($area[2],$area[3])
+            $capture = [Drawing.Graphics]::FromImage($snapshot)
+            $bytes = [IO.MemoryStream]::new()
+            try {
+                $capture.CopyFromScreen($area[0],$area[1],0,0,$snapshot.Size)
+                $snapshot.Save($bytes,[Drawing.Imaging.ImageFormat]::Png)
+                'PALETTE_SNAPSHOT '+[Convert]::ToBase64String($bytes.ToArray())
+            } finally { $bytes.Dispose();$capture.Dispose();$snapshot.Dispose() }
+        }
+    }
     Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'dboard*' -File | Select-Object Name,Length | Format-Table | Out-Host
     # Only stop processes started by this smoke test; no user sessions or other installations.
     foreach ($processId in $started) {
