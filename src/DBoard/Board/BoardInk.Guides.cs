@@ -24,7 +24,7 @@ internal sealed partial class BoardInk
 
     public void ToggleGuide(BoardGuideKind kind,float width,float height)
     {
-        Guide=Guide?.Kind==kind?null:new BoardGuide {Kind=kind,Center=new Vector2(width/2,height*.65f)};
+        Guide=Guide?.Kind==kind?null:new BoardGuide {Kind=kind,Center=ToWorld(new Vector2(width/2,height*.65f))};
         guideDrag=0;rulerEdge=null;Invalidate();
     }
     public void HideGuide() {Guide=null;guideDrag=0;rulerEdge=null;Invalidate();}
