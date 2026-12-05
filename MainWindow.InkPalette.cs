@@ -262,7 +262,14 @@ public sealed partial class MainWindow
     {
         AppWindow.Show();
         Activate();
-        palettePopup ??= new Flyout {Content=CreateInkPalette(),ShouldConstrainToRootBounds=false};
+        if(palettePopup is null)
+        {
+            // FlyoutPresenter's theme maximum is narrower than the complete tool row.
+            // Root-bound constraints and presenter constraints are independent.
+            var style=new Style {TargetType=typeof(FlyoutPresenter)};
+            style.Setters.Add(new Setter {Property=FrameworkElement.MaxWidthProperty,Value=double.PositiveInfinity});
+            palettePopup=new Flyout {Content=CreateInkPalette(),ShouldConstrainToRootBounds=false,FlyoutPresenterStyle=style};
+        }
         palettePopup.ShowAt(inkPaletteHost!);
     }
 }
