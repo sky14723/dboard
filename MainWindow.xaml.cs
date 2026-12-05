@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
         {
             if (closeConfirmed) return;
             args.Cancel = true;
+            if(fileBusy) return;
             if (closeDialogOpen) return;
             closeDialogOpen = true;
             RectInt32? compactBounds = null;
@@ -128,8 +129,14 @@ public sealed partial class MainWindow : Window
                 insertPicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await InsertPictureAsync();};
                 Root.KeyboardAccelerators.Add(insertPicture);
                 var savePicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.S, Modifiers=VirtualKeyModifiers.Control };
-                savePicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await SaveInkImageAsync();};
+                savePicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await SaveInkDocumentAsync();};
                 Root.KeyboardAccelerators.Add(savePicture);
+                var openBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.O,Modifiers=VirtualKeyModifiers.Control};
+                openBoard.Invoked+=async (_,e)=>{e.Handled=true;await OpenInkDocumentAsync();};Root.KeyboardAccelerators.Add(openBoard);
+                var exportBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.E,Modifiers=VirtualKeyModifiers.Control};
+                exportBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkImageAsync();};Root.KeyboardAccelerators.Add(exportBoard);
+                var saveAsBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.S,Modifiers=VirtualKeyModifiers.Control|VirtualKeyModifiers.Shift};
+                saveAsBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkDocumentAsync(true);};Root.KeyboardAccelerators.Add(saveAsBoard);
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
                 {
                     Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
@@ -287,6 +294,7 @@ public sealed partial class MainWindow : Window
 
     private void SetBoardBackground(int value)
     {
+        if(boardBackgroundMode!=value && ink is not null) ink.Dirty=true;
         boardBackgroundMode = value;
         ApplyBackground();
     }
@@ -355,6 +363,8 @@ public sealed partial class MainWindow : Window
         else if (command == 5) Close();
         else if (command == 6) _ = SaveInkImageAsync();
         else if (command == 7) SetBoardBackground(3);
+        else if (command == 8) _=SaveInkDocumentAsync();
+        else if (command == 9) _=OpenInkDocumentAsync();
         else if (command >= 100 && command < 103) selectedInkTool = command - 100;
         else if (command >= 200 && command < 204) { selectedPenStyle = command - 200; selectedInkTool = 0; }
         else if (command >= 300 && command < 306) { selectedPenColor = command - 300; selectedInkTool = 0; }
@@ -396,6 +406,6 @@ public sealed partial class MainWindow : Window
         var result = await dialog.ShowAsync();
         if (result == ContentDialogResult.Secondary) return true;
         if (result != ContentDialogResult.Primary) return false;
-        return keyboardBoard is not null ? await SaveKeyboardBoardAsync() : await SaveInkImageAsync();
+        return keyboardBoard is not null ? await SaveKeyboardBoardAsync() : await SaveInkDocumentAsync();
     }
 }

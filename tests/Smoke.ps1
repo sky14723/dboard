@@ -33,6 +33,13 @@ function Send-Mode([byte]$Mode) {
         } finally { $timeout.Dispose() }
     } finally { $pipe.Dispose() }
 }
+function Read-Board([string]$Path) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $reader = [IO.StreamReader]::new($zip.GetEntry('board.json').Open())
+        try { return $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
 try {
     $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
     $started.Add($tray.Id)
@@ -107,7 +114,7 @@ try {
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$pictureFile) } 'Picture open picker could not be filled.'
     Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32770') -eq [IntPtr]::Zero } 'Picture picker did not close.'
     Wait-For { [DBoardWindowProbe]::HasRedPicture($boardWindow) } 'Imported picture did not appear on the board.'
-    [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+    [DBoardWindowProbe]::Key($boardWindow,0x45,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$exportFile) } 'PNG save picker could not be filled.'
     Wait-For { Test-Path -LiteralPath $exportFile } 'Imported picture was not exported.'
     $export = [Drawing.Bitmap]::FromFile($exportFile)
@@ -118,6 +125,36 @@ try {
         if ($background.R -ne 0 -or $background.G -ne 0 -or $background.B -ne 0) { throw 'Blackboard export background is not black.' }
     } finally { $export.Dispose() }
     'Full screen, Escape/F11, native picture import and PNG composition passed.'
+    $projectFile = Join-Path $env:RUNNER_TEMP 'dboard-project.dboard'
+    $roundtripFile = Join-Path $env:RUNNER_TEMP 'dboard-roundtrip.dboard'
+    [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$projectFile) } 'Editable board save picker could not be filled.'
+    Wait-For { Test-Path -LiteralPath $projectFile } 'Editable board was not saved.'
+    $document = Read-Board $projectFile
+    if ($document.Pictures.Count -ne 1) { throw 'Project did not embed the inserted picture.' }
+    $document.Strokes = @(@{ Points=@(@{X=30;Y=130},@{X=200;Y=130});Color=4278255360;Width=7;Style=1;Marker=$false })
+    $document.Shapes = @(0..3 | ForEach-Object {
+        @{ Kind=$_; Bounds=@{X=(30+200*$_);Y=180;Width=180;Height=90};FillEnabled=$true;FillGradient=$true;FillStart=4294901760;FillEnd=4278190335;
+           StrokeGradient=$true;StrokeStart=4294967295;StrokeEnd=4294956800;StrokeWidth=6;GradientVertical=$false }
+    })
+    $archive = [IO.Compression.ZipFile]::Open($projectFile,[IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $archive.GetEntry('board.json').Delete()
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry('board.json').Open())
+        try { $writer.Write(($document | ConvertTo-Json -Depth 20)) } finally { $writer.Dispose() }
+    } finally { $archive.Dispose() }
+    Remove-Item -LiteralPath $pictureFile
+    [DBoardWindowProbe]::Key($boardWindow,0x4f,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$projectFile) } 'Editable board open picker could not be filled.'
+    Wait-For { [DBoardWindowProbe]::HasGradientShape($boardWindow) } 'Loaded gradient shapes were not rendered.'
+    [DBoardWindowProbe]::Key($boardWindow,0x53,$true,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$roundtripFile) } 'Save-as picker could not be filled.'
+    Wait-For { Test-Path -LiteralPath $roundtripFile } 'Edited board did not round-trip.'
+    $roundtrip = Read-Board $roundtripFile
+    if ($roundtrip.Strokes.Count -ne 1 -or $roundtrip.Strokes[0].Width -ne 7 -or $roundtrip.Strokes[0].Style -ne 1 -or $roundtrip.Strokes[0].Color -ne 4278255360 -or $roundtrip.Strokes[0].Points[1].X -ne 200) { throw 'Stroke coordinates, width, color or style changed on reopen.' }
+    if ($roundtrip.Shapes.Count -ne 4 -or $roundtrip.Shapes[0].Bounds.Width -ne 180 -or $roundtrip.Shapes[0].FillStart -ne 4294901760 -or -not $roundtrip.Shapes[0].FillGradient -or -not $roundtrip.Shapes[0].StrokeGradient) { throw 'Shape geometry or gradient settings changed on reopen.' }
+    if ($roundtrip.Pictures.Count -ne 1) { throw 'Embedded picture did not survive loading without the original file.' }
+    'Editable project, embedded picture, four shapes, gradient fills/outlines and stroke data round-trip passed.'
     foreach ($backgroundIndex in 0,1,2,-1) {
         $closeOverlay = $backgroundIndex -eq -1
         $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
@@ -125,6 +162,8 @@ try {
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
         Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
         if ($closeOverlay) {
+            [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+            Wait-For { try { (Read-Board $roundtripFile).Background -eq 2 } catch { $false } } 'Transparent board did not save before closing.'
             'Opening menu by actual mouse hold-and-release.'
             [DBoardWindowProbe]::HoldOnOverlay([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')),$boardWindow)
         } else {
@@ -141,7 +180,7 @@ try {
         if (-not $closeOverlay) {
             Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Returning from transparent board lost full screen.'
             $themeExport = Join-Path $env:RUNNER_TEMP "dboard-theme-$backgroundIndex.png"
-            [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+            [DBoardWindowProbe]::Key($boardWindow,0x45,$true)
             Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$themeExport) } 'Theme PNG picker could not be filled.'
             Wait-For { Test-Path -LiteralPath $themeExport } 'Board theme export did not finish.'
             $bitmap = [Drawing.Bitmap]::FromFile($themeExport)

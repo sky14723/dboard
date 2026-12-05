@@ -92,20 +92,22 @@ public sealed partial class MainWindow
 
     private async Task<bool> SaveInkImageAsync()
     {
-        if (ink is null) return false;
+        if (ink is null || fileBusy) return false;
+        fileBusy=true;overlay?.Hide();
         try
         {
             var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = $"DBoard-{DateTime.Now:yyyyMMdd-HHmmss}" };
             picker.FileTypeChoices.Add("PNG",new List<string> {".png"});
             var result = await picker.PickSaveFileAsync();
             if (result is null) return false;
+            Root.IsEnabled=false;
             await AtomicSaveAsync(result.Path,temp => overlay is not null
                 ? ink.SaveAsync(temp,true,overlay.Width,overlay.Height,overlay.Dpi)
                 : ink.SaveAsync(temp,false));
-            ink.Dirty = false;
             return true;
         }
         catch (Exception error) { ((App)Application.Current).LogOperation("PNG export",error.ToString()); await ShowErrorAsync(Texts.Format("BoardFileError",error.Message)); return false; }
+        finally {Root.IsEnabled=true;fileBusy=false;overlay?.Show();Activate();}
     }
 
     private static bool IsText(string path) => Path.GetExtension(path).Equals(".txt",StringComparison.OrdinalIgnoreCase);

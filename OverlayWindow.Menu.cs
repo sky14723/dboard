@@ -62,7 +62,9 @@ internal sealed unsafe partial class OverlayWindow
             AddSubmenu(menu,"MarkerColor",400,new[]{"Yellow","Green","Pink","SkyBlue"},-1);
             AddSubmenu(menu,"EraserSize",500,new[]{"SmallEraser","MediumEraser","LargeEraser"},ink.EraserSize==14?0:ink.EraserSize==58?2:1);
             AppendMenuW(menu,0x800,0,null);
-            AppendMenuW(menu,0,6,Texts.Get("SaveImage"));
+            AppendMenuW(menu,0,9,Texts.Get("OpenBoard"));
+            AppendMenuW(menu,0,8,Texts.Get("SaveBoard"));
+            AppendMenuW(menu,0,6,Texts.Get("ExportPng"));
             AppendMenuW(menu,0,4,Texts.Get("ShowToolbar"));
             AppendMenuW(menu,0,5,Texts.Get("CloseBoard"));
             GetCursorPos(out var cursor);

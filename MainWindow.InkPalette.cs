@@ -60,6 +60,7 @@ public sealed partial class MainWindow
         paletteButtons.Add((pointer,3,0));
         pointer.Click += (_,_)=>{selectedInkTool=3;if(overlay?.PassThrough==true) TogglePointer();ChangeInkTool();};
         row.Children.Add(pointer);
+        row.Children.Add(CreateShapeButton());
         var more=PaletteButton(Texts.Get("BoardOptions"));
         more.Content=new FontIcon {Glyph="\uE712",FontSize=22};
         var menu=new MenuFlyout {ShouldConstrainToRootBounds=false};
@@ -74,9 +75,15 @@ public sealed partial class MainWindow
         var fullscreen=new MenuFlyoutItem {Text=Texts.Get("FullScreen"),Icon=new FontIcon {Glyph="\uE740"}};
         fullscreen.Click+=(_,_)=>{palettePopup?.Hide();SetBoardFullScreen(!boardFullScreen);};
         menu.Items.Add(fullscreen);
-        var save=new MenuFlyoutItem {Text=Texts.Get("SaveImage"),Icon=new FontIcon {Glyph="\uE74E"}};
-        save.Click+=(_,_)=>{palettePopup?.Hide(); _=SaveInkImageAsync();};
+        var open=new MenuFlyoutItem {Text=Texts.Get("OpenBoard"),Icon=new FontIcon {Glyph="\uE8E5"}};
+        open.Click+=(_,_)=>{palettePopup?.Hide();_=OpenInkDocumentAsync();};menu.Items.Add(open);
+        var save=new MenuFlyoutItem {Text=Texts.Get("SaveBoard"),Icon=new FontIcon {Glyph="\uE74E"}};
+        save.Click+=(_,_)=>{palettePopup?.Hide(); _=SaveInkDocumentAsync();};
         menu.Items.Add(save);
+        var saveAs=new MenuFlyoutItem {Text=Texts.Get("SaveBoardAs")};
+        saveAs.Click+=(_,_)=>{palettePopup?.Hide();_=SaveInkDocumentAsync(true);};menu.Items.Add(saveAs);
+        var export=new MenuFlyoutItem {Text=Texts.Get("ExportPng")};
+        export.Click+=(_,_)=>{palettePopup?.Hide();_=SaveInkImageAsync();};menu.Items.Add(export);
         var picture=new MenuFlyoutItem {Text=Texts.Get("InsertPicture"),Icon=new FontIcon {Glyph="\uEB9F"}};
         picture.Click+=(_,_)=>{palettePopup?.Hide();_=InsertPictureAsync();};
         menu.Items.Add(picture);

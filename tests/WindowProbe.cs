@@ -139,11 +139,13 @@ public static class DBoardWindowProbe
         SetCursorPos((rect.Left+rect.Right)/2,(rect.Top+rect.Bottom)/2);
         mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
     }
-    public static void Key(IntPtr hwnd,byte key,bool control=false)
+    public static void Key(IntPtr hwnd,byte key,bool control=false,bool shift=false)
     {
         SetForegroundWindow(hwnd);
         if(control) keybd_event(0x11,0,0,UIntPtr.Zero);
+        if(shift) keybd_event(0x10,0,0,UIntPtr.Zero);
         keybd_event(key,0,0,UIntPtr.Zero);keybd_event(key,0,2,UIntPtr.Zero);
+        if(shift) keybd_event(0x10,0,2,UIntPtr.Zero);
         if(control) keybd_event(0x11,0,2,UIntPtr.Zero);
     }
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent,Callback callback,IntPtr data);
@@ -169,12 +171,23 @@ public static class DBoardWindowProbe
             if(name.ToString().IndexOf("Edit",StringComparison.OrdinalIgnoreCase)>=0) edit=info.Focus;
         }
         if(edit==IntPtr.Zero) return false;
-        SendText(edit,0x000c,IntPtr.Zero,path);
-        var value=new StringBuilder(2048);GetWindowText(edit,value,value.Capacity);
-        Console.WriteLine("Picker filename: "+value);
+        Key(dialog,0x41,true);
+        var input=new List<NativeInput>();
+        foreach(char character in path)
+        {
+            input.Add(new NativeInput {Type=1,Data=new InputData {Keyboard=new KeyboardInput {Scan=character,Flags=4}}});
+            input.Add(new NativeInput {Type=1,Data=new InputData {Keyboard=new KeyboardInput {Scan=character,Flags=6}}});
+        }
+        if(SendInput((uint)input.Count,input.ToArray(),Marshal.SizeOf(typeof(NativeInput)))!=input.Count)
+            throw new InvalidOperationException("Could not type the native picker filename.");
         Key(dialog,0x0d);
         return true;
     }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyboardInput {public ushort Key,Scan;public uint Flags,Time;public UIntPtr Extra;}
+    [StructLayout(LayoutKind.Sequential)] private struct MouseInput {public int X,Y;public uint Data,Flags,Time;public UIntPtr Extra;}
+    [StructLayout(LayoutKind.Explicit)] private struct InputData {[FieldOffset(0)]public KeyboardInput Keyboard;[FieldOffset(0)]public MouseInput Mouse;}
+    [StructLayout(LayoutKind.Sequential)] private struct NativeInput {public uint Type;public InputData Data;}
+    [DllImport("user32.dll")] private static extern uint SendInput(uint count,NativeInput[] inputs,int size);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
     [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo {public int Size;public MenuRect Monitor,Work;public uint Flags;}
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
@@ -208,6 +221,13 @@ public static class DBoardWindowProbe
         MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return false;
         var dc=GetDC(IntPtr.Zero);
         try {return (GetPixel(dc,(rect.Left+rect.Right)/2,(rect.Top+rect.Bottom)/2)&0xffffff)==0x0000ff;}
+        finally {ReleaseDC(IntPtr.Zero,dc);}
+    }
+    public static bool HasGradientShape(IntPtr hwnd)
+    {
+        MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return false;
+        var dc=GetDC(IntPtr.Zero);
+        try {var c=GetPixel(dc,rect.Left+100,rect.Top+220);return (c&0xff)>10 && ((c>>16)&0xff)>10;}
         finally {ReleaseDC(IntPtr.Zero,dc);}
     }
     [DllImport("kernel32.dll",SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process,out uint code);

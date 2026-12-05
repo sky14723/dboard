@@ -11,7 +11,7 @@ using Microsoft.UI.Input;
 
 namespace DBoard;
 
-internal sealed class BoardInk : IDisposable
+internal sealed partial class BoardInk : IDisposable
 {
     internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker);
     private readonly List<Stroke> strokes = [];
@@ -90,9 +90,7 @@ internal sealed class BoardInk : IDisposable
     {
         if (Tool == 3)
         {
-            selectedPicture=pictures.LastOrDefault(p=>p.Bounds.Contains(new Point(point.X,point.Y)));
-            pictureDragPoint=selectedPicture is null?null:point;
-            Invalidate();
+            BeginSelection(point);
             return;
         }
         if (Tool == 2) { Erase(point); return; }
@@ -105,6 +103,12 @@ internal sealed class BoardInk : IDisposable
     {
         if (Tool==3)
         {
+            if(SelectedShape is not null && pictureDragPoint is {} last)
+            {
+                var delta=point-last;
+                if(delta.LengthSquared()>.01f) {var rect=SelectedShape.Bounds;SelectedShape.Bounds=new Rect(rect.X+delta.X,rect.Y+delta.Y,rect.Width,rect.Height);pictureDragPoint=point;Touch();}
+                return;
+            }
             if(selectedPicture is not null && pictureDragPoint is {} previous)
             {
                 var delta=point-previous;
@@ -132,22 +136,23 @@ internal sealed class BoardInk : IDisposable
         double factor=Math.Min(1,Math.Min(Math.Max(100,width)*.65/bitmap.Size.Width,Math.Max(100,height)*.65/bitmap.Size.Height));
         double w=bitmap.Size.Width*factor,h=bitmap.Size.Height*factor;
         var picture=new Picture(bitmap,new Rect(Math.Max(0,(width-w)/2),Math.Max(0,(height-h)/2),w,h));
-        pictures.Add(picture);selectedPicture=picture;Tool=3;Touch();
+        pictures.Add(picture);selectedPicture=picture;SelectedShape=null;Tool=3;Touch();SelectionChanged?.Invoke();
     }
 
     public void ScaleSelectedPicture(double factor)
     {
-        if(selectedPicture is null) return;
-        var rect=selectedPicture.Bounds;
+        if(SelectedBounds is not {} rect) return;
         double w=Math.Clamp(rect.Width*factor,16,16384),h=w*rect.Height/rect.Width;
-        selectedPicture.Bounds=new Rect(rect.X+(rect.Width-w)/2,rect.Y+(rect.Height-h)/2,w,h);
+        var bounds=new Rect(rect.X+(rect.Width-w)/2,rect.Y+(rect.Height-h)/2,w,h);
+        if(SelectedShape is not null) SelectedShape.Bounds=bounds;else selectedPicture!.Bounds=bounds;
         Touch();
     }
 
     public void DeleteSelectedPicture()
     {
+        if(SelectedShape is not null) {shapes.Remove(SelectedShape);SelectedShape=null;Touch();SelectionChanged?.Invoke();return;}
         if(selectedPicture is null) return;
-        pictures.Remove(selectedPicture);selectedPicture.Bitmap.Dispose();selectedPicture=null;Touch();
+        pictures.Remove(selectedPicture);selectedPicture.Bitmap.Dispose();selectedPicture=null;Touch();SelectionChanged?.Invoke();
     }
     public void Invalidate() { View.Invalidate(); Changed?.Invoke(); }
     private void Touch() { Dirty = true; Invalidate(); }
@@ -196,6 +201,7 @@ internal sealed class BoardInk : IDisposable
             ? captureInput ? Windows.UI.Color.FromArgb(1, 0, 0, 0) : Colors.Transparent
             : Background);
         foreach(var picture in pictures) drawing.DrawImage(picture.Bitmap,picture.Bounds);
+        DrawShapes(drawing);
         foreach (var stroke in strokes)
         {
             var color = stroke.Marker ? Windows.UI.Color.FromArgb(96,stroke.Color.R,stroke.Color.G,stroke.Color.B) : stroke.Color;
@@ -213,8 +219,8 @@ internal sealed class BoardInk : IDisposable
             using var geometry = CanvasGeometry.CreatePath(builder);
             drawing.DrawGeometry(geometry,color,stroke.Width,style);
         }
-        if(showSelection && Tool==3 && selectedPicture is not null)
-            drawing.DrawRectangle(selectedPicture.Bounds,Colors.DodgerBlue,2);
+        if(showSelection && Tool==3 && SelectedBounds is {} selection)
+            drawing.DrawRectangle(selection,Colors.DodgerBlue,2);
     }
 
     public async Task SaveAsync(string path, bool transparent, float? width = null, float? height = null, float dpi = 96)
