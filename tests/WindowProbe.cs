@@ -37,7 +37,13 @@ public static class DBoardWindowProbe
             if(owner!=(uint)pid) return true;
             var text=new StringBuilder(512);
             GetWindowText(hwnd,text,text.Capacity);
-            windows.Add(pid+" hwnd="+hwnd+" visible="+IsWindowVisible(hwnd)+" title="+text);
+            var className=new StringBuilder(256);GetClassName(hwnd,className,className.Capacity);
+            windows.Add(pid+" hwnd="+hwnd+" class="+className+" visible="+IsWindowVisible(hwnd)+" title="+text);
+            if(IsWindowVisible(hwnd) && className.ToString()=="#32770") EnumChildWindows(hwnd,(child,unused)=>
+            {
+                var childClass=new StringBuilder(256);GetClassName(child,childClass,childClass.Capacity);
+                windows.Add("  child="+child+" class="+childClass+" id="+GetDlgCtrlID(child));return true;
+            },IntPtr.Zero);
             return true;
         },IntPtr.Zero);
         return windows.ToArray();
@@ -144,20 +150,27 @@ public static class DBoardWindowProbe
     [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hwnd);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")]
     private static extern IntPtr SendText(IntPtr hwnd,uint message,IntPtr wParam,string text);
+    [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo
+    {public int Size;public uint Flags;public IntPtr Active,Focus,Capture,MenuOwner,MoveSize,Caret;public MenuRect CaretRect;}
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread,ref GuiThreadInfo info);
     public static bool EnterFile(int pid,string path)
     {
         var dialog=FindClass(pid,"#32770");
         if(dialog==IntPtr.Zero) return false;
+        SetForegroundWindow(dialog);
+        keybd_event(0x12,0,0,UIntPtr.Zero);keybd_event(0x4e,0,0,UIntPtr.Zero);keybd_event(0x4e,0,2,UIntPtr.Zero);keybd_event(0x12,0,2,UIntPtr.Zero);
+        System.Threading.Thread.Sleep(100);
+        uint owner;
+        var info=new GuiThreadInfo {Size=Marshal.SizeOf(typeof(GuiThreadInfo))};
         IntPtr edit=IntPtr.Zero;
-        EnumChildWindows(dialog,(hwnd,data)=>
+        if(GetGUIThreadInfo(GetWindowThreadProcessId(dialog,out owner),ref info))
         {
-            var name=new StringBuilder(256);GetClassName(hwnd,name,name.Capacity);
-            if(name.ToString()=="Edit" && GetDlgCtrlID(hwnd)==1001) {edit=hwnd;return false;}
-            return true;
-        },IntPtr.Zero);
+            var name=new StringBuilder(256);GetClassName(info.Focus,name,name.Capacity);
+            if(name.ToString().IndexOf("Edit",StringComparison.OrdinalIgnoreCase)>=0) edit=info.Focus;
+        }
         if(edit==IntPtr.Zero) return false;
         SendText(edit,0x000c,IntPtr.Zero,path);
-        PostMessage(dialog,0x0111,new IntPtr(1),IntPtr.Zero);
+        Key(dialog,0x0d);
         return true;
     }
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
