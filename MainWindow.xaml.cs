@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         TitleBar.Loaded += (_, _) => UpdateInsets();
-        AppWindow.Changed += (_, _) => UpdateInsets();
+        AppWindow.Changed += (_, _) => {UpdateInsets();if(mode==BoardMode.Touch) UpdatePaletteLayout();};
         AppWindow.Resize(new SizeInt32(1180, 760));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new SolidColorBrush(Colors.Transparent);
@@ -264,6 +264,9 @@ public sealed partial class MainWindow : Window
     private void BuildInk()
     {
         ink = new BoardInk();
+        LoadInkPreferences();
+        Root.SizeChanged+=(_,_)=>UpdatePaletteLayout();
+        Root.Loaded+=(_,_)=>{UpdatePaletteLayout();if(Root.XamlRoot is {} root) root.Changed+=(_,_)=>UpdatePaletteLayout();};
         ink.ToolsRequested += ShowInkPalette;
         Body.Padding = new Thickness(0);
         Grid.SetRow(Body,1);
@@ -284,7 +287,8 @@ public sealed partial class MainWindow : Window
         if (ink is null) return;
         bool marker = selectedInkTool == 1;
         Color[] markers = [Colors.Gold, Colors.LimeGreen, Colors.HotPink, Colors.DeepSkyBlue];
-        ink.Color = marker ? markers[selectedMarkerColor] : colors[selectedPenColor];
+        ink.Color = marker ? (selectedMarkerColor<0?customMarkerColor:markers[selectedMarkerColor]) : PenColor(activePen);
+        ink.PenKind=activePen;
         ink.Tool = selectedInkTool;
         ink.PenStyle = marker ? 0 : selectedPenStyle;
         ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? 12 : penWidths[activePen];
@@ -328,7 +332,7 @@ public sealed partial class MainWindow : Window
         Body.Visibility = Visibility.Collapsed;
         RefreshInkPalette();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
-        AppWindow.Resize(new SizeInt32(620,150));
+        ResizeOverlayToolbar();
         Activate();
     }
 
@@ -370,7 +374,7 @@ public sealed partial class MainWindow : Window
         else if (command >= 300 && command < 306) { selectedPenColor = command - 300; selectedInkTool = 0; }
         else if (command >= 400 && command < 404) { selectedMarkerColor = command - 400; selectedInkTool = 1; }
         else if (command >= 500 && command < 503) { selectedEraserSize = command - 500; selectedInkTool = 2; }
-        penColors[activePen] = selectedPenColor;
+        if(command>=300 && command<306) penColors[activePen] = selectedPenColor;
         ChangeInkTool();
     }
 

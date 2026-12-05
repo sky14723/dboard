@@ -40,6 +40,10 @@ function Read-Board([string]$Path) {
         try { return $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
+function Invoke-BoardUi([string]$Id,[string]$Action='Visible',[string]$Text='') {
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $touch.Id -AutomationId $Id -Action $Action -Text $Text
+    if ($LASTEXITCODE -ne 0) { throw "Board UI action failed: $Action $Id" }
+}
 try {
     $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
     $started.Add($tray.Id)
@@ -93,8 +97,16 @@ try {
     $touchHandle = $touch.Handle
     $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Digital board did not start in full screen.'
+    Invoke-BoardUi 'InsertPictureTool'
+    Invoke-BoardUi 'InsertTextTool'
+    Invoke-BoardUi 'DirectShapeNote'
     [DBoardWindowProbe]::Key($boardWindow,0x1b)
     Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
+    [DBoardWindowProbe]::ResizeBoard($boardWindow,660,620)
+    Start-Sleep -Milliseconds 200
+    Invoke-BoardUi 'DirectShapeRectangle' 'Hidden'
+    Invoke-BoardUi 'InsertPictureTool'
+    Invoke-BoardUi 'InsertTextTool'
     if (-not [DBoardWindowProbe]::MoveAndResizeBoard($boardWindow)) { throw 'Windowed board did not resize or move by dragging its title bar.' }
     Send-Mode 3
     Send-Mode 2
@@ -102,6 +114,19 @@ try {
     if ([DBoardWindowProbe]::IsFullScreen($boardWindow)) { throw 'Switching modes discarded the windowed board preference.' }
     [DBoardWindowProbe]::Key($boardWindow,0x7a)
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'F11 did not restore full screen.'
+    Invoke-BoardUi 'DirectShapeNote'
+    Invoke-BoardUi 'InsertTextTool' 'Invoke'
+    Invoke-BoardUi 'BoardTextEditor' 'Text' 'Board note'
+    Invoke-BoardUi 'FinishObjectEdit' 'Invoke'
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideMenuRuler' 'Invoke'
+    Invoke-BoardUi 'PenTool0' 'Invoke'
+    [DBoardWindowProbe]::DrawAlongRuler($boardWindow)
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideMenuProtractor' 'Invoke'
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideSettingsMenu' 'Invoke'
+    Invoke-BoardUi 'HideGuideButton' 'Invoke'
     # Import through the real Windows picker and verify the resulting PNG pixels.
     Add-Type -AssemblyName System.Drawing
     $pictureFile = Join-Path $env:RUNNER_TEMP 'dboard-import.png'
@@ -132,10 +157,15 @@ try {
     Wait-For { Test-Path -LiteralPath $projectFile } 'Editable board was not saved.'
     $document = Read-Board $projectFile
     if ($document.Pictures.Count -ne 1) { throw 'Project did not embed the inserted picture.' }
-    $document.Strokes = @(@{ Points=@(@{X=30;Y=130},@{X=200;Y=130});Color=4278255360;Width=7;Style=1;Marker=$false })
-    $document.Shapes = @(0..3 | ForEach-Object {
-        @{ Kind=$_; Bounds=@{X=(30+200*$_);Y=180;Width=180;Height=90};FillEnabled=$true;FillGradient=$true;FillStart=4294901760;FillEnd=4278190335;
+    if ($document.Shapes[0].Text -ne 'Board note') { throw 'Text editor changes were not saved.' }
+    if ($document.Strokes.Count -lt 1 -or @($document.Strokes[0].Points.Y | Select-Object -Unique).Count -ne 1 -or $document.Strokes[0].Points.Count -lt 5) { throw 'Ruler did not constrain the drawn stroke to a straight line.' }
+    $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
+    $document.Strokes[0].Style=1
+    $document.Shapes = @(0..5 | ForEach-Object {
+        $shape = @{ Kind=$_; Bounds=@{X=$(if($_ -lt 4){30+200*$_}else{30+200*($_-4)});Y=$(if($_ -lt 4){180}else{350});Width=180;Height=90};FillEnabled=$true;FillGradient=$true;FillStart=4294901760;FillEnd=4278190335;
            StrokeGradient=$true;StrokeStart=4294967295;StrokeEnd=4294956800;StrokeWidth=6;GradientVertical=$false }
+        if ($_ -ge 4) { $shape.Text='Lesson note';$shape.FontSize=28;$shape.TextColor=4278190080 }
+        $shape
     })
     $archive = [IO.Compression.ZipFile]::Open($projectFile,[IO.Compression.ZipArchiveMode]::Update)
     try {
@@ -152,8 +182,8 @@ try {
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$roundtripFile) } 'Save-as picker could not be filled.'
     Wait-For { Test-Path -LiteralPath $roundtripFile } 'Edited board did not round-trip.'
     $roundtrip = Read-Board $roundtripFile
-    if ($roundtrip.Strokes.Count -ne 1 -or $roundtrip.Strokes[0].Width -ne 7 -or $roundtrip.Strokes[0].Style -ne 1 -or $roundtrip.Strokes[0].Color -ne 4278255360 -or $roundtrip.Strokes[0].Points[1].X -ne 200) { throw 'Stroke coordinates, width, color or style changed on reopen.' }
-    if ($roundtrip.Shapes.Count -ne 4 -or $roundtrip.Shapes[0].Bounds.Width -ne 180 -or $roundtrip.Shapes[0].FillStart -ne 4294901760 -or -not $roundtrip.Shapes[0].FillGradient -or -not $roundtrip.Shapes[0].StrokeGradient) { throw 'Shape geometry or gradient settings changed on reopen.' }
+    if ($roundtrip.Strokes.Count -ne 3 -or $roundtrip.Strokes[0].Width -ne 7 -or $roundtrip.Strokes[0].Style -ne 1 -or $roundtrip.Strokes[0].Color -ne 4278255360 -or $roundtrip.Strokes[0].Points[1].X -ne 200 -or $roundtrip.Strokes[2].PenKind -ne 2) { throw 'Stroke coordinates, width, color or pen style changed on reopen.' }
+    if ($roundtrip.Shapes.Count -ne 6 -or $roundtrip.Shapes[0].Bounds.Width -ne 180 -or $roundtrip.Shapes[0].FillStart -ne 4294901760 -or -not $roundtrip.Shapes[0].FillGradient -or -not $roundtrip.Shapes[0].StrokeGradient -or $roundtrip.Shapes[4].Text -ne 'Lesson note') { throw 'Shape geometry, note text or gradient settings changed on reopen.' }
     if ($roundtrip.Pictures.Count -ne 1) { throw 'Embedded picture did not survive loading without the original file.' }
     'Editable project, embedded picture, four shapes, gradient fills/outlines and stroke data round-trip passed.'
     foreach ($backgroundIndex in 0,1,2,-1) {

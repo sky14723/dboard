@@ -8,7 +8,7 @@ using Windows.UI;
 
 namespace DBoard;
 
-internal enum BoardShapeKind { Rectangle, Ellipse, Triangle, Line }
+internal enum BoardShapeKind { Rectangle, Ellipse, Triangle, Line, Note, Text }
 
 internal sealed class BoardShape
 {
@@ -23,6 +23,9 @@ internal sealed class BoardShape
     public Color StrokeEnd { get; set; } = Colors.Gold;
     public float StrokeWidth { get; set; } = 4;
     public bool GradientVertical { get; set; }
+    public string Text { get; set; } = "";
+    public float FontSize { get; set; } = 28;
+    public Color TextColor { get; set; } = Colors.Black;
 }
 
 internal sealed partial class BoardInk
@@ -37,6 +40,13 @@ internal sealed partial class BoardInk
     {
         double w=kind==BoardShapeKind.Ellipse?180:240,h=kind==BoardShapeKind.Line?80:160;
         var shape=new BoardShape {Kind=kind,Bounds=new Rect(Math.Max(0,(width-w)/2),Math.Max(0,(height-h)/2),w,h)};
+        if(kind is BoardShapeKind.Note or BoardShapeKind.Text)
+        {
+            shape.Bounds=new Rect(shape.Bounds.X,shape.Bounds.Y,280,200);
+            shape.FillStart=Colors.Gold;shape.StrokeWidth=0;
+            shape.FillEnabled=kind==BoardShapeKind.Note;
+            if(kind==BoardShapeKind.Text) shape.TextColor=Background==Colors.White?Colors.Black:Colors.White;
+        }
         shapes.Add(shape); SelectedShape=shape; selectedPicture=null;Tool=3;
         Touch();SelectionChanged?.Invoke();
     }
@@ -106,6 +116,12 @@ internal sealed partial class BoardInk
             {
                 if(shape.FillEnabled) drawing.FillRectangle(r,fill);
                 if(shape.StrokeWidth>0) drawing.DrawRectangle(r,stroke,shape.StrokeWidth);
+            }
+            if(shape.Kind is BoardShapeKind.Note or BoardShapeKind.Text)
+            {
+                using var textFormat=new Microsoft.Graphics.Canvas.Text.CanvasTextFormat {FontFamily="Segoe UI",FontSize=shape.FontSize,
+                    WordWrapping=Microsoft.Graphics.Canvas.Text.CanvasWordWrapping.Wrap};
+                drawing.DrawText(shape.Text,new Rect(r.X+12,r.Y+12,Math.Max(1,r.Width-24),Math.Max(1,r.Height-24)),shape.TextColor,textFormat);
             }
         }
     }

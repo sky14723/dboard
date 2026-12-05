@@ -13,7 +13,7 @@ namespace DBoard;
 
 internal sealed partial class BoardInk : IDisposable
 {
-    internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker);
+    internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker, int PenKind=0);
     private readonly List<Stroke> strokes = [];
     private Stroke? current;
     private uint? pointer;
@@ -32,6 +32,7 @@ internal sealed partial class BoardInk : IDisposable
     public float EraserSize { get; set; } = 30;
     public int Tool { get; set; }
     public int PenStyle { get; set; }
+    public int PenKind { get; set; }
     public bool Dirty { get; set; }
     public event Action? Changed;
     public event Action? ToolsRequested;
@@ -88,19 +89,22 @@ internal sealed partial class BoardInk : IDisposable
 
     public void Begin(Vector2 point)
     {
+        if(BeginGuideInteraction(point)) return;
         if (Tool == 3)
         {
             BeginSelection(point);
             return;
         }
         if (Tool == 2) { Erase(point); return; }
-        current = new Stroke([point],Color,Width,PenStyle,Tool == 1);
+        point=BeginRulerLine(point);
+        current = new Stroke([point],Color,Width,PenStyle,Tool == 1,PenKind);
         strokes.Add(current);
         Touch();
     }
 
     public void Move(Vector2 point)
     {
+        if(MoveGuideInteraction(point)) return;
         if (Tool==3)
         {
             if(SelectedShape is not null && pictureDragPoint is {} last)
@@ -124,11 +128,12 @@ internal sealed partial class BoardInk : IDisposable
         }
         if (Tool == 2) { Erase(point); return; }
         if (current is null) return;
+        point=SnapRulerPoint(point);
         if (Vector2.DistanceSquared(current.Points[^1],point) < .25f) return;
         current.Points.Add(point);
         Touch();
     }
-    public void End() {current = null;pictureDragPoint=null;}
+    public void End() {current = null;pictureDragPoint=null;EndGuideInteraction();}
 
     public async Task InsertPictureAsync(string path,float width,float height)
     {
@@ -164,6 +169,7 @@ internal sealed partial class BoardInk : IDisposable
         var next = new List<Stroke>();
         foreach (var stroke in strokes)
         {
+            if(!stroke.Marker && stroke.PenKind!=0 && stroke.Style!=1) {DrawArtisticStroke(drawing,stroke);continue;}
             var pieces = new List<List<Vector2>>();
             var piece = new List<Vector2>();
             float radius = (EraserSize + stroke.Width) / 2;
@@ -221,6 +227,7 @@ internal sealed partial class BoardInk : IDisposable
         }
         if(showSelection && Tool==3 && SelectedBounds is {} selection)
             drawing.DrawRectangle(selection,Colors.DodgerBlue,2);
+        if(showSelection) DrawGuide(drawing);
     }
 
     public async Task SaveAsync(string path, bool transparent, float? width = null, float? height = null, float dpi = 96)

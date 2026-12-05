@@ -11,7 +11,7 @@ namespace DBoard;
 
 internal sealed class BoardDocumentData
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     public int Background { get; set; }
     public float CanvasWidth { get; set; }
     public float CanvasHeight { get; set; }
@@ -20,11 +20,11 @@ internal sealed class BoardDocumentData
     public List<BoardPictureData> Pictures { get; set; } = [];
 }
 internal sealed record InkPointData(float X,float Y);
-internal sealed record InkStrokeData(List<InkPointData> Points,uint Color,float Width,int Style,bool Marker);
+internal sealed record InkStrokeData(List<InkPointData> Points,uint Color,float Width,int Style,bool Marker,int PenKind=0);
 internal sealed record BoardBoundsData(double X,double Y,double Width,double Height);
 internal sealed record BoardPictureData(string Entry,BoardBoundsData Bounds);
 internal sealed record BoardShapeData(int Kind,BoardBoundsData Bounds,bool FillEnabled,bool FillGradient,uint FillStart,uint FillEnd,
-    bool StrokeGradient,uint StrokeStart,uint StrokeEnd,float StrokeWidth,bool GradientVertical);
+    bool StrokeGradient,uint StrokeStart,uint StrokeEnd,float StrokeWidth,bool GradientVertical,string Text="",float FontSize=28,uint TextColor=4278190080);
 
 [JsonSerializable(typeof(BoardDocumentData))]
 [JsonSourceGenerationOptions(WriteIndented=true)]
@@ -57,9 +57,9 @@ internal sealed partial class BoardInk
         var document=new BoardDocumentData
         {
             Background=background,CanvasWidth=Math.Max(DocumentWidth,width),CanvasHeight=Math.Max(DocumentHeight,height),
-            Strokes=strokes.Select(s=>new InkStrokeData(s.Points.Select(p=>new InkPointData(p.X,p.Y)).ToList(),Pack(s.Color),s.Width,s.Style,s.Marker)).ToList(),
+            Strokes=strokes.Select(s=>new InkStrokeData(s.Points.Select(p=>new InkPointData(p.X,p.Y)).ToList(),Pack(s.Color),s.Width,s.Style,s.Marker,s.PenKind)).ToList(),
             Shapes=shapes.Select(s=>new BoardShapeData((int)s.Kind,BoundsData(s.Bounds),s.FillEnabled,s.FillGradient,Pack(s.FillStart),Pack(s.FillEnd),
-                s.StrokeGradient,Pack(s.StrokeStart),Pack(s.StrokeEnd),s.StrokeWidth,s.GradientVertical)).ToList()
+                s.StrokeGradient,Pack(s.StrokeStart),Pack(s.StrokeEnd),s.StrokeWidth,s.GradientVertical,s.Text,s.FontSize,Pack(s.TextColor))).ToList()
         };
         using var archive=ZipFile.Open(path,ZipArchiveMode.Create);
         for(int i=0;i<pictures.Count;i++)
@@ -88,7 +88,7 @@ internal sealed partial class BoardInk
         using var input=json.Open();
         var document=await JsonSerializer.DeserializeAsync(input,BoardDocumentJsonContext.Default.BoardDocumentData)
             ??throw new InvalidDataException(Texts.Get("InvalidBoard"));
-        if(document.Version!=1 || document.Background is <0 or >3 || !float.IsFinite(document.CanvasWidth) || !float.IsFinite(document.CanvasHeight)
+        if(document.Version is <1 or >2 || document.Background is <0 or >3 || !float.IsFinite(document.CanvasWidth) || !float.IsFinite(document.CanvasHeight)
             || document.CanvasWidth is <=0 or >32768 || document.CanvasHeight is <=0 or >32768 || document.Strokes is null || document.Shapes is null || document.Pictures is null
             || document.Strokes.Count>100000 || document.Shapes.Count>10000 || document.Pictures.Count>1000)
             throw new InvalidDataException(Texts.Get("InvalidBoard"));
@@ -96,19 +96,19 @@ internal sealed partial class BoardInk
         long pointCount=0;
         foreach(var s in document.Strokes)
         {
-            if(s is null || s.Points is null || (pointCount+=s.Points.Count)>8000000 || !float.IsFinite(s.Width) || s.Width is <=0 or >1024 || s.Style is <0 or >3
+            if(s is null || s.Points is null || (pointCount+=s.Points.Count)>8000000 || !float.IsFinite(s.Width) || s.Width is <=0 or >1024 || s.Style is <0 or >3 || s.PenKind is <0 or >2
                 || s.Points.Any(p=>p is null || !float.IsFinite(p.X) || !float.IsFinite(p.Y) || Math.Abs(p.X)>1000000 || Math.Abs(p.Y)>1000000))
                 throw new InvalidDataException(Texts.Get("InvalidBoard"));
-            if(s.Points.Count>0) loadedStrokes.Add(new Stroke(s.Points.Select(p=>new Vector2(p.X,p.Y)).ToList(),Unpack(s.Color),s.Width,s.Style,s.Marker));
+            if(s.Points.Count>0) loadedStrokes.Add(new Stroke(s.Points.Select(p=>new Vector2(p.X,p.Y)).ToList(),Unpack(s.Color),s.Width,s.Style,s.Marker,s.PenKind));
         }
         var loadedShapes=new List<BoardShape>();
         foreach(var s in document.Shapes)
         {
-            if(s is null || s.Kind is <0 or >3 || !float.IsFinite(s.StrokeWidth) || s.StrokeWidth is <0 or >1024)
+            if(s is null || s.Kind is <0 or >5 || !float.IsFinite(s.StrokeWidth) || s.StrokeWidth is <0 or >1024 || !float.IsFinite(s.FontSize) || s.FontSize is <8 or >200 || s.Text?.Length>100000)
                 throw new InvalidDataException(Texts.Get("InvalidBoard"));
             loadedShapes.Add(new BoardShape {Kind=(BoardShapeKind)s.Kind,Bounds=ReadBounds(s.Bounds),FillEnabled=s.FillEnabled,FillGradient=s.FillGradient,
                 FillStart=Unpack(s.FillStart),FillEnd=Unpack(s.FillEnd),StrokeGradient=s.StrokeGradient,StrokeStart=Unpack(s.StrokeStart),
-                StrokeEnd=Unpack(s.StrokeEnd),StrokeWidth=s.StrokeWidth,GradientVertical=s.GradientVertical});
+                StrokeEnd=Unpack(s.StrokeEnd),StrokeWidth=s.StrokeWidth,GradientVertical=s.GradientVertical,Text=s.Text??"",FontSize=s.FontSize,TextColor=Unpack(s.TextColor)});
         }
         var loadedPictures=new List<Picture>();
         try

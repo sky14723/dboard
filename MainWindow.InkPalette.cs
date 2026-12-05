@@ -16,18 +16,19 @@ public sealed partial class MainWindow
     private readonly List<Border> paletteCards = [];
     private readonly List<(Button Button,int Tool,int Slot)> paletteButtons = [];
     private readonly int[] penColors = [0,2,6];
-    private readonly float[] penWidths = [4,4,4];
+    private readonly float[] penWidths = [4,3,12];
     private int activePen;
     private float markerWidth = 22;
     private Flyout? palettePopup;
 
-    private Border CreateInkPalette()
+    private Border CreateInkPalette(bool popup=false)
     {
         var row = new StackPanel {Orientation=Orientation.Horizontal,Spacing=4};
         for (int slot=0;slot<3;slot++)
         {
             int captured=slot;
-            var button=PaletteButton(Texts.Get("Pen")+" "+(slot+1));
+            var button=PaletteButton(Texts.Get(new[]{"Ballpoint","Pencil","Brush"}[slot]));
+            AutomationProperties.SetAutomationId(button,"PenTool"+slot);
             paletteButtons.Add((button,0,slot));
             button.Click += (_,_) =>
             {
@@ -60,6 +61,14 @@ public sealed partial class MainWindow
         paletteButtons.Add((pointer,3,0));
         pointer.Click += (_,_)=>{selectedInkTool=3;if(overlay?.PassThrough==true) TogglePointer();ChangeInkTool();};
         row.Children.Add(pointer);
+        var insert=PaletteButton(Texts.Get("InsertPicture"));insert.Content=new FontIcon {Glyph="\uEB9F",FontSize=22};
+        AutomationProperties.SetAutomationId(insert,"InsertPictureTool");
+        insert.Click+=async (_,_)=>{palettePopup?.Hide();await InsertPictureAsync();};row.Children.Add(insert);
+        var text=PaletteButton(Texts.Get("ShapeText"));text.Content=new TextBlock {Text="T",FontSize=24};
+        AutomationProperties.SetAutomationId(text,"InsertTextTool");textToolButtons.Add(text);
+        text.Click+=(_,_)=>AddBoardShape(BoardShapeKind.Text,text);row.Children.Add(text);
+        var directShapes=AddDirectShapes(row);
+        var guideButtons=AddGuideButtons(row);
         row.Children.Add(CreateShapeButton());
         var more=PaletteButton(Texts.Get("BoardOptions"));
         more.Content=new FontIcon {Glyph="\uE712",FontSize=22};
@@ -108,19 +117,23 @@ public sealed partial class MainWindow
         var close=PaletteButton(Texts.Get("CloseBoard"));
         close.Content=new FontIcon {Glyph="\uE711",FontSize=20};
         close.Click+=(_,_)=>{palettePopup?.Hide(); Close();};
-        row.Children.Add(close);
-
-        var card=new Border {Child=row,Padding=new Thickness(8,4,8,4),CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(1),
+        var contents=new Grid {ColumnSpacing=4};contents.ColumnDefinitions.Add(new ColumnDefinition {Width=new GridLength(1,GridUnitType.Star)});contents.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
+        var scroller=new ScrollViewer {Content=row,HorizontalScrollMode=ScrollMode.Enabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,
+            VerticalScrollMode=ScrollMode.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,ZoomMode=ZoomMode.Disabled};
+        contents.Children.Add(scroller);Grid.SetColumn(close,1);contents.Children.Add(close);
+        var card=new Border {Child=contents,Padding=new Thickness(8,4,8,4),CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(1),
             Margin=new Thickness(6,4,6,4)};
         paletteCards.Add(card);
+        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,popup));
         AutomationProperties.SetName(card,Texts.Get("InkTools"));
         RefreshInkPalette();
+        UpdatePaletteLayout();
         return card;
     }
 
     private void ShowToolSettings(Button button,int tool,int slot)
     {
-        FlyoutBase.SetAttachedFlyout(button,new Flyout {Content=CreateToolSettings(tool,slot),ShouldConstrainToRootBounds=false});
+        FlyoutBase.SetAttachedFlyout(button,new Flyout {Content=new ScrollViewer {Content=CreateToolSettings(tool,slot),MaxHeight=560},ShouldConstrainToRootBounds=false});
         FlyoutBase.ShowAttachedFlyout(button);
     }
 
@@ -136,33 +149,10 @@ public sealed partial class MainWindow
     private UIElement CreateToolSettings(int tool,int slot)
     {
         var panel=new StackPanel {Spacing=12,Width=272};
-        panel.Children.Add(new TextBlock {Text=Texts.Get(tool==0?"Pen":tool==1?"Marker":"Eraser"),FontSize=18});
+        panel.Children.Add(new TextBlock {Text=Texts.Get(tool==0?new[]{"Ballpoint","Pencil","Brush"}[slot]:tool==1?"Marker":"Eraser"),FontSize=18});
         if(tool!=2)
         {
-            var swatches=new Grid {ColumnSpacing=6,RowSpacing=6};
-            for(int i=0;i<4;i++) swatches.ColumnDefinitions.Add(new ColumnDefinition());
-            for(int i=0;i<2;i++) swatches.RowDefinitions.Add(new RowDefinition());
-            var names=tool==0?ColorNames():new[]{Texts.Get("Yellow"),Texts.Get("Green"),Texts.Get("Pink"),Texts.Get("SkyBlue")};
-            Color[] markerColors=[Colors.Gold,Colors.LimeGreen,Colors.HotPink,Colors.DeepSkyBlue];
-            for(int i=0;i<names.Length;i++)
-            {
-                int index=i;
-                var color=tool==0?colors[i]:markerColors[i];
-                var swatch=new Button {Width=52,Height=44,Padding=new Thickness(10),CornerRadius=new CornerRadius(7),
-                    Content=new Shape.Ellipse {Width=22,Height=22,Fill=new SolidColorBrush(color),
-                        Stroke=new SolidColorBrush(Colors.Gray),StrokeThickness=1}};
-                AutomationProperties.SetName(swatch,names[i]);
-                ToolTipService.SetToolTip(swatch,names[i]);
-                swatch.Click+=(_,_) =>
-                {
-                    selectedInkTool=tool;
-                    if(tool==0) {activePen=slot; penColors[slot]=selectedPenColor=index;}
-                    else selectedMarkerColor=index;
-                    ChangeInkTool();
-                };
-                Grid.SetColumn(swatch,i%4); Grid.SetRow(swatch,i/4); swatches.Children.Add(swatch);
-            }
-            panel.Children.Add(swatches);
+            panel.Children.Add(CreateInkColorEditor(tool,slot));
             var thicknessLabel=new TextBlock {Text=Texts.Get("StrokeWidth")};
             panel.Children.Add(thicknessLabel);
             var slider=new Slider {Minimum=tool==0?2:10,Maximum=tool==0?24:48,StepFrequency=1,Value=tool==0?penWidths[slot]:markerWidth};
@@ -173,7 +163,7 @@ public sealed partial class MainWindow
                 if(tool==0) {activePen=slot; selectedPenColor=penColors[slot]; penWidths[slot]=(float)e.NewValue; selectedPenStyle=0;}
                 else markerWidth=(float)e.NewValue;
                 thicknessLabel.Text=Texts.Get("StrokeWidth")+" · "+(int)e.NewValue;
-                ChangeInkTool();
+                ChangeInkTool();SaveInkPreferences();
             };
             panel.Children.Add(slider);
             if(tool==0)
@@ -223,12 +213,12 @@ public sealed partial class MainWindow
             entry.Button.BorderBrush=new SolidColorBrush(selected?Colors.DodgerBlue:Colors.Transparent);
             if(entry.Tool==3) continue;
             Color[] markers=[Colors.Gold,Colors.LimeGreen,Colors.HotPink,Colors.DeepSkyBlue];
-            var color=entry.Tool==0?colors[penColors[entry.Slot]]:entry.Tool==1?markers[selectedMarkerColor]:Colors.LightPink;
-            entry.Button.Content=ToolIcon(entry.Tool,color);
+            var color=entry.Tool==0?PenColor(entry.Slot):entry.Tool==1?(selectedMarkerColor<0?customMarkerColor:markers[selectedMarkerColor]):Colors.LightPink;
+            entry.Button.Content=ToolIcon(entry.Tool,color,entry.Slot);
         }
     }
 
-    private static UIElement ToolIcon(int tool,Color color)
+    private static UIElement ToolIcon(int tool,Color color,int penKind=0)
     {
         var canvas=new Canvas {Width=28,Height=44};
         void Rect(double x,double y,double w,double h,Color fill,double radius=1)
@@ -244,13 +234,13 @@ public sealed partial class MainWindow
         }
         else
         {
-            Rect(7,16,14,27,Colors.WhiteSmoke,2);
+            Rect(7,16,14,27,tool==0 && penKind==1?Colors.BurlyWood:tool==0 && penKind==2?Colors.SaddleBrown:Colors.WhiteSmoke,2);
             Rect(7,19,14,8,color);
             if(tool==1) Rect(6,5,16,9,color,1);
             else
             {
                 var tip=new Shape.Polygon {Fill=new SolidColorBrush(color),Stroke=new SolidColorBrush(Colors.Gray),StrokeThickness=.6,
-                    Points=new PointCollection {new Point(14,1),new Point(8,14),new Point(20,14)}};
+                    Points=penKind==2?new PointCollection {new Point(20,1),new Point(6,10),new Point(9,15),new Point(19,15)}:new PointCollection {new Point(14,1),new Point(8,14),new Point(20,14)}};
                 canvas.Children.Add(tip);
             }
             Rect(8,13,12,4,Colors.LightGray,1);
@@ -268,8 +258,9 @@ public sealed partial class MainWindow
             // Root-bound constraints and presenter constraints are independent.
             var style=new Style {TargetType=typeof(FlyoutPresenter)};
             style.Setters.Add(new Setter {Property=FrameworkElement.MaxWidthProperty,Value=double.PositiveInfinity});
-            palettePopup=new Flyout {Content=CreateInkPalette(),ShouldConstrainToRootBounds=false,FlyoutPresenterStyle=style};
+            palettePopup=new Flyout {Content=CreateInkPalette(true),ShouldConstrainToRootBounds=false,FlyoutPresenterStyle=style};
         }
+        UpdatePaletteLayout();
         palettePopup.ShowAt(inkPaletteHost!);
     }
 }

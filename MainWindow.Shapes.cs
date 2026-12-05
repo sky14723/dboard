@@ -13,23 +13,28 @@ public sealed partial class MainWindow
     private Button CreateShapeButton()
     {
         var button=PaletteButton(Texts.Get("Shapes"));
+        AutomationProperties.SetAutomationId(button,"ShapeMenuTool");
         button.Content=new FontIcon {Glyph="\uEB3C",FontSize=22};
         var menu=new MenuFlyout {ShouldConstrainToRootBounds=false};
         foreach(var kind in Enum.GetValues<BoardShapeKind>())
         {
             var item=new MenuFlyoutItem {Text=Texts.Get("Shape"+kind)};
-            item.Click+=(_,_)=>
-            {
-                palettePopup?.Hide();
-                ink!.AddShape(kind,overlay?.Width??(float)ink.View.ActualWidth,overlay?.Height??(float)ink.View.ActualHeight);
-                selectedInkTool=3;ChangeInkTool();
-            };
+            item.Click+=(_,_)=>AddBoardShape(kind,button);
             menu.Items.Add(item);
         }
+        foreach(var kind in Enum.GetValues<BoardGuideKind>())
+        {
+            var item=new MenuFlyoutItem {Text=Texts.Get(kind.ToString())};
+            AutomationProperties.SetAutomationId(item,"GuideMenu"+kind);
+            item.Click+=(_,_)=>DispatcherQueue.TryEnqueue(()=>UseGuide(kind,button));menu.Items.Add(item);
+        }
+        var guideEdit=new MenuFlyoutItem {Text=Texts.Get("GuideSettings")};
+        AutomationProperties.SetAutomationId(guideEdit,"GuideSettingsMenu");
+        guideEdit.Click+=(_,_)=>DispatcherQueue.TryEnqueue(()=>ShowGuideSettings(button));menu.Items.Add(guideEdit);
         menu.Items.Add(new MenuFlyoutSeparator());
         var edit=new MenuFlyoutItem {Text=Texts.Get("ObjectProperties")};
         edit.Click+=(_,_)=>DispatcherQueue.TryEnqueue(()=>ShowObjectProperties(button));
-        menu.Opening+=(_,_)=>edit.IsEnabled=ink?.HasSelectedObject==true;
+        menu.Opening+=(_,_)=>{edit.IsEnabled=ink?.HasSelectedObject==true;guideEdit.IsEnabled=ink?.Guide is not null;};
         menu.Items.Add(edit);button.Flyout=menu;
         return button;
     }
@@ -39,6 +44,19 @@ public sealed partial class MainWindow
         if(ink?.SelectedBounds is not {} bounds) return;
         var panel=new StackPanel {Spacing=12,Width=300};
         panel.Children.Add(new TextBlock {Text=Texts.Get("ObjectProperties"),FontSize=18});
+        TextBox? textEditor=null;
+        if(ink.SelectedShape is {Kind:BoardShapeKind.Note or BoardShapeKind.Text} textShape)
+        {
+            textEditor=new TextBox {Text=textShape.Text,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MinHeight=100,MaxHeight=180,MaxLength=100000,PlaceholderText=Texts.Get("EnterText")};
+            AutomationProperties.SetAutomationId(textEditor,"BoardTextEditor");
+            var editor=textEditor;
+            editor.TextChanged+=(_,_)=>ink.UpdateSelectedShape(s=>s.Text=editor.Text);panel.Children.Add(editor);
+            var keyboard=new Button {Content=Texts.Get("TouchKeyboard")};
+            keyboard.Click+=(_,_)=>ShowTouchKeyboard(editor);panel.Children.Add(keyboard);
+            var fontSize=new NumberBox {Header=Texts.Get("TextSize"),Minimum=8,Maximum=200,Value=textShape.FontSize,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
+            fontSize.ValueChanged+=(_,_)=>{if(double.IsFinite(fontSize.Value)) ink.UpdateSelectedShape(s=>s.FontSize=(float)fontSize.Value);};panel.Children.Add(fontSize);
+            panel.Children.Add(ColorButton(textShape.TextColor,Texts.Get("TextColor"),c=>ink.UpdateSelectedShape(s=>s.TextColor=c)));
+        }
         var size=new StackPanel {Orientation=Orientation.Horizontal,Spacing=8};
         var width=new NumberBox {Header=Texts.Get("ObjectWidth"),Minimum=1,Maximum=16384,Value=bounds.Width,Width=144,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         var height=new NumberBox {Header=Texts.Get("ObjectHeight"),Minimum=1,Maximum=16384,Value=bounds.Height,Width=144,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
@@ -68,8 +86,25 @@ public sealed partial class MainWindow
         }
         var delete=new Button {Content=Texts.Get("DeleteObject")};
         var flyout=new Flyout {ShouldConstrainToRootBounds=false,Content=new ScrollViewer {Content=panel,MaxHeight=560}};
+        var done=new Button {Content=Texts.Get("Done")};AutomationProperties.SetAutomationId(done,"FinishObjectEdit");
+        done.Click+=(_,_)=>flyout.Hide();panel.Children.Insert(1,done);
+        flyout.Opened+=(_,_)=>textEditor?.Focus(FocusState.Programmatic);
+        flyout.Closed+=(_,_)=>{overlay?.Show();};
         delete.Click+=(_,_)=>{ink.DeleteSelectedPicture();flyout.Hide();};panel.Children.Add(delete);
+        overlay?.Hide();
         flyout.ShowAt(anchor);
+    }
+
+    private void ShowTouchKeyboard(TextBox editor)
+    {
+        editor.Focus(FocusState.Programmatic);
+        try
+        {
+            if(Windows.UI.ViewManagement.InputPaneInterop.GetForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)).TryShow()) return;
+        }
+        catch(Exception error) {((App)Application.Current).LogOperation("Touch keyboard",error.Message);}
+        try {System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"osk.exe")) {UseShellExecute=true});}
+        catch(Exception error) {_=ShowErrorAsync(Texts.Format("BoardFileError",error.Message));}
     }
 
     private UIElement PaintEditor(string label,Color first,Color second,bool gradient,Action<Color> setFirst,Action<Color> setSecond,Action<bool> setGradient)

@@ -231,6 +231,16 @@ public static class DBoardWindowProbe
         MenuRect after;if(!GetWindowRect(hwnd,out after)) return false;
         return after.Left>before.Left+20 && after.Top>before.Top+10 && after.Right-after.Left==860 && after.Bottom-after.Top==620;
     }
+    public static void ResizeBoard(IntPtr hwnd,int width,int height) => SetWindowPos(hwnd,IntPtr.Zero,40,40,width,height,0x0004);
+    public static void DrawAlongRuler(IntPtr hwnd)
+    {
+        SetForegroundWindow(hwnd);System.Threading.Thread.Sleep(150);
+        MenuRect rect;if(!GetWindowRect(hwnd,out rect)) throw new InvalidOperationException("Board missing.");
+        int x=(rect.Left+rect.Right)/2-140,y=rect.Top+(int)((rect.Bottom-rect.Top)*.65)-37;
+        SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);
+        for(int i=1;i<=20;i++) {SetCursorPos(x+i*12,y+(int)(Math.Sin(i)*4));System.Threading.Thread.Sleep(16);}
+        mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc,int x,int y);
