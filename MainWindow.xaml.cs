@@ -323,10 +323,10 @@ public sealed partial class MainWindow : Window
         else if (command == 5) Close();
         else if (command == 6) _ = SaveInkImageAsync();
         else if (command >= 100 && command < 103) toolPicker!.SelectedIndex = command - 100;
-        else if (command >= 200 && command < 204) stylePicker!.SelectedIndex = command - 200;
-        else if (command >= 300 && command < 306) penPicker!.SelectedIndex = command - 300;
-        else if (command >= 400 && command < 404) markerPicker!.SelectedIndex = command - 400;
-        else if (command >= 500 && command < 503) eraserPicker!.SelectedIndex = command - 500;
+        else if (command >= 200 && command < 204) { stylePicker!.SelectedIndex = command - 200; toolPicker!.SelectedIndex = 0; }
+        else if (command >= 300 && command < 306) { penPicker!.SelectedIndex = command - 300; toolPicker!.SelectedIndex = 0; }
+        else if (command >= 400 && command < 404) { markerPicker!.SelectedIndex = command - 400; toolPicker!.SelectedIndex = 1; }
+        else if (command >= 500 && command < 503) { eraserPicker!.SelectedIndex = command - 500; toolPicker!.SelectedIndex = 2; }
     }
 
     private async Task ShowErrorAsync(string message)
