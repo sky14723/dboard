@@ -37,6 +37,13 @@ internal sealed partial class BoardInk
     private static uint Pack(Color c) => (uint)(c.A<<24|c.R<<16|c.G<<8|c.B);
     private static Color Unpack(uint c) => Windows.UI.Color.FromArgb((byte)(c>>24),(byte)(c>>16),(byte)(c>>8),(byte)c);
     private static BoardBoundsData BoundsData(Rect r) => new(r.X,r.Y,r.Width,r.Height);
+    private static async Task<CanvasBitmap> LoadPictureBitmapAsync(byte[] bytes)
+    {
+        using var stream=new InMemoryRandomAccessStream();
+        using(var writer=new DataWriter(stream.GetOutputStreamAt(0))) {writer.WriteBytes(bytes);await writer.StoreAsync();writer.DetachStream();}
+        stream.Seek(0);
+        return await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(),stream);
+    }
     private static Rect ReadBounds(BoardBoundsData r)
     {
         if(r is null || !double.IsFinite(r.X) || !double.IsFinite(r.Y) || !double.IsFinite(r.Width) || !double.IsFinite(r.Height)
@@ -115,10 +122,7 @@ internal sealed partial class BoardInk
                 if(entry.Length>64*1024*1024 || (imageBytes+=entry.Length)>512*1024*1024) throw new InvalidDataException(Texts.Get("InvalidBoard"));
                 using var source=entry.Open();using var bytes=new MemoryStream();
                 await source.CopyToAsync(bytes);
-                using var stream=new InMemoryRandomAccessStream();
-                using(var writer=new DataWriter(stream.GetOutputStreamAt(0))) {writer.WriteBytes(bytes.ToArray());await writer.StoreAsync();writer.DetachStream();}
-                stream.Seek(0);
-                var bitmap=await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(),stream);
+                var bitmap=await LoadPictureBitmapAsync(bytes.ToArray());
                 loadedPictures.Add(new Picture(bitmap,bounds));
             }
         }

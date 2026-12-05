@@ -132,7 +132,7 @@ internal sealed partial class BoardInk : IDisposable
 
     public async Task InsertPictureAsync(string path,float width,float height)
     {
-        var bitmap=await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(),path);
+        var bitmap=await LoadPictureBitmapAsync(await File.ReadAllBytesAsync(path));
         double factor=Math.Min(1,Math.Min(Math.Max(100,width)*.65/bitmap.Size.Width,Math.Max(100,height)*.65/bitmap.Size.Height));
         double w=bitmap.Size.Width*factor,h=bitmap.Size.Height*factor;
         var picture=new Picture(bitmap,new Rect(Math.Max(0,(width-w)/2),Math.Max(0,(height-h)/2),w,h));
