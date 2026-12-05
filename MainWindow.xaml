@@ -13,7 +13,6 @@
         <Button DockPanel.Dock="Right" Content="모드 전환 ▾" Click="OpenModes" Margin="0">
           <Button.ContextMenu>
             <ContextMenu Placement="Bottom">
-              <MenuItem Header="시작 화면" Tag="Home" Click="SelectMode"/>
               <MenuItem Header="키보드 판서" Tag="Keyboard" Click="SelectMode"/>
               <MenuItem Header="터치 판서" Tag="Touch" Click="SelectMode"/>
               <MenuItem Header="디지털 실물화상기" Tag="Camera" Click="SelectMode"/>
@@ -24,17 +23,6 @@
       </DockPanel>
     </Border>
     <Grid>
-      <Grid x:Name="HomePage">
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="28">
-          <TextBlock Text="DBoard" FontSize="62" FontWeight="Bold" Foreground="#152727"/>
-          <TextBlock Text="사용할 모드를 선택하세요" FontSize="20" Foreground="#496360" Margin="0,0,0,28"/>
-          <WrapPanel>
-            <Button Width="170" Height="84" FontSize="19" Tag="Keyboard" Click="SelectMode" Content="키보드 판서"/>
-            <Button Width="170" Height="84" FontSize="19" Tag="Touch" Click="SelectMode" Content="터치 판서"/>
-            <Button Width="185" Height="84" FontSize="19" Tag="Camera" Click="SelectMode" Content="디지털 실물화상기"/>
-          </WrapPanel>
-        </StackPanel>
-      </Grid>
       <DockPanel x:Name="KeyboardPage" Visibility="Collapsed" Margin="16">
         <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,8">
           <ComboBox x:Name="TextSize" Width="85" SelectionChanged="FormatText" ToolTip="글자 크기"/>

@@ -13,13 +13,11 @@ namespace DBoard;
 
 public partial class MainWindow : Window
 {
-    private enum Mode { Home, Keyboard, Touch, Camera }
-
     private readonly BoardInk ink = new();
     private Window? overlay;
     private Rect normalBounds;
     private WindowState normalState;
-    private Mode mode;
+    private readonly BoardMode mode;
     private bool ready;
 
     private sealed record Swatch(string Name, Color Color)
@@ -27,8 +25,9 @@ public partial class MainWindow : Window
         public override string ToString() => Name;
     }
 
-    public MainWindow()
+    internal MainWindow(BoardMode mode)
     {
+        this.mode = mode;
         InitializeComponent();
         InkHost.Child = ink;
         TextSize.ItemsSource = new[] { 24, 36, 48, 60, 72, 96 };
@@ -64,7 +63,7 @@ public partial class MainWindow : Window
         KeyboardBoard.Document.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
         KeyboardBoard.Document.LineStackingStrategy = LineStackingStrategy.MaxHeight;
         ChangeInkTool(null, null);
-        ShowMode(Mode.Home);
+        ShowMode();
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -84,37 +83,28 @@ public partial class MainWindow : Window
         button.ContextMenu.IsOpen = true;
     }
 
-    private void SelectMode(object sender, RoutedEventArgs e)
+    private async void SelectMode(object sender, RoutedEventArgs e)
     {
-        if (((FrameworkElement)sender).Tag is string tag && Enum.TryParse(tag, out Mode next))
-            ShowMode(next);
+        if (((FrameworkElement)sender).Tag is not string tag || !BoardModes.TryParse(tag, out var next) || mode == next)
+            return;
+
+        if (!await TrayCommands.SendAsync(next))
+            MessageBox.Show(this, "트레이 프로세스에 연결할 수 없습니다.", "DBoard", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void ShowMode(Mode next)
+    private void ShowMode()
     {
-        if (mode == Mode.Camera && next != mode)
-            LeaveCameraMode();
-        if (mode == Mode.Touch && next != mode)
-            ExitOverlay();
+        KeyboardPage.Visibility = VisibilityFor(mode == BoardMode.Keyboard);
+        TouchPage.Visibility = VisibilityFor(mode == BoardMode.Touch);
+        CameraPage.Visibility = VisibilityFor(mode == BoardMode.Camera);
+        ModeTitle.Text = BoardModes.GetTitle(mode);
+        Title = $"DBoard · {ModeTitle.Text}";
 
-        mode = next;
-        HomePage.Visibility = VisibilityFor(next == Mode.Home);
-        KeyboardPage.Visibility = VisibilityFor(next == Mode.Keyboard);
-        TouchPage.Visibility = VisibilityFor(next == Mode.Touch);
-        CameraPage.Visibility = VisibilityFor(next == Mode.Camera);
-        ModeTitle.Text = next switch
-        {
-            Mode.Keyboard => "키보드 판서",
-            Mode.Touch => "터치 판서",
-            Mode.Camera => "디지털 실물화상기",
-            _ => ""
-        };
-
-        if (next == Mode.Keyboard)
+        if (mode == BoardMode.Keyboard)
             KeyboardBoard.Focus();
-        if (next == Mode.Touch)
+        if (mode == BoardMode.Touch)
             ApplyBackground();
-        if (next == Mode.Camera && !cameraDeviceTimer.IsEnabled)
+        if (mode == BoardMode.Camera)
         {
             RefreshCameras(reconnect: true);
             cameraDeviceTimer.Start();

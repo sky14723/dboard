@@ -26,7 +26,7 @@ public partial class MainWindow
 
     private void SelectCamera(object sender, SelectionChangedEventArgs e)
     {
-        if (ready && mode == Mode.Camera && !updatingCameraPicker && CameraPicker.SelectedItem is UsbCamera camera)
+        if (ready && mode == BoardMode.Camera && !updatingCameraPicker && CameraPicker.SelectedItem is UsbCamera camera)
             StartCamera(camera);
     }
 
