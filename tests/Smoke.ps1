@@ -1,0 +1,76 @@
+param([Parameter(Mandatory)][string]$AppDirectory)
+$ErrorActionPreference = 'Stop'
+$appExe = Join-Path (Resolve-Path -LiteralPath $AppDirectory).Path 'DBoard.exe'
+$baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+$started = [Collections.Generic.List[int]]::new()
+function Wait-For([scriptblock]$Condition, [string]$Message) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        if (& $Condition) { return }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw $Message
+}
+function Send-Mode([byte]$Mode) {
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try { $sid = $identity.User.Value } finally { $identity.Dispose() }
+    $session = (Get-Process -Id $PID).SessionId
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', "DBoard.$session.$sid", [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+    try {
+        $pipe.Connect(15000)
+        $pipe.WriteByte($Mode)
+        $timeout = [Threading.CancellationTokenSource]::new(15000)
+        try {
+            $ack = [byte[]]::new(1)
+            $read = $pipe.ReadAsync($ack,0,1,$timeout.Token).GetAwaiter().GetResult()
+            if ($read -ne 1 -or $ack[0] -ne 1) { throw 'Tray did not acknowledge the mode request.' }
+        } finally { $timeout.Dispose() }
+    } finally { $pipe.Dispose() }
+}
+try {
+    $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
+    $started.Add($tray.Id)
+    $modePids = @{}
+    foreach ($mode in 1,2,3) {
+        Send-Mode $mode
+        Wait-For {
+            $children = @(Get-Process DBoard -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $baseline -and $_.Id -ne $tray.Id })
+            $children.Count -eq $mode
+        } "Mode $mode did not create its worker."
+        $new = Get-Process DBoard | Where-Object { $_.Id -notin $baseline -and $_.Id -notin $started }
+        $started.Add($new.Id)
+        $modePids[$mode] = $new.Id
+        Wait-For {
+            $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
+            $p -and $p.MainWindowHandle -ne 0
+        } "Mode $mode did not reveal a native window."
+        $p = Get-Process -Id $modePids[$mode]
+        "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
+    }
+    # Reopen existing modes: no duplicate workers, and the tray remains alive.
+    foreach ($mode in 1,2,3,1) {
+        Send-Mode $mode
+        Wait-For {
+            $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
+            $p -and $p.MainWindowHandle -ne 0
+        } "Mode $mode did not reopen."
+        if (@(Get-Process DBoard | Where-Object Id -NotIn $baseline).Count -ne 4) {
+            throw 'Switching mode created a duplicate process or a worker exited unexpectedly.'
+        }
+    }
+    # A normal window close must end only that worker.
+    $keyboard = Get-Process -Id $modePids[1]
+    if (-not $keyboard.CloseMainWindow()) { throw 'Could not close keyboard worker.' }
+    if (-not $keyboard.WaitForExit(10000) -or $keyboard.ExitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
+    if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Tray exited with its child.' }
+    'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
+} finally {
+    # Only stop processes started by this smoke test; no user sessions or other installations.
+    foreach ($processId in $started) {
+        Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+    }
+    $logs = Join-Path $env:LOCALAPPDATA 'DBoard/Logs'
+    if (Test-Path -LiteralPath $logs) {
+        Get-ChildItem -LiteralPath $logs -File | ForEach-Object { Get-Content -LiteralPath $_.FullName }
+    }
+}

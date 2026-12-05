@@ -35,6 +35,11 @@ jobs:
       - name: Publish updater
         run: dotnet publish Updater/DBoard.Updater.csproj -c Release -r win-${{ matrix.arch }} -p:Version=${{ env.VERSION }} -o out/updater-${{ matrix.arch }}
 
+      - name: Native app smoke test
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: ./tests/Smoke.ps1 -AppDirectory out/win-x64
+
       - name: Assemble
         shell: pwsh
         run: |

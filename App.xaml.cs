@@ -97,7 +97,9 @@ public partial class App : Application
     {
         if (Interlocked.Exchange(ref handlingFatalError, 1) != 0) return;
         CrashLog.Append(activeLogId, worker ? "Board" : "Tray", error?.ToString() ?? Texts.Get("UnknownError"));
-        Native.MessageBoxW(0, Texts.Get("FatalError") + "\n" + CrashLog.PathFor(activeLogId), "DBoard", 0x10);
+        ErrorDialog.Show("DBoard",Texts.Get("FatalError"),Texts.Get("UnknownError"),
+            [new ErrorDialog.Choice(1,Texts.Get("Close"))],1,
+            details:error?.ToString(),logPath:CrashLog.PathFor(activeLogId));
         Environment.Exit(1);
     }
 

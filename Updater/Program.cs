@@ -185,6 +185,8 @@ internal static class Program
         int split = text.IndexOf("\n\n", StringComparison.Ordinal);
         string headline = split > 0 ? text[..split] : text;
         string body = split > 0 ? text[(split + 2)..] : string.Empty;
-        DBoard.Native.MessageBoxW(0,headline+"\n\n"+body,Title,error ? 0x10u : 0x40u);
+        DBoard.ErrorDialog.Show(Title,headline,body,
+            [new DBoard.ErrorDialog.Choice(1,"확인")],1,
+            error ? DBoard.ErrorDialog.Kind.Error : DBoard.ErrorDialog.Kind.Information,topmost:true);
     }
 }

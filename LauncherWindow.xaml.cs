@@ -25,6 +25,11 @@ public sealed partial class LauncherWindow : Window
         ThemePicker.ItemsSource = new[] { Texts.Get("ThemeSystem"), Texts.Get("ThemeLight"), Texts.Get("ThemeDark") };
         ThemePicker.SelectedIndex = (int)Appearance.Theme;
         ready = true;
+        Root.Loaded += async (_, _) =>
+        {
+            await Task.Delay(1500);
+            if (Root.XamlRoot is not null) await Update.UpdateDialog.CheckAsync(Root.XamlRoot,false);
+        };
     }
     private void SelectMode(object sender, RoutedEventArgs args)
     {

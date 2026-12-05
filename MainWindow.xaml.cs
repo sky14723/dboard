@@ -77,7 +77,7 @@ public sealed partial class MainWindow : Window
                     closeConfirmed = true;
                     LeaveCameraMode();
                     ExitOverlay();
-                    Close();
+                    DispatcherQueue.TryEnqueue(Close);
                 }
             }
             finally { closeDialogOpen = false; }

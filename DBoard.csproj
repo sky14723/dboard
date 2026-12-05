@@ -50,4 +50,10 @@
     <ItemGroup><_PublishedWinmd Include="$(PublishDir)**\*.winmd" /></ItemGroup>
     <Delete Files="@(_PublishedWinmd)" />
   </Target>
+  <Target Name="TrimSystemTranslations" AfterTargets="Publish">
+    <ItemGroup>
+      <_UnusedMui Include="$(PublishDir)**\*.mui" Exclude="$(PublishDir)en-US\**;$(PublishDir)ko-KR\**" />
+    </ItemGroup>
+    <Delete Files="@(_UnusedMui)" />
+  </Target>
 </Project>
