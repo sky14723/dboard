@@ -14,7 +14,7 @@ public sealed record UpdateInfo(Version Version, string Notes, Uri Url, string S
 /// </summary>
 public static class UpdateService
 {
-    public const string ManifestUrl = "https://raw.githubusercontent.com/sky14723/DBoard/main/updates/latest.json";
+    public const string ManifestUrl = "https://raw.githubusercontent.com/sky14723/dboard/main/updates/latest.json";
     private const string SettingsKey = @"Software\DBoard\Update";
     private const string UpdaterName = "DBoardUpdater.exe";
 
@@ -158,6 +158,9 @@ public static class UpdateService
     /// <summary>Starts the updater from a temp copy (so it can replace its own file) and exits this process.</summary>
     public static Func<Task<bool>>? PrepareForUpdateAsync { get; set; }
 
+    /// <summary>Runs just before this process exits for the updater (the tray removes its icon).</summary>
+    public static Action? ExitingForUpdate { get; set; }
+
     public static async Task LaunchUpdaterAndExitAsync(string zip)
     {
         if (PrepareForUpdateAsync is {} prepare && !await prepare()) throw new OperationCanceledException();
@@ -175,8 +178,8 @@ public static class UpdateService
         psi.ArgumentList.Add("--restart");
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("업데이트 프로그램을 실행하지 못했어요.");
         Native.AllowSetForegroundWindow(process.Id);
-
-
+        try { ExitingForUpdate?.Invoke(); } catch { }
+        CrashMonitor.MarkCleanExit();
         Environment.Exit(0);
     }
 

@@ -24,7 +24,11 @@ jobs:
       - name: Version
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $ver = $env:GITHUB_REF_NAME.Substring(1) }
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $ver = $env:GITHUB_REF_NAME.Substring(1)
+            # The app compares updates as Major.Minor.Build, so a tag must be exactly that (v1.2.3).
+            if ($ver -notmatch '^\d+\.\d+\.\d+$') { throw "Tag $env:GITHUB_REF_NAME must look like v1.2.3" }
+          }
           else { $ver = ([xml](Get-Content src/DBoard/DBoard.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
           "Version $ver"
           "VERSION=$ver" >> $env:GITHUB_ENV
@@ -154,5 +158,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/latest.json
+          # A re-run of the same tag writes the same files: nothing to commit then.
+          if git diff --cached --quiet; then echo "latest.json already points at $ver"; exit 0; fi
           git commit -m "Update to $ver [skip ci]"
           git push origin HEAD:main

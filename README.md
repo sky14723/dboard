@@ -101,10 +101,13 @@ GitHub Actions가 x64 / ARM64 각각 Native AOT 앱과 updater를 빌드합니�
 Preview와 같은 portable ZIP, Inno Setup 사용자별 설치 파일, 별도 디버그 심볼을 만듭니다.
 관리자 권한과 별도 .NET 설치가 필요하지 않습니다.
 
-`v*` 태그를 푸시하면 GitHub Release와 업데이트 매니페스트를 생성합니다.
+`v1.2.3` 형식의 태그를 푸시하면 그 번호로 빌드하고 GitHub Release와 업데이트 매니페스트(`main` 브랜치의 `updates/latest.json`)를 생성합니다.
+프로젝트 파일의 버전은 배포 전까지 올리지 않습니다. 릴리스 번호는 태그가 정합니다.
 DBoard는 DBoard 전용 설치 경로, 레지스트리 키, AppId와 업데이트 주소를 사용합니다.
 업데이트 전 모든 판서 창에 저장 확인을 요청합니다. 취소하거나 종료되지 않으면 업데이트를 중단하며,
 실행 중인 판서 프로세스를 강제 종료하지 않습니다.
+시작 메뉴의 `DBoard 업데이트`(`DBoard.exe --update`)는 실행 중인 트레이가 있으면 트레이에서 업데이트 창을 엽니다.
+설치/제거 프로그램은 먼저 `DBoard.exe --quit`로 트레이의 종료와 같은 방식으로 DBoard를 닫습니다.
 
 ## 검증 상태
 

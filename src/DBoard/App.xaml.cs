@@ -42,9 +42,14 @@ public partial class App : Application
         var commandLine = Environment.GetCommandLineArgs().Skip(1).ToArray();
         try
         {
-            if (commandLine is ["--update"])
+            if (commandLine is [Update.UpdateWindow.Argument])
             {
-                Update.UpdateWindow.Open();
+                OpenUpdateWindow();
+                return;
+            }
+            if (commandLine is [QuitArgument])
+            {
+                QuitTray();
                 return;
             }
             if (commandLine is ["--mode", var value, var owner, var runId] &&
@@ -71,6 +76,28 @@ public partial class App : Application
             StartTray(waitForPrevious: commandLine is [RestartArgument]);
         }
         catch (Exception error) { FatalError(error); }
+    }
+
+    /// <summary>"DBoard.exe --quit": asks a running tray to exit like its Exit menu (the installer uses it).</summary>
+    internal const string QuitArgument = "--quit";
+
+    /// <summary>A running tray opens the update window itself, so the updater can close every DBoard window.
+    /// Without a tray this process shows the window.</summary>
+    private async void OpenUpdateWindow()
+    {
+        try
+        {
+            if (await TrayCommands.SendAsync(TrayCommands.OpenUpdate)) { Exit(); return; }
+            Update.UpdateWindow.Open();
+        }
+        catch (Exception error) { FatalError(error); }
+    }
+
+    private async void QuitTray()
+    {
+        try { await TrayCommands.SendAsync(TrayCommands.Quit); }
+        catch (Exception error) { CrashLog.Append(logId, "Quit", error.ToString()); }
+        Exit();
     }
 
     /// <summary>"DBoard.exe --restart": started by an error window while the old tray may still be closing.</summary>
