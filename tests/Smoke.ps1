@@ -163,7 +163,8 @@ try {
     Wait-For { [DBoardWindowProbe]::HasRedPicture($boardWindow) } 'Imported picture did not appear on the board.'
     [DBoardWindowProbe]::Key($boardWindow,0x45,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$exportFile) } 'PNG save picker could not be filled.'
-    Wait-For { Test-Path -LiteralPath $exportFile } 'Imported picture was not exported.'
+    # The file appears before the board has finished writing it: wait until it opens as a picture.
+    Wait-For { try { ([Drawing.Bitmap]::FromFile($exportFile)).Dispose(); $true } catch { $false } } 'Imported picture was not exported.'
     $export = [Drawing.Bitmap]::FromFile($exportFile)
     try {
         $color = $export.GetPixel([int]($export.Width/2),[int]($export.Height/2))
