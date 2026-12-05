@@ -88,6 +88,11 @@ try {
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Digital board did not start in full screen.'
     [DBoardWindowProbe]::Key($boardWindow,0x1b)
     Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
+    if (-not [DBoardWindowProbe]::MoveAndResizeBoard($boardWindow)) { throw 'Windowed board did not resize or move by dragging its title bar.' }
+    Send-Mode 3
+    Send-Mode 2
+    Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -ne [IntPtr]::Zero } 'Windowed board did not reopen.'
+    if ([DBoardWindowProbe]::IsFullScreen($boardWindow)) { throw 'Switching modes discarded the windowed board preference.' }
     [DBoardWindowProbe]::Key($boardWindow,0x7a)
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'F11 did not restore full screen.'
     # Import through the real Windows picker and verify the resulting PNG pixels.

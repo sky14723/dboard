@@ -35,6 +35,7 @@ public sealed partial class MainWindow : Window
     private bool closeConfirmed;
     private bool closeDialogOpen;
     private bool boardFullScreen;
+    private bool boardPresentationInitialized;
     private bool restoreBoardFullScreen;
     private RectInt32 windowedBoardBounds;
 
@@ -167,7 +168,11 @@ public sealed partial class MainWindow : Window
         Activate();
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
-        if (mode == BoardMode.Touch) { SetBoardFullScreen(true); ApplyBackground(); }
+        if (mode == BoardMode.Touch)
+        {
+            if(!boardPresentationInitialized) {boardPresentationInitialized=true;SetBoardFullScreen(true);}
+            ApplyBackground();
+        }
         if (mode == BoardMode.Camera) StartCameraMode();
         return true;
     }

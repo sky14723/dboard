@@ -170,6 +170,21 @@ public static class DBoardWindowProbe
         if(!GetWindowRect(hwnd,out rect) || !GetMonitorInfo(MonitorFromWindow(hwnd,2),ref info)) return false;
         return rect.Left<=info.Monitor.Left && rect.Top<=info.Monitor.Top && rect.Right>=info.Monitor.Right && rect.Bottom>=info.Monitor.Bottom;
     }
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
+    public static bool MoveAndResizeBoard(IntPtr hwnd)
+    {
+        SetForegroundWindow(hwnd);
+        if(!SetWindowPos(hwnd,IntPtr.Zero,40,40,860,620,0x0004)) return false;
+        System.Threading.Thread.Sleep(100);
+        MenuRect before;if(!GetWindowRect(hwnd,out before)) return false;
+        SetCursorPos(before.Left+200,before.Top+20);
+        mouse_event(2,0,0,0,UIntPtr.Zero);
+        for(int i=1;i<=12;i++) {SetCursorPos(before.Left+200+i*5,before.Top+20+i*3);System.Threading.Thread.Sleep(16);}
+        mouse_event(4,0,0,0,UIntPtr.Zero);
+        System.Threading.Thread.Sleep(100);
+        MenuRect after;if(!GetWindowRect(hwnd,out after)) return false;
+        return after.Left>before.Left+20 && after.Top>before.Top+10 && after.Right-after.Left==860 && after.Bottom-after.Top==620;
+    }
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc,int x,int y);
