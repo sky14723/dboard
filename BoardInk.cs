@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Windows.UI;
 using Windows.Foundation;
 using Microsoft.UI.Dispatching;
-using Windows.Devices.Input;
+using Microsoft.UI.Input;
 
 namespace DBoard;
 

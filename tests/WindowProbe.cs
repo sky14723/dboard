@@ -121,15 +121,54 @@ public static class DBoardWindowProbe
         mouse_event(4,0,0,0,UIntPtr.Zero);
     }
     public static void SelectMenu(int pid,bool last)
+        => SelectMenuItem(pid,last?-1:0);
+    public static void SelectMenuItem(int pid,int index)
     {
         var popup=FindClass(pid,"#32768");
         var menu=SendMessage(popup,0x01e1,IntPtr.Zero,IntPtr.Zero); // MN_GETHMENU
         int count=GetMenuItemCount(menu);
         MenuRect rect;
-        if(count<=0 || !GetMenuItemRect(IntPtr.Zero,menu,last?(uint)(count-1):0,out rect))
+        if(count<=0 || !GetMenuItemRect(IntPtr.Zero,menu,index<0?(uint)(count-1):(uint)index,out rect))
             throw new InvalidOperationException("Could not locate the native popup menu item.");
         SetCursorPos((rect.Left+rect.Right)/2,(rect.Top+rect.Bottom)/2);
         mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
+    public static void Key(IntPtr hwnd,byte key,bool control=false)
+    {
+        SetForegroundWindow(hwnd);
+        if(control) keybd_event(0x11,0,0,UIntPtr.Zero);
+        keybd_event(key,0,0,UIntPtr.Zero);keybd_event(key,0,2,UIntPtr.Zero);
+        if(control) keybd_event(0x11,0,2,UIntPtr.Zero);
+    }
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent,Callback callback,IntPtr data);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hwnd);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")]
+    private static extern IntPtr SendText(IntPtr hwnd,uint message,IntPtr wParam,string text);
+    public static bool EnterFile(int pid,string path)
+    {
+        var dialog=FindClass(pid,"#32770");
+        if(dialog==IntPtr.Zero) return false;
+        IntPtr edit=IntPtr.Zero;
+        EnumChildWindows(dialog,(hwnd,data)=>
+        {
+            var name=new StringBuilder(256);GetClassName(hwnd,name,name.Capacity);
+            if(name.ToString()=="Edit" && GetDlgCtrlID(hwnd)==1001) {edit=hwnd;return false;}
+            return true;
+        },IntPtr.Zero);
+        if(edit==IntPtr.Zero) return false;
+        SendText(edit,0x000c,IntPtr.Zero,path);
+        PostMessage(dialog,0x0111,new IntPtr(1),IntPtr.Zero);
+        return true;
+    }
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo {public int Size;public MenuRect Monitor,Work;public uint Flags;}
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    public static bool IsFullScreen(IntPtr hwnd)
+    {
+        MenuRect rect;
+        var info=new MonitorInfo {Size=Marshal.SizeOf(typeof(MonitorInfo))};
+        if(!GetWindowRect(hwnd,out rect) || !GetMonitorInfo(MonitorFromWindow(hwnd,2),ref info)) return false;
+        return rect.Left<=info.Monitor.Left && rect.Top<=info.Monitor.Top && rect.Right>=info.Monitor.Right && rect.Bottom>=info.Monitor.Bottom;
     }
     [DllImport("kernel32.dll",SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process,out uint code);
     public static uint ExitCode(IntPtr process)

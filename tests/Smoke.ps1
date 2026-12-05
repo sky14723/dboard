@@ -84,6 +84,34 @@ try {
     Send-Mode 2
     $touch = Get-Process -Id $modePids[2]
     $touchHandle = $touch.Handle
+    $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
+    Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Digital board did not start in full screen.'
+    [DBoardWindowProbe]::Key($boardWindow,0x1b)
+    Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
+    [DBoardWindowProbe]::Key($boardWindow,0x7a)
+    Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'F11 did not restore full screen.'
+    # Import through the real Windows picker and verify the resulting PNG pixels.
+    Add-Type -AssemblyName System.Drawing
+    $pictureFile = Join-Path $env:RUNNER_TEMP 'dboard-import.png'
+    $exportFile = Join-Path $env:RUNNER_TEMP 'dboard-export.png'
+    $picture = [Drawing.Bitmap]::new(200,120)
+    $drawing = [Drawing.Graphics]::FromImage($picture)
+    try { $drawing.Clear([Drawing.Color]::Red); $picture.Save($pictureFile,[Drawing.Imaging.ImageFormat]::Png) }
+    finally { $drawing.Dispose(); $picture.Dispose() }
+    [DBoardWindowProbe]::Key($boardWindow,0x49,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$pictureFile) } 'Picture open picker could not be filled.'
+    Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32770') -eq [IntPtr]::Zero } 'Picture picker did not close.'
+    [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$exportFile) } 'PNG save picker could not be filled.'
+    Wait-For { Test-Path -LiteralPath $exportFile } 'Imported picture was not exported.'
+    $export = [Drawing.Bitmap]::FromFile($exportFile)
+    try {
+        $color = $export.GetPixel([int]($export.Width/2),[int]($export.Height/2))
+        if ($color.R -lt 250 -or $color.G -gt 5 -or $color.B -gt 5) { throw 'Export did not contain the inserted red picture.' }
+        $background = $export.GetPixel(10,10)
+        if ($background.R -ne 0 -or $background.G -ne 0 -or $background.B -ne 0) { throw 'Blackboard export background is not black.' }
+    } finally { $export.Dispose() }
+    'Full screen, Escape/F11, native picture import and PNG composition passed.'
     foreach ($closeOverlay in $false,$true) {
         $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
         [DBoardWindowProbe]::ToggleTransparent($boardWindow)

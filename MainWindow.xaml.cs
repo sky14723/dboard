@@ -123,6 +123,12 @@ public sealed partial class MainWindow : Window
             Root.KeyboardAccelerators.Add(fullScreen);
             if (mode == BoardMode.Touch)
             {
+                var insertPicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.I, Modifiers=VirtualKeyModifiers.Control };
+                insertPicture.Invoked += (_,e)=>{palettePopup?.Hide();_=InsertPictureAsync();e.Handled=true;};
+                Root.KeyboardAccelerators.Add(insertPicture);
+                var savePicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.S, Modifiers=VirtualKeyModifiers.Control };
+                savePicture.Invoked += (_,e)=>{palettePopup?.Hide();_=SaveInkImageAsync();e.Handled=true;};
+                Root.KeyboardAccelerators.Add(savePicture);
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
                 {
                     Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
