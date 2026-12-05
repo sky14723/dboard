@@ -72,6 +72,29 @@ public static class DBoardWindowProbe
     [DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr owner,IntPtr menu,uint index,out MenuRect rect);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out MenuRect rect);
+    [StructLayout(LayoutKind.Sequential)] private struct ScreenPoint {public int X,Y;}
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(ScreenPoint point);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
+    public static bool ToolbarReceivesInput(IntPtr toolbar)
+    {
+        MenuRect rect;
+        if(!GetWindowRect(toolbar,out rect)) return false;
+        var hit=WindowFromPoint(new ScreenPoint {X=(rect.Left+rect.Right)/2,Y=rect.Top+55});
+        return hit==toolbar || GetAncestor(hit,2)==toolbar;
+    }
+    public static void HoldOnOverlay(IntPtr overlay,IntPtr toolbar)
+    {
+        MenuRect area,tools;
+        if(!GetWindowRect(overlay,out area) || !GetWindowRect(toolbar,out tools)) throw new InvalidOperationException("Missing overlay window.");
+        int x=area.Left+80,y=area.Bottom-80;
+        if(x>=tools.Left && x<tools.Right && y>=tools.Top && y<tools.Bottom) y=area.Top+80;
+        SetForegroundWindow(overlay);
+        SetCursorPos(x,y);
+        mouse_event(2,0,0,0,UIntPtr.Zero);
+        System.Threading.Thread.Sleep(850);
+        mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
     public static void SelectMenu(int pid,bool last)
     {
         var popup=FindClass(pid,"#32768");

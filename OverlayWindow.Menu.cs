@@ -9,6 +9,7 @@ internal sealed unsafe partial class OverlayWindow
     private bool menuOpen;
     private DispatcherQueueTimer? holdTimer;
     private bool pendingTouch;
+    private bool longPressReady;
     private System.Numerics.Vector2 touchStart;
     private bool hotkeyRegistered;
 
@@ -23,7 +24,8 @@ internal sealed unsafe partial class OverlayWindow
             if (!pendingTouch || disposed) return;
             pendingTouch = false;
             drawing = false;
-            ShowContextMenu();
+            // Open after release so the release itself cannot select/dismiss the popup.
+            longPressReady = true;
         };
     }
 
@@ -34,7 +36,7 @@ internal sealed unsafe partial class OverlayWindow
     {
         if (disposed || menuOpen) return;
         menuOpen = true;
-        drawing = pendingTouch = false;
+        drawing = pendingTouch = longPressReady = false;
         holdTimer?.Stop();
         ink.End();
         ReleaseCapture();

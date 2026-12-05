@@ -88,13 +88,18 @@ try {
         $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
         [DBoardWindowProbe]::ToggleTransparent($boardWindow)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
-        [DBoardWindowProbe]::ContextMenu([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')))
+        Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
+        if ($closeOverlay) {
+            [DBoardWindowProbe]::HoldOnOverlay([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')),$boardWindow)
+        } else {
+            [DBoardWindowProbe]::ContextMenu([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')))
+        }
         Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
         [DBoardWindowProbe]::SelectMenu($touch.Id,$closeOverlay)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -eq [IntPtr]::Zero } 'Overlay menu did not return to blackboard or close.'
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }
-    'Transparent overlay creation, right-click menu, blackboard return and menu close passed.'
+    'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
 } finally {
     # Only stop processes started by this smoke test; no user sessions or other installations.

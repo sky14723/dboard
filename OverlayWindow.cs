@@ -88,9 +88,10 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         ink.Changed += OnChanged;
         timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(16);
-        timer.Tick += (_, _) => { if (dirty) Render(); };
+        timer.Tick += (_, _) => { RefreshInputRegion(); if (dirty) Render(); };
         timer.Start();
         Render();
+        RefreshInputRegion();
         ShowWindow(window,4); // SW_SHOWNOACTIVATE
         Native.SetWindowPos(window,-1,bounds.X,bounds.Y,bounds.Width,bounds.Height,0x0010);
     }
@@ -149,10 +150,17 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                 if (message == 0x0084) return self.passThrough ? -1 : 1; // WM_NCHITTEST
                 if (message is 0x0246 or 0x0245 or 0x0247) // WM_POINTERDOWN / UPDATE / UP
                 {
+                    if (message == 0x0247 && self.longPressReady)
+                    {
+                        self.longPressReady = false;
+                        DispatcherQueue.GetForCurrentThread().TryEnqueue(self.ShowContextMenu);
+                        return 0;
+                    }
                     uint id = (uint)(wParam & 0xffff);
                     if (GetPointerInfo(id,out var info))
                     {
                         var point = new Vector2((info.Pixel.X-self.bounds.X)/self.scale,(info.Pixel.Y-self.bounds.Y)/self.scale);
+                        if (self.IsProtected(info.Pixel.X,info.Pixel.Y)) { self.CancelInput(); return 0; }
                         if (message == 0x0246 && !self.drawing)
                         {
                             self.activePointer = id;
@@ -179,20 +187,39 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                 // Mouse input is promoted separately when EnableMouseInPointer is off.
                 if (message is 0x0201 or 0x0200 or 0x0202)
                 {
+                    if (message == 0x0202 && self.longPressReady)
+                    {
+                        self.longPressReady = false;
+                        ReleaseCapture();
+                        DispatcherQueue.GetForCurrentThread().TryEnqueue(self.ShowContextMenu);
+                        return 0;
+                    }
                     var point = new Vector2((short)(lParam & 0xffff)/self.scale,(short)((lParam>>16)&0xffff)/self.scale);
-                    if (message == 0x0201) { self.drawing = true; SetCapture(hwnd); self.ink.Begin(point); }
+                    if (self.IsProtected(self.bounds.X+(int)(point.X*self.scale),self.bounds.Y+(int)(point.Y*self.scale)))
+                    { self.CancelInput(); ReleaseCapture(); return 0; }
+                    if (message == 0x0201)
+                    {
+                        self.drawing = self.pendingTouch = true;
+                        self.touchStart = point;
+                        SetCapture(hwnd);
+                        self.holdTimer!.Start();
+                    }
                     else if (self.drawing)
                     {
-                        self.ink.Move(point);
+                        if (self.pendingTouch && (message == 0x0202 || Vector2.Distance(point,self.touchStart)>10))
+                        {
+                            self.pendingTouch = false;
+                            self.holdTimer!.Stop();
+                            self.ink.Begin(self.touchStart);
+                        }
+                        if (!self.pendingTouch) self.ink.Move(point);
                         if (message == 0x0202) { self.drawing = false; self.ink.End(); ReleaseCapture(); }
                     }
                     return 0;
                 }
                 if (message == 0x0215 || message == 0x024c)
                 {
-                    self.drawing = self.pendingTouch = false;
-                    self.holdTimer?.Stop();
-                    self.ink.End();
+                    self.CancelInput();
                 }
             }
         }
