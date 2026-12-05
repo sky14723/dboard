@@ -127,6 +127,15 @@ try {
     Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
     Invoke-BoardUi 'GuideSettingsMenu' 'Invoke'
     Invoke-BoardUi 'HideGuideButton' 'Invoke'
+    Invoke-BoardUi 'PenTool0' 'Invoke'
+    Invoke-BoardUi 'name:#FF4169E1' 'Invoke'
+    Invoke-BoardUi ('name:'+$english.CustomColor) 'Invoke'
+    Invoke-BoardUi ('name:'+$english.AddToPalette) 'Invoke'
+    $inkPreferences=Get-ItemProperty 'HKCU:/Software/DBoard/Ink'
+    if($inkPreferences.PenColor0 -ne 'FF4169E1' -or @($inkPreferences.Palette) -notcontains 'FF4169E1') {throw 'Selected pen color or custom palette was not persisted.'}
+    for($i=0;$i -lt 4 -and [DBoardWindowProbe]::HasPopup($touch.Id);$i++) {[DBoardWindowProbe]::Key($boardWindow,0x1b)}
+    if(-not [DBoardWindowProbe]::IsFullScreen($boardWindow)) {[DBoardWindowProbe]::Key($boardWindow,0x7a)}
+    'Responsive picture/text/shape tools, text editing, ruler/protractor and custom palette UI passed.'
     # Import through the real Windows picker and verify the resulting PNG pixels.
     Add-Type -AssemblyName System.Drawing
     $pictureFile = Join-Path $env:RUNNER_TEMP 'dboard-import.png'

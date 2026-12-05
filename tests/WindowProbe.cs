@@ -255,8 +255,21 @@ public static class DBoardWindowProbe
         int x=center-140,y=top-6;
         Console.WriteLine("Ruler drawing edge: "+x+","+y);
         SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);
-        for(int i=1;i<=20;i++) {SetCursorPos(x+i*12,y+(int)(Math.Sin(i)*4));System.Threading.Thread.Sleep(16);}
+        for(int i=1;i<=20;i++)
+        {
+            int px=x+i*12,py=y+(int)(Math.Sin(i)*4);
+            mouse_event(0x8001,(uint)(px*65535/(GetSystemMetrics(0)-1)),(uint)(py*65535/(GetSystemMetrics(1)-1)),0,UIntPtr.Zero);
+            System.Threading.Thread.Sleep(24);
+        }
         mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    public static bool HasPopup(int pid)
+    {
+        bool found=false;
+        EnumWindows((hwnd,data)=>{uint owner;GetWindowThreadProcessId(hwnd,out owner);var name=new StringBuilder(256);GetClassName(hwnd,name,name.Capacity);
+            if(owner==(uint)pid && IsWindowVisible(hwnd) && name.ToString().Contains("PopupWindow")) {found=true;return false;}return true;},IntPtr.Zero);
+        return found;
     }
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
