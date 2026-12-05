@@ -35,6 +35,7 @@
 
   <ItemGroup>
     <Compile Remove="Updater\**\*.cs" />
+    <Compile Remove="tests\**\*.cs" />
     <EmbeddedResource Remove="Updater\**\*" />
     <None Remove="Updater\**\*" />
     <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />

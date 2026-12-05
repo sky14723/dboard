@@ -65,6 +65,7 @@ public partial class App : Application
                 // WinUI must activate its first window during startup. Waiting for the tray to
                 // find an as-yet-unactivated HWND leaves every mode invisible.
                 modeWindow.HandleHostMessage((uint)ModeWindows.RevealMessage);
+                CrashLog.Append(activeLogId,"Mode startup",$"PID {Environment.ProcessId}; mode {mode}; visible {modeWindow.AppWindow.IsVisible}; title {modeWindow.Title}");
                 return;
             }
             StartTray();

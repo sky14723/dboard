@@ -1,5 +1,6 @@
 param([Parameter(Mandatory)][string]$AppDirectory)
 $ErrorActionPreference = 'Stop'
+Add-Type -Path (Join-Path $PSScriptRoot 'WindowProbe.cs')
 $appExe = Join-Path (Resolve-Path -LiteralPath $AppDirectory).Path 'DBoard.exe'
 $baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
 $started = [Collections.Generic.List[int]]::new()
@@ -13,6 +14,7 @@ function Wait-For([scriptblock]$Condition, [string]$Message) {
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $deadline)
     Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding | Format-Table | Out-Host
+    Get-Process DBoard -ErrorAction SilentlyContinue | ForEach-Object { [DBoardWindowProbe]::Describe($_.Id) | Out-Host }
     throw $Message
 }
 function Send-Mode([byte]$Mode) {
@@ -46,7 +48,7 @@ try {
         $modePids[$mode] = $new.Id
         Wait-For {
             $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
-            $p -and $p.MainWindowHandle -ne 0 -and @($names[$mode] | Where-Object { $p.MainWindowTitle.Contains($_) }).Count -gt 0
+            $p -and [DBoardWindowProbe]::Find($p.Id,[string[]]$names[$mode]) -ne [IntPtr]::Zero
         } "Mode $mode did not reveal a native window."
         $p = Get-Process -Id $modePids[$mode]
         "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
@@ -56,7 +58,7 @@ try {
         Send-Mode $mode
         Wait-For {
             $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
-            $p -and $p.MainWindowHandle -ne 0 -and @($names[$mode] | Where-Object { $p.MainWindowTitle.Contains($_) }).Count -gt 0
+            $p -and [DBoardWindowProbe]::Find($p.Id,[string[]]$names[$mode]) -ne [IntPtr]::Zero
         } "Mode $mode did not reopen."
         if (@(Get-Process DBoard | Where-Object Id -NotIn $baseline).Count -ne 4) {
             throw 'Switching mode created a duplicate process or a worker exited unexpectedly.'
@@ -64,7 +66,7 @@ try {
     }
     # A normal window close must end only that worker.
     $keyboard = Get-Process -Id $modePids[1]
-    if (-not $keyboard.CloseMainWindow()) { throw 'Could not close keyboard worker.' }
+    if (-not [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($keyboard.Id,[string[]]$names[1]))) { throw 'Could not close keyboard worker.' }
     if (-not $keyboard.WaitForExit(10000) -or $keyboard.ExitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Tray exited with its child.' }
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
