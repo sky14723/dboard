@@ -8,7 +8,7 @@ namespace DBoard;
 /// process through its <see cref="CrashMonitor"/> marker. If the tray disappears without a clean exit,
 /// it shows the Windows error window with "restart" and the log link. Board windows are separate
 /// processes watched by the tray itself (<see cref="TrayHost"/>). One watchdog per user session;
-/// it quits a few seconds after nothing is left to watch.
+/// it quits about three seconds after nothing is left to watch, so an update is not held up.
 /// </summary>
 internal static class Watchdog
 {
@@ -68,7 +68,7 @@ internal static class Watchdog
             }
 
             if (watched.Count > 0) idleSince = DateTime.UtcNow;
-            else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(10)) return 0;
+            else if (DateTime.UtcNow - idleSince > TimeSpan.FromSeconds(3)) return 0; // the updater waits for this
             Thread.Sleep(500);
         }
     }

@@ -31,7 +31,14 @@ internal static partial class TrayCommands
     public static string MutexName => $"Local\\{Instance}";
     private static string PipeName => Instance;
 
-    public static async Task<bool> SendAsync(BoardMode? mode)
+    /// <summary>Pipe message for "open the update window" ("DBoard.exe --update" while the tray runs).</summary>
+    public const byte OpenUpdate = 0xFF;
+    /// <summary>Pipe message for "exit like the tray menu's Exit" ("DBoard.exe --quit", used by the installer).</summary>
+    public const byte Quit = 0xFE;
+
+    public static Task<bool> SendAsync(BoardMode? mode) => SendAsync(mode is BoardMode selected ? (byte)selected : (byte)0);
+
+    public static async Task<bool> SendAsync(byte command)
     {
         try
         {
@@ -41,7 +48,7 @@ internal static partial class TrayCommands
             await pipe.ConnectAsync(timeout.Token);
             if (GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint processId))
                 ModeWindows.GrantActivation(processId);
-            byte[] message = [mode is BoardMode selected ? (byte)selected : (byte)0];
+            byte[] message = [command];
             await pipe.WriteAsync(message, timeout.Token);
             await pipe.ReadExactlyAsync(message, timeout.Token);
             return message[0] == 1;
@@ -52,7 +59,7 @@ internal static partial class TrayCommands
         }
     }
 
-    public static async Task ListenAsync(Func<BoardMode?, Task> dispatch, CancellationToken stop)
+    public static async Task ListenAsync(Func<byte, Task> dispatch, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
@@ -65,10 +72,10 @@ internal static partial class TrayCommands
             {
                 byte[] message = new byte[1];
                 await pipe.ReadExactlyAsync(message, timeout.Token);
-                var mode = (BoardMode)message[0];
-                bool valid = message[0] == 0 || Enum.IsDefined(mode);
+                byte command = message[0];
+                bool valid = command is 0 or OpenUpdate or Quit || Enum.IsDefined((BoardMode)command);
                 if (valid)
-                    await dispatch(message[0] == 0 ? null : mode);
+                    await dispatch(command);
                 message[0] = valid ? (byte)1 : (byte)0;
                 await pipe.WriteAsync(message, timeout.Token);
             }

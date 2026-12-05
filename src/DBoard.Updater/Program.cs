@@ -7,8 +7,8 @@ namespace DBoard.Updater;
 /// DBoardUpdater.exe --zip &lt;update.zip&gt; --dir &lt;install folder&gt; [--wait &lt;pid&gt;] [--restart]
 ///
 /// DBoard downloads and checks the update, copies this exe to %TEMP% and starts it there, then exits.
-/// The updater closes every DBoard process running from the install folder (list windows, viewer
-/// windows, the crash watchdog), replaces the files from the zip, and starts DBoard again.
+/// The updater waits until no DBoard process from the install folder is left (boards, tray, the crash
+/// watchdog), replaces the files from the zip, and starts DBoard again.
 /// If anything fails, the old files are put back.
 /// </summary>
 internal static class Program
@@ -72,21 +72,38 @@ internal static class Program
         }
     }
 
-    /// <summary>Ends every DBoard.exe started from <paramref name="dir"/>. Their crash markers are removed
-    /// first, so neither the watchdog nor the next start reports these closes as crashes.</summary>
+    /// <summary>Waits until no DBoard.exe from <paramref name="dir"/> is running. DBoard closes its boards and
+    /// the tray before starting the updater; the crash watchdog quits by itself a few seconds later.
+    /// Nothing is ended by force, so unsaved work is never lost.</summary>
     private static void CloseRunningDBoard(string dir)
     {
-        string exe = Path.Combine(dir,"DBoard.exe");
-        foreach (var process in Process.GetProcessesByName("DBoard"))
+        string exe = Path.Combine(dir, "DBoard.exe");
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
         {
-            using (process)
+            bool running = false;
+            foreach (var process in Process.GetProcessesByName("DBoard"))
             {
-                string? path;
-                try { path = process.MainModule?.FileName; }
-                catch { throw new IOException("실행 중인 DBoard를 확인할 수 없습니다. 모든 창을 닫고 다시 시도하세요."); }
-                if (path is not null && string.Equals(Path.GetFullPath(path),exe,StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("실행 중인 DBoard가 있습니다. 판서를 저장하고 모든 창을 닫은 뒤 다시 시도하세요.");
+                using (process)
+                {
+                    string? path;
+                    try { path = process.MainModule?.FileName; }
+                    catch
+                    {
+                        bool exited;
+                        try { exited = process.HasExited; } catch { exited = false; }
+                        if (exited) continue;
+                        throw new IOException("실행 중인 DBoard를 확인할 수 없습니다. 모든 창을 닫고 다시 시도하세요.");
+                    }
+                    if (path is not null && string.Equals(Path.GetFullPath(path), exe, StringComparison.OrdinalIgnoreCase))
+                        running = true;
+                }
             }
+
+            if (!running) return;
+            if (DateTime.UtcNow > deadline)
+                throw new IOException("실행 중인 DBoard가 있습니다. 판서를 저장하고 모든 창을 닫은 뒤 다시 시도하세요.");
+            Thread.Sleep(250);
         }
     }
 

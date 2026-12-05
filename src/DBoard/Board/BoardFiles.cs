@@ -115,7 +115,16 @@ public sealed partial class MainWindow
     internal static async Task AtomicSaveAsync(string path, Func<string,Task> write)
     {
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".dboard-{Guid.NewGuid():N}.tmp");
-        try { await write(temporary); File.Move(temporary,path,true); }
+        try
+        {
+            await write(temporary);
+            // Antivirus, search indexing or cloud sync can hold the old file for a moment: retry for about 2 s.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { File.Move(temporary,path,true); break; }
+                catch (Exception error) when (attempt < 20 && error is IOException or UnauthorizedAccessException) { await Task.Delay(100); }
+            }
+        }
         finally
         {
             try { File.Delete(temporary); }

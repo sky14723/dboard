@@ -76,7 +76,27 @@ Name: "{autodesktop}\{cm:DisplayName}"; Filename: "{app}\DBoard.exe"; Tasks: des
 [Run]
 Filename: "{app}\DBoard.exe"; Description: "{cm:LaunchProgram,{cm:DisplayName}}"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+; Close a running DBoard like its tray menu's Exit, so a board with unsaved work can ask first.
+Filename: "{app}\DBoard.exe"; Parameters: "--quit"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "QuitDBoard"
+
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.update-backup"
 Type: filesandordirs; Name: "{localappdata}\DBoard\updates"
-Type: filesandordirs; Name: "{localappdata}\DBoard\media-cache"
+
+[Code]
+// Before files are replaced, ask a running DBoard to exit like its tray menu's Exit. Boards with unsaved
+// work can still ask first; anything left is closed by Restart Manager (CloseApplications=force).
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe: String;
+  Code: Integer;
+begin
+  Result := '';
+  Exe := ExpandConstant('{app}\DBoard.exe');
+  if FileExists(Exe) then
+  begin
+    if Exec(Exe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Sleep(1500);
+  end;
+end;

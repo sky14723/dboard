@@ -42,6 +42,8 @@ internal sealed class TrayHost : IDisposable
     public void Start()
     {
         Update.UpdateService.PrepareForUpdateAsync = PrepareUpdateAsync;
+        // The updater replaces this exe: take the icon out of the notification area before leaving.
+        Update.UpdateService.ExitingForUpdate = () => { closing = true; icon.Dispose(); };
         Listen();
         ShowLauncher();
     }
@@ -63,14 +65,16 @@ internal sealed class TrayHost : IDisposable
     {
         try
         {
-            await TrayCommands.ListenAsync(mode =>
+            await TrayCommands.ListenAsync(command =>
             {
                 var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 if (!app.Queue.TryEnqueue(() =>
                 {
                     try
                     {
-                        if (mode is BoardMode selected) OpenMode(selected);
+                        if (command == TrayCommands.OpenUpdate) Update.UpdateWindow.Open();
+                        else if (command == TrayCommands.Quit) _ = ExitAsync();
+                        else if (command != 0) OpenMode((BoardMode)command);
                         else if (activeMode.HasValue) RevealActiveMode();
                         else ShowLauncher();
                         done.TrySetResult();

@@ -163,7 +163,8 @@ try {
     Wait-For { [DBoardWindowProbe]::HasRedPicture($boardWindow) } 'Imported picture did not appear on the board.'
     [DBoardWindowProbe]::Key($boardWindow,0x45,$true)
     Wait-For { [DBoardWindowProbe]::EnterFile($touch.Id,$exportFile) } 'PNG save picker could not be filled.'
-    Wait-For { Test-Path -LiteralPath $exportFile } 'Imported picture was not exported.'
+    # The file appears before the board has finished writing it: wait until it opens as a picture.
+    Wait-For { try { ([Drawing.Bitmap]::FromFile($exportFile)).Dispose(); $true } catch { $false } } 'Imported picture was not exported.'
     $export = [Drawing.Bitmap]::FromFile($exportFile)
     try {
         $color = $export.GetPixel([int]($export.Width/2),[int]($export.Height/2))
@@ -276,6 +277,21 @@ try {
     $logs = Join-Path $env:LOCALAPPDATA 'DBoard/Logs'
     if (-not (Get-ChildItem -LiteralPath $logs -File | Select-String -SimpleMatch $english.ExitKilled, $korean.ExitKilled -Quiet)) { throw 'The watchdog did not write the crash to the log.' }
     'Crash watchdog: killed tray reported with the Windows error window and logged.'
+    # "DBoard.exe --quit" (used by the installer) closes a running tray cleanly, and the watchdog leaves soon after,
+    # so the updater and the installer are not held up.
+    $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
+    $started.Add($tray.Id)
+    Wait-For { (Get-WatchdogIds).Count -eq 1 } 'The crash watchdog did not start with the restarted tray.'
+    $watchdogId = (Get-WatchdogIds)[0]
+    $started.Add($watchdogId)
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not appear after restart.'
+    $quit = Start-Process -FilePath $appExe -ArgumentList '--quit' -PassThru -WindowStyle Hidden
+    $started.Add($quit.Id)
+    if (-not $quit.WaitForExit(15000)) { throw 'DBoard --quit did not finish.' }
+    if (-not $tray.WaitForExit(15000)) { throw 'DBoard --quit did not close the tray.' }
+    Wait-For { -not (Get-Process -Id $watchdogId -ErrorAction SilentlyContinue) } 'The watchdog stayed after a clean exit.'
+    if ([DBoardWindowProbe]::Find($watchdogId,$crashNames) -ne [IntPtr]::Zero) { throw 'A clean --quit was reported as a crash.' }
+    'Quit command: tray closed cleanly and the watchdog left without an error window.'
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
 } finally {
     if ($touch -and -not $touch.HasExited) {
