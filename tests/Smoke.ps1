@@ -189,6 +189,16 @@ try {
         Wait-For { try { (Read-Board $projectFile).Pictures.Count -eq $step.Pictures } catch { $false } } "$($step.Name) did not change the inserted picture."
     }
     'Undo and redo of the inserted picture passed.'
+    # A picture sent by the document camera (written to the inbox) lands on the open board.
+    $inbox = Join-Path $env:LOCALAPPDATA 'DBoard/inbox'
+    New-Item -ItemType Directory -Force $inbox | Out-Null
+    $sent = [Drawing.Bitmap]::new(160,90)
+    try { $sent.Save((Join-Path $inbox 'smoke.tmp'),[Drawing.Imaging.ImageFormat]::Png) } finally { $sent.Dispose() }
+    Move-Item -LiteralPath (Join-Path $inbox 'smoke.tmp') -Destination (Join-Path $inbox 'smoke.png')
+    Wait-For { -not (Test-Path -LiteralPath (Join-Path $inbox 'smoke.png')) } 'The board did not take the picture from its inbox.'
+    [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
+    Wait-For { try { (Read-Board $projectFile).Pictures.Count -eq 2 } catch { $false } } 'The picture from the inbox was not placed on the board.'
+    'Picture sent to the board through the inbox passed.'
     $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
     $document.Strokes[0].Style=1
     $document.Shapes = @(0..5 | ForEach-Object {

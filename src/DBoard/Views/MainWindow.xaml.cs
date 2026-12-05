@@ -109,6 +109,7 @@ public sealed partial class MainWindow : Window
         {
             LeaveCameraMode();
             ExitOverlay();
+            inboxWatcher?.Dispose();
             ink?.Dispose();
         };
         Root.Loaded += (_, _) =>
@@ -182,6 +183,7 @@ public sealed partial class MainWindow : Window
             ApplyBackground();
         }
         if (mode == BoardMode.Camera) StartCameraMode();
+        if (mode == BoardMode.Touch) { WatchInbox(); _ = ImportInboxAsync(); }
         return true;
     }
 
