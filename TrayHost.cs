@@ -27,8 +27,8 @@ internal sealed class TrayHost : IDisposable
         revealTimer.Tick += (_, _) => RevealActiveMode();
         icon = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"), "DBoard");
         icon.Activated += ShowLauncher;
-        icon.MenuItems = () =>
-        [
+        icon.MenuItems = () => new (string? Text, bool Enabled, Action? Action)[]
+        {
             (Texts.Get("Open"), true, ShowLauncher),
             (null, false, null),
             (Texts.Get("Keyboard"), true, () => OpenMode(BoardMode.Keyboard)),
@@ -36,7 +36,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Camera"), true, () => OpenMode(BoardMode.Camera)),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
-        ];
+        };
     }
 
     public void Start()

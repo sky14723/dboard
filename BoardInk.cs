@@ -114,9 +114,11 @@ internal sealed class BoardInk : IDisposable
         return Vector2.Distance(point,a+ab*t);
     }
 
-    public void Draw(CanvasDrawingSession drawing, bool transparent)
+    public void Draw(CanvasDrawingSession drawing, bool transparent, bool captureInput = false)
     {
-        drawing.Clear(transparent ? Colors.Transparent : Background);
+        drawing.Clear(transparent
+            ? captureInput ? Windows.UI.Color.FromArgb(1, 0, 0, 0) : Colors.Transparent
+            : Background);
         foreach (var stroke in strokes)
         {
             var color = stroke.Marker ? Windows.UI.Color.FromArgb(96,stroke.Color.R,stroke.Color.G,stroke.Color.B) : stroke.Color;

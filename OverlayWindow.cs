@@ -20,6 +20,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
     private readonly nint pixels;
     private readonly RectInt32 bounds;
     private readonly CanvasRenderTarget target;
+    private readonly Windows.Storage.Streams.Buffer pixelBuffer;
     private bool dirty = true, disposed, drawing, passThrough;
     private uint activePointer;
     private readonly float scale;
@@ -82,6 +83,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         }
         finally { ReleaseDC(0,screen); }
         target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(),Width,Height,Dpi);
+        pixelBuffer = new Windows.Storage.Streams.Buffer(checked((uint)(bounds.Width * bounds.Height * 4)));
         ink.Changed += OnChanged;
         timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(16);
@@ -97,9 +99,10 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
     private void Render()
     {
         if (disposed) return;
-        using (var session = target.CreateDrawingSession()) ink.Draw(session,true);
-        var bytes = target.GetPixelBytes();
-        Marshal.Copy(bytes,0,pixels,bytes.Length);
+        using (var session = target.CreateDrawingSession()) ink.Draw(session,true,true);
+        // Reuse a native buffer rather than allocate a full-screen managed byte[] per pen frame.
+        target.GetPixelBytes(pixelBuffer);
+        CopyBuffer(pixelBuffer, pixels);
         var destination = new Point {X=bounds.X,Y=bounds.Y};
         var source = new Point();
         var size = new Size {Width=bounds.Width,Height=bounds.Height};
@@ -107,6 +110,26 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         if (!UpdateLayeredWindow(window,0,ref destination,ref size,memoryDc,ref source,0,ref blend,2))
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError());
         dirty = false;
+    }
+
+    private static void CopyBuffer(Windows.Storage.Streams.IBuffer buffer, nint destination)
+    {
+        var abi = WinRT.MarshalInterface<Windows.Storage.Streams.IBuffer>.FromManaged(buffer);
+        nint access = 0;
+        try
+        {
+            var id = new Guid("905A0FEF-BC53-11DF-8C49-001E4FC686DA"); // IBufferByteAccess
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(abi, ref id, out access));
+            var method = (delegate* unmanaged[Stdcall]<nint, byte**, int>)(*(nint**)access)[3];
+            byte* source = null;
+            Marshal.ThrowExceptionForHR(method(access, &source));
+            System.Buffer.MemoryCopy(source, (void*)destination, buffer.Length, buffer.Length);
+        }
+        finally
+        {
+            if (access != 0) Marshal.Release(access);
+            Marshal.Release(abi);
+        }
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
