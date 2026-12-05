@@ -135,7 +135,7 @@ internal sealed class TrayHost : IDisposable
             var id = Guid.NewGuid();
             try
             {
-                var process = App.StartProcess("--mode", mode.ToString(), Environment.ProcessId.ToString(CultureInfo.InvariantCulture), id.ToString("N"))
+                var process = AppProcess.Start("--mode", mode.ToString(), Environment.ProcessId.ToString(CultureInfo.InvariantCulture), id.ToString("N"))
                     ?? throw new InvalidOperationException(Texts.Get("CannotStartProcess"));
                 var worker = new Worker(process, id);
                 workers.Add(mode, worker);

@@ -34,11 +34,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="Updater\**\*.cs" />
-    <Compile Remove="tests\**\*.cs" />
-    <EmbeddedResource Remove="Updater\**\*" />
-    <None Remove="Updater\**\*" />
     <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\DBoard.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Licenses\*.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Languages\en-US.json" LogicalName="DBoard.LanguageFallback" />
     <None Update="Languages\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

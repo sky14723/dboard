@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <ApplicationIcon>..\Assets\DBoard.ico</ApplicationIcon>
+    <ApplicationIcon>..\DBoard\Assets\DBoard.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- Small standalone exe: no UI framework, Native AOT. -->
@@ -23,7 +23,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\ErrorDialog.cs" Link="ErrorDialog.cs" />
+    <Compile Include="..\DBoard\Diagnostics\ErrorDialog.cs" Link="ErrorDialog.cs" />
   </ItemGroup>
 
 </Project>

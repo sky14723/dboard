@@ -7,6 +7,14 @@ $started = [Collections.Generic.List[int]]::new()
 $english = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/en-US.json') -Raw | ConvertFrom-Json
 $korean = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/ko-KR.json') -Raw | ConvertFrom-Json
 $names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera)}
+# The crash watchdog (DBoard.exe --watchdog) is a DBoard process too; mode counts leave it out.
+function Get-WatchdogIds {
+    @(Get-CimInstance Win32_Process -Filter "Name='DBoard.exe'" | Where-Object { $_.CommandLine -like '*--watchdog*' } | ForEach-Object { [int]$_.ProcessId })
+}
+function Get-AppProcesses {
+    $watchdogs = Get-WatchdogIds
+    @(Get-Process DBoard -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $baseline -and $_.Id -notin $watchdogs })
+}
 function Wait-For([scriptblock]$Condition, [string]$Message) {
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
@@ -48,6 +56,9 @@ try {
     $tray = Start-Process -FilePath $appExe -PassThru -WindowStyle Hidden
     $started.Add($tray.Id)
     $launcherNames = [string[]]@($english.LauncherTitle,$korean.LauncherTitle)
+    Wait-For { (Get-WatchdogIds).Count -eq 1 } 'The crash watchdog did not start with the tray.'
+    $watchdogId = (Get-WatchdogIds)[0]
+    if ($watchdogId -notin $baseline) { $started.Add($watchdogId) }
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not appear.'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$launcherNames))
     Wait-For {
@@ -59,10 +70,10 @@ try {
     foreach ($mode in 1,2,3) {
         Send-Mode $mode
         Wait-For {
-            $children = @(Get-Process DBoard -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $baseline -and $_.Id -ne $tray.Id })
+            $children = @(Get-AppProcesses | Where-Object { $_.Id -ne $tray.Id })
             $children.Count -eq $mode
         } "Mode $mode did not create its worker."
-        $new = Get-Process DBoard | Where-Object { $_.Id -notin $baseline -and $_.Id -notin $started }
+        $new = Get-AppProcesses | Where-Object { $_.Id -notin $started }
         $started.Add($new.Id)
         $modePids[$mode] = $new.Id
         Wait-For {
@@ -79,7 +90,7 @@ try {
             $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
             $p -and [DBoardWindowProbe]::Find($p.Id,[string[]]$names[$mode]) -ne [IntPtr]::Zero
         } "Mode $mode did not reopen."
-        if (@(Get-Process DBoard | Where-Object Id -NotIn $baseline).Count -ne 4) {
+        if ((Get-AppProcesses).Count -ne 4) {
             throw 'Switching mode created a duplicate process or a worker exited unexpectedly.'
         }
     }
@@ -238,6 +249,15 @@ try {
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }
     'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
+    # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
+    $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
+    Stop-Process -Id $tray.Id -Force
+    Wait-For { [DBoardWindowProbe]::Find($watchdogId,$crashNames) -ne [IntPtr]::Zero } 'The watchdog did not report the killed tray.'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($watchdogId,$crashNames))
+    Wait-For { -not (Get-Process -Id $watchdogId -ErrorAction SilentlyContinue) } 'The watchdog did not exit after its error window closed.'
+    $logs = Join-Path $env:LOCALAPPDATA 'DBoard/Logs'
+    if (-not (Get-ChildItem -LiteralPath $logs -File | Select-String -SimpleMatch $english.ExitKilled, $korean.ExitKilled -Quiet)) { throw 'The watchdog did not write the crash to the log.' }
+    'Crash watchdog: killed tray reported with the Windows error window and logged.'
     'Native AOT startup, all mode windows, mode reuse and clean worker shutdown passed.'
 } finally {
     if ($touch -and -not $touch.HasExited) {

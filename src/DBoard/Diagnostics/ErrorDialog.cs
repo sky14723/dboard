@@ -15,6 +15,12 @@ internal static unsafe partial class ErrorDialog
 
     public readonly record struct Choice(int Id, string Text, string? Note = null);
 
+    // Korean defaults for the updater, which has no language files. The app replaces them via UseTexts().
+    public static string ShowDetailsText { get; set; } = "문제에 관한 정보 보기";
+    public static string HideDetailsText { get; set; } = "문제에 관한 정보 숨기기";
+    public static string OpenLogText { get; set; } = "오류 내용 보기";
+    public static string LogLabel { get; set; } = "기록";
+
     private const int TDF_ENABLE_HYPERLINKS = 0x0001;
     private const int TDF_ALLOW_DIALOG_CANCELLATION = 0x0008;
     private const int TDF_USE_HICON_MAIN = 0x0002;
@@ -169,7 +175,7 @@ internal static unsafe partial class ErrorDialog
         catch (Exception)
         {
             // No Task Dialog (missing common controls 6): plain message box, first choice = Yes/OK.
-            string text = $"{instruction}\n\n{content}" + (logPath is null ? string.Empty : $"\n\n기록: {logPath}");
+            string text = $"{instruction}\n\n{content}" + (logPath is null ? string.Empty : $"\n\n{LogLabel}: {logPath}");
             uint icon = kind switch { Kind.Error => 0x10u, Kind.Warning => 0x30u, _ => 0x40u };
             uint flags = icon | (topmost ? 0x40000u | 0x10000u : 0u) | (choices.Count > 1 ? 0x4u : 0x0u);
             int answer = MessageBox(owner, text, title, flags);
@@ -189,7 +195,7 @@ internal static unsafe partial class ErrorDialog
         string? expanded = string.IsNullOrWhiteSpace(details) ? null : details.Trim();
         if (hasLog)
         {
-            string link = $"<a href=\"{logPath}\">오류 내용 보기</a>";
+            string link = $"<a href=\"{logPath}\">{OpenLogText}</a>";
             expanded = expanded is null ? link : $"{expanded}\n\n{link}";
         }
 
@@ -235,8 +241,8 @@ internal static unsafe partial class ErrorDialog
                 pButtons = count > 0 ? buttons : null,
                 nDefaultButton = choices.Count > 0 ? choices[0].Id : 0,
                 pszExpandedInformation = Pin(expanded),
-                pszExpandedControlText = Pin("문제에 관한 정보 숨기기"),
-                pszCollapsedControlText = Pin("문제에 관한 정보 보기"),
+                pszExpandedControlText = Pin(HideDetailsText),
+                pszCollapsedControlText = Pin(ShowDetailsText),
                 pfCallback = &Callback,
                 lpCallbackData = topmost ? 1 : 0,
             };
