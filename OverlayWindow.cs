@@ -165,7 +165,9 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                         {
                             self.activePointer = id;
                             self.drawing = true;
-                            self.pendingTouch = info.Type == 2;
+                            // WinUI enables mouse-in-pointer: mice can arrive as PT_MOUSE,
+                            // rather than legacy WM_LBUTTONDOWN messages.
+                            self.pendingTouch = info.Type is 2 or 4;
                             self.touchStart = point;
                             if (self.pendingTouch) self.holdTimer!.Start();
                             else self.ink.Begin(point);

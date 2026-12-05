@@ -91,6 +91,11 @@ public static class DBoardWindowProbe
         if(x>=tools.Left && x<tools.Right && y>=tools.Top && y<tools.Bottom) y=area.Top+80;
         SetForegroundWindow(overlay);
         SetCursorPos(x,y);
+        var deadline=DateTime.UtcNow.AddSeconds(3);
+        while(WindowFromPoint(new ScreenPoint {X=x,Y=y})!=overlay && DateTime.UtcNow<deadline)
+            System.Threading.Thread.Sleep(20);
+        if(WindowFromPoint(new ScreenPoint {X=x,Y=y})!=overlay)
+            throw new InvalidOperationException("The hold point is not an ink input region.");
         mouse_event(2,0,0,0,UIntPtr.Zero);
         System.Threading.Thread.Sleep(850);
         mouse_event(4,0,0,0,UIntPtr.Zero);

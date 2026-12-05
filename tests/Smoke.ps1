@@ -90,6 +90,7 @@ try {
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
         Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
         if ($closeOverlay) {
+            'Opening menu by actual mouse hold-and-release.'
             [DBoardWindowProbe]::HoldOnOverlay([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')),$boardWindow)
         } else {
             [DBoardWindowProbe]::ContextMenu([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')))
@@ -97,6 +98,7 @@ try {
         Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
         [DBoardWindowProbe]::SelectMenu($touch.Id,$closeOverlay)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -eq [IntPtr]::Zero } 'Overlay menu did not return to blackboard or close.'
+        "Overlay menu selection passed (close=$closeOverlay)."
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }
     'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
