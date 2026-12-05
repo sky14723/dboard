@@ -158,7 +158,7 @@ try {
     $document = Read-Board $projectFile
     if ($document.Pictures.Count -ne 1) { throw 'Project did not embed the inserted picture.' }
     if ($document.Shapes[0].Text -ne 'Board note') { throw 'Text editor changes were not saved.' }
-    if ($document.Strokes.Count -lt 1 -or @($document.Strokes[0].Points.Y | Select-Object -Unique).Count -ne 1 -or $document.Strokes[0].Points.Count -lt 5) { throw 'Ruler did not constrain the drawn stroke to a straight line.' }
+    if ($document.Strokes.Count -lt 1 -or @($document.Strokes[0].Points.Y | Select-Object -Unique).Count -ne 1 -or $document.Strokes[0].Points.Count -lt 5) { $document.Strokes | ConvertTo-Json -Depth 8 | Out-Host;throw 'Ruler did not constrain the drawn stroke to a straight line.' }
     $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
     $document.Strokes[0].Style=1
     $document.Shapes = @(0..5 | ForEach-Object {

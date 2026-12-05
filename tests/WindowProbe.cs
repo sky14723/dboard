@@ -236,7 +236,24 @@ public static class DBoardWindowProbe
     {
         SetForegroundWindow(hwnd);System.Threading.Thread.Sleep(150);
         MenuRect rect;if(!GetWindowRect(hwnd,out rect)) throw new InvalidOperationException("Board missing.");
-        int x=(rect.Left+rect.Right)/2-140,y=rect.Top+(int)((rect.Bottom-rect.Top)*.65)-37;
+        // Locate the rendered ruler, rather than assuming the outer HWND and
+        // the Win2D canvas have identical client bounds.
+        int center=(rect.Left+rect.Right)/2,top=-1,first=-1;
+        var dc=GetDC(IntPtr.Zero);
+        try
+        {
+            for(int scan=rect.Top+(rect.Bottom-rect.Top)*4/10;scan<rect.Bottom-40;scan++)
+            {
+                uint pixel=GetPixel(dc,center+63,scan);uint r=pixel&255,g=(pixel>>8)&255,b=(pixel>>16)&255;
+                bool cyan=r>50 && g>r+5 && b>r+5;
+                if(cyan && first<0) first=scan;
+                if(!cyan && first>=0) {if(scan-first>=40) {top=first;break;} first=-1;}
+            }
+        }
+        finally {ReleaseDC(IntPtr.Zero,dc);}
+        if(top<0) throw new InvalidOperationException("The ruler was not rendered at the input surface.");
+        int x=center-140,y=top-6;
+        Console.WriteLine("Ruler drawing edge: "+x+","+y);
         SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);
         for(int i=1;i<=20;i++) {SetCursorPos(x+i*12,y+(int)(Math.Sin(i)*4));System.Threading.Thread.Sleep(16);}
         mouse_event(4,0,0,0,UIntPtr.Zero);
