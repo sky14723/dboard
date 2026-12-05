@@ -112,5 +112,9 @@
   "OverlayMenuHint": "Right-click or hold to open options. Ctrl+Shift+F10 also opens the menu.",
   "ShowToolbar": "Show toolbar",
   "CloseBoard": "Close board",
-  "TransparentShortcut": "Toggle transparent board: Ctrl+Shift+F11"
+  "TransparentShortcut": "Toggle transparent board: Ctrl+Shift+F11",
+  "StrokeWidth": "Thickness",
+  "Purple": "Purple",
+  "BoardOptions": "Board options",
+  "InkTools": "Drawing tools"
 }

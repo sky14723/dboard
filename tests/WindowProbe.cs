@@ -58,6 +58,26 @@ public static class DBoardWindowProbe
         },IntPtr.Zero);
         return found;
     }
+    public static IntPtr FindPalettePopup(int pid)
+    {
+        IntPtr found=IntPtr.Zero;
+        EnumWindows((hwnd,data)=>
+        {
+            uint owner; GetWindowThreadProcessId(hwnd,out owner);
+            var name=new StringBuilder(256);GetClassName(hwnd,name,name.Capacity);
+            if(owner==(uint)pid && IsWindowVisible(hwnd) && name.ToString().Contains("PopupWindow")) {found=hwnd;return false;}
+            return true;
+        },IntPtr.Zero);
+        return found;
+    }
+    public static void ClosePalette(int pid)
+    {
+        var popup=FindPalettePopup(pid);
+        MenuRect rect;
+        if(popup==IntPtr.Zero || !GetWindowRect(popup,out rect)) throw new InvalidOperationException("Drawing palette missing.");
+        SetCursorPos(rect.Right-50,(rect.Top+rect.Bottom)/2);
+        mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);
+    }
     public static void ToggleTransparent(IntPtr hwnd)
     {
         SetForegroundWindow(hwnd);

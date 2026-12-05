@@ -95,8 +95,13 @@ try {
         } else {
             [DBoardWindowProbe]::ContextMenu([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')))
         }
-        Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
-        [DBoardWindowProbe]::SelectMenu($touch.Id,$closeOverlay)
+        if ($closeOverlay) {
+            Wait-For { [DBoardWindowProbe]::FindPalettePopup($touch.Id) -ne [IntPtr]::Zero } 'Icon drawing palette did not open on hold.'
+            [DBoardWindowProbe]::ClosePalette($touch.Id)
+        } else {
+            Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
+            [DBoardWindowProbe]::SelectMenu($touch.Id,$false)
+        }
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -eq [IntPtr]::Zero } 'Overlay menu did not return to blackboard or close.'
         "Overlay menu selection passed (close=$closeOverlay)."
     }

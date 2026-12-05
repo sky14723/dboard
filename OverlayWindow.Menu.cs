@@ -6,6 +6,13 @@ namespace DBoard;
 internal sealed unsafe partial class OverlayWindow
 {
     public event Action<int>? CommandSelected;
+    public event Action? PaletteRequested;
+
+    private void RequestPalette()
+    {
+        if (PaletteRequested is null) ShowContextMenu();
+        else PaletteRequested.Invoke();
+    }
     private bool menuOpen;
     private DispatcherQueueTimer? holdTimer;
     private bool pendingTouch;

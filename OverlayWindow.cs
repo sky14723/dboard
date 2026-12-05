@@ -153,7 +153,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     if (message == 0x0247 && self.longPressReady)
                     {
                         self.longPressReady = false;
-                        DispatcherQueue.GetForCurrentThread().TryEnqueue(self.ShowContextMenu);
+                        DispatcherQueue.GetForCurrentThread().TryEnqueue(self.RequestPalette);
                         return 0;
                     }
                     uint id = (uint)(wParam & 0xffff);
@@ -193,7 +193,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     {
                         self.longPressReady = false;
                         ReleaseCapture();
-                        DispatcherQueue.GetForCurrentThread().TryEnqueue(self.ShowContextMenu);
+                        DispatcherQueue.GetForCurrentThread().TryEnqueue(self.RequestPalette);
                         return 0;
                     }
                     var point = new Vector2((short)(lParam & 0xffff)/self.scale,(short)((lParam>>16)&0xffff)/self.scale);

@@ -19,15 +19,15 @@ public sealed partial class MainWindow : Window
     private BoardInk? ink;
     private readonly List<Color> colors =
     [
-        Colors.White, Colors.Black, Colors.OrangeRed, Colors.DodgerBlue, Colors.LimeGreen, Colors.Gold
+        Colors.White, Colors.Black, Colors.OrangeRed, Colors.DodgerBlue, Colors.LimeGreen, Colors.Gold, Colors.MediumPurple
     ];
-    private ComboBox? backgroundPicker;
-    private ComboBox? toolPicker;
-    private ComboBox? stylePicker;
-    private ComboBox? penPicker;
-    private ComboBox? markerPicker;
-    private ComboBox? eraserPicker;
-    private AppBarButton? interactButton;
+    private int boardBackgroundMode;
+    private int selectedInkTool;
+    private int selectedPenStyle;
+    private int selectedPenColor;
+    private int selectedMarkerColor;
+    private int selectedEraserSize = 1;
+
     private OverlayWindow? overlay;
     private RectInt32 normalBounds;
     private bool ready;
@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
         else if (mode == BoardMode.Touch) BuildInk();
         else BuildCamera();
         ready = true;
+        Root.ActualThemeChanged += (_,_) => { if (mode == BoardMode.Touch) RefreshInkPalette(); };
 
         AppWindow.Closing += async (_, args) =>
         {
@@ -121,11 +122,11 @@ public sealed partial class MainWindow : Window
                 };
                 transparent.Invoked += (_, e) =>
                 {
-                    backgroundPicker!.SelectedIndex = overlay is null ? 2 : 0;
+                    SetBoardBackground(overlay is null ? 2 : 0);
                     e.Handled = true;
                 };
                 Root.KeyboardAccelerators.Add(transparent);
-                ToolTipService.SetToolTip(backgroundPicker, Texts.Get("TransparentShortcut"));
+                ToolTipService.SetToolTip(inkPaletteHost, Texts.Get("TransparentShortcut"));
             }
         };
     }
@@ -227,7 +228,7 @@ public sealed partial class MainWindow : Window
         keyboardBoard.Document.SetDefaultCharacterFormat(format);
     }
 
-    private string[] ColorNames() => new[] {"White","Black","Red","Blue","Green","Yellow"}.Select(Texts.Get).ToArray();
+    private string[] ColorNames() => new[] {"White","Black","Red","Blue","Green","Yellow","Purple"}.Select(Texts.Get).ToArray();
     private void FormatSelection(Action<ITextCharacterFormat> action)
     {
         action(keyboardBoard!.Document.Selection.CharacterFormat);
@@ -240,43 +241,39 @@ public sealed partial class MainWindow : Window
         ink = new BoardInk();
         Body.Padding = new Thickness(0);
         Body.Children.Add(ink.View);
-        AddButton("SaveImage", "\uE74E", () => _ = SaveInkImageAsync());
-        backgroundPicker = AddPicker("BoardBackground", new[] {Texts.Get("Blackboard"),Texts.Get("Whiteboard"),Texts.Get("Transparent")},0,_ => ApplyBackground());
-        interactButton = AddButton("Interact", "\uE7C9", TogglePointer);
-        interactButton.Visibility = Visibility.Collapsed;
-        AddButton("CloseBoard", "\uE711", Close);
-        toolPicker = AddPicker("InkTool",new[] {Texts.Get("Pen"),Texts.Get("Marker"),Texts.Get("Eraser")},0,_ => ChangeInkTool());
-        stylePicker = AddPicker("PenStyle",new[] {Texts.Get("Solid"),Texts.Get("Dotted"),Texts.Get("Thick"),Texts.Get("Rounded")},0,_ => ChangeInkTool());
-        penPicker = AddPicker("PenColor",ColorNames(),0,_ => ChangeInkTool());
-        markerPicker = AddPicker("MarkerColor",new[] {Texts.Get("Yellow"),Texts.Get("Green"),Texts.Get("Pink"),Texts.Get("SkyBlue")},0,_ => ChangeInkTool());
-        eraserPicker = AddPicker("EraserSize",new[] {Texts.Get("SmallEraser"),Texts.Get("MediumEraser"),Texts.Get("LargeEraser")},1,_ => ChangeInkTool());
+        inkPaletteHost = CreateInkPalette();
+        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = inkPaletteHost });
         ChangeInkTool();
     }
 
     private void ChangeInkTool()
     {
-        if (ink is null || toolPicker is null || stylePicker is null || penPicker is null || markerPicker is null || eraserPicker is null) return;
-        bool marker = toolPicker.SelectedIndex == 1;
-        bool eraser = toolPicker.SelectedIndex == 2;
+        if (ink is null) return;
+        bool marker = selectedInkTool == 1;
         Color[] markers = [Colors.Gold, Colors.LimeGreen, Colors.HotPink, Colors.DeepSkyBlue];
-        ink.Color = marker ? markers[markerPicker.SelectedIndex] : colors[penPicker.SelectedIndex];
-        ink.Tool = toolPicker.SelectedIndex;
-        ink.PenStyle = marker ? 0 : stylePicker.SelectedIndex;
-        ink.Width = marker ? 22 : stylePicker.SelectedIndex switch { 2 => 12, 3 => 7, _ => 4 };
-        ink.EraserSize = eraserPicker.SelectedIndex switch {0 => 14,2 => 58,_ => 30};
-        stylePicker.IsEnabled = penPicker.IsEnabled = !marker && !eraser;
-        markerPicker.IsEnabled = marker;
-        eraserPicker.IsEnabled = eraser;
+        ink.Color = marker ? markers[selectedMarkerColor] : colors[selectedPenColor];
+        ink.Tool = selectedInkTool;
+        ink.PenStyle = marker ? 0 : selectedPenStyle;
+        ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? 12 : penWidths[activePen];
+        ink.EraserSize = selectedEraserSize switch { 0 => 14, 2 => 58, _ => 30 };
+        RefreshInkPalette();
+    }
+
+    private void SetBoardBackground(int value)
+    {
+        boardBackgroundMode = value;
+        ApplyBackground();
     }
 
     private void ApplyBackground()
     {
-        if (ink is null || backgroundPicker is null) return;
-        bool white = backgroundPicker.SelectedIndex == 1;
+        if (ink is null) return;
+        bool white = boardBackgroundMode == 1;
         ink.Background = white ? Colors.White : Color.FromArgb(255,27,32,34);
-        if (penPicker?.SelectedIndex is 0 or 1) penPicker.SelectedIndex = white ? 1 : 0;
-        if (backgroundPicker.SelectedIndex == 2) EnterOverlay();
+        if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
+        if (boardBackgroundMode == 2) EnterOverlay();
         else ExitOverlay();
+        ChangeInkTool();
         ink.Invalidate();
     }
 
@@ -286,22 +283,24 @@ public sealed partial class MainWindow : Window
         normalBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
         overlay = new OverlayWindow(ink, AppWindow);
         overlay.CommandSelected += ExecuteOverlayCommand;
-        ToolTipService.SetToolTip(interactButton, Texts.Get("OverlayMenuHint"));
+        overlay.PaletteRequested += ShowInkPalette;
+        ToolTipService.SetToolTip(inkPaletteHost, Texts.Get("OverlayMenuHint"));
         Body.Visibility = Visibility.Collapsed;
-        interactButton!.Visibility = Visibility.Visible;
+        RefreshInkPalette();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
-        AppWindow.Resize(new SizeInt32(Math.Max(760, normalBounds.Width),150));
+        AppWindow.Resize(new SizeInt32(620,150));
         Activate();
     }
 
     private void ExitOverlay()
     {
         if (overlay is null) return;
+        palettePopup?.Hide();
         overlay.Dispose();
         overlay = null;
         Body.Visibility = Visibility.Visible;
-        interactButton!.Visibility = Visibility.Collapsed;
-        interactButton.Label = Texts.Get("Interact");
+        RefreshInkPalette();
+
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
         AppWindow.MoveAndResize(normalBounds);
     }
@@ -310,23 +309,25 @@ public sealed partial class MainWindow : Window
     {
         if (overlay is null) return;
         overlay.PassThrough = !overlay.PassThrough;
-        interactButton!.Label = Texts.Get(overlay.PassThrough ? "BackToDrawing" : "Interact");
+        RefreshInkPalette();
         Activate();
     }
 
     private void ExecuteOverlayCommand(int command)
     {
-        if (command == 1) { backgroundPicker!.SelectedIndex = 0; Activate(); }
-        else if (command == 2) { backgroundPicker!.SelectedIndex = 1; Activate(); }
+        if (command == 1) { SetBoardBackground(0); Activate(); }
+        else if (command == 2) { SetBoardBackground(1); Activate(); }
         else if (command == 3) TogglePointer();
-        else if (command == 4) { AppWindow.Show(); Activate(); }
+        else if (command == 4) { AppWindow.Show(); Activate(); ShowInkPalette(); }
         else if (command == 5) Close();
         else if (command == 6) _ = SaveInkImageAsync();
-        else if (command >= 100 && command < 103) toolPicker!.SelectedIndex = command - 100;
-        else if (command >= 200 && command < 204) { stylePicker!.SelectedIndex = command - 200; toolPicker!.SelectedIndex = 0; }
-        else if (command >= 300 && command < 306) { penPicker!.SelectedIndex = command - 300; toolPicker!.SelectedIndex = 0; }
-        else if (command >= 400 && command < 404) { markerPicker!.SelectedIndex = command - 400; toolPicker!.SelectedIndex = 1; }
-        else if (command >= 500 && command < 503) { eraserPicker!.SelectedIndex = command - 500; toolPicker!.SelectedIndex = 2; }
+        else if (command >= 100 && command < 103) selectedInkTool = command - 100;
+        else if (command >= 200 && command < 204) { selectedPenStyle = command - 200; selectedInkTool = 0; }
+        else if (command >= 300 && command < 306) { selectedPenColor = command - 300; selectedInkTool = 0; }
+        else if (command >= 400 && command < 404) { selectedMarkerColor = command - 400; selectedInkTool = 1; }
+        else if (command >= 500 && command < 503) { selectedEraserSize = command - 500; selectedInkTool = 2; }
+        penColors[activePen] = selectedPenColor;
+        ChangeInkTool();
     }
 
     private async Task ShowErrorAsync(string message)
