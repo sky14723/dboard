@@ -72,6 +72,8 @@
           <TextBlock x:Name="ZoomValue" Text="100%" VerticalAlignment="Center" Margin="4,0,12,4"/>
           <Button x:Name="ZoomIn" Content="줌 +" Tag="1" Click="ChangeZoom" IsEnabled="False"/>
           <Button x:Name="FocusButton" Content="자동초점" Click="AutoFocus" IsEnabled="False"/>
+          <Button x:Name="LedButton" Content="LED 켜기" Click="ToggleCameraLed"
+                  Visibility="Collapsed" IsEnabled="False" ToolTip="교재를 비추는 조명 LED"/>
           <Button x:Name="RotateButton" Content="회전 ↻" Click="RotateCamera" IsEnabled="False"/>
           <Button x:Name="CaptureButton" Content="캡처 저장" Click="CaptureCamera" IsEnabled="False"/>
         </WrapPanel>

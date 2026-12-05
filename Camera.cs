@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -19,6 +19,7 @@ public partial class MainWindow
     private CancellationTokenSource? cameraCancellation;
     private Task? cameraTask;
     private int focusRequested;
+    private int ledToggleRequested;
     private int zoom = 100;
     private int rotation;
     private BitmapSource? lastFrame;
@@ -88,7 +89,7 @@ public partial class MainWindow
         CameraStatus.Text = "카메라 연결 중…";
         var cancellation = new CancellationTokenSource();
         cameraCancellation = cancellation;
-        cameraTask = Task.Run(() => StreamCamera(camera.CaptureIndex, cancellation.Token));
+        cameraTask = StreamCamera(camera, cancellation.Token);
     }
 
     private void StopCamera()
@@ -105,73 +106,24 @@ public partial class MainWindow
         cameraCancellation = null;
         cameraTask = null;
         Interlocked.Exchange(ref focusRequested, 0);
+        Interlocked.Exchange(ref ledToggleRequested, 0);
+        UpdateLedButton(null);
         lastFrame = null;
         CameraImage.Source = null;
         SetCameraControls(false);
     }
 
-    private async Task StreamCamera(int index, CancellationToken token)
+    private async Task StreamCamera(UsbCamera camera, CancellationToken token)
     {
         try
         {
             await cameraGate.WaitAsync(token);
             try
             {
-                using var capture = new VideoCapture(index, VideoCaptureAPIs.DSHOW);
-                using var frame = new Mat();
-                using var converted = new Mat();
-                int missingFrames = 0;
-                bool receivedFrame = false;
-
-                if (!capture.IsOpened())
-                {
-                    await ReportCamera("카메라를 열 수 없습니다. USB 연결을 확인하거나 다른 카메라를 선택하세요.", token);
+                if (await TryStreamWithWindowsCamera(camera, token))
                     return;
-                }
-
-                while (!token.IsCancellationRequested)
-                {
-                    if (Interlocked.Exchange(ref focusRequested, 0) == 1)
-                    {
-                        bool supported = capture.Set(VideoCaptureProperties.AutoFocus, 1);
-                        await ReportCamera(supported ? "자동초점을 켰습니다." : "이 카메라 또는 드라이버는 자동초점을 지원하지 않습니다.", token);
-                    }
-
-                    if (!capture.Read(frame) || frame.Empty())
-                    {
-                        if (++missingFrames >= 30)
-                            throw new IOException("카메라 영상이 끊겼습니다. 연결을 확인한 뒤 다시 연결하세요.");
-                        await Task.Delay(50, token);
-                        continue;
-                    }
-
-                    missingFrames = 0;
-                    Mat image = frame;
-                    if (frame.Channels() != 3)
-                    {
-                        Cv2.CvtColor(frame, converted, frame.Channels() == 4
-                            ? ColorConversionCodes.BGRA2BGR : ColorConversionCodes.GRAY2BGR);
-                        image = converted;
-                    }
-
-                    int stride = checked((int)image.Step());
-                    var preview = BitmapSource.Create(image.Width, image.Height, 96, 96, PixelFormats.Bgr24,
-                        null, image.Data, checked(stride * image.Height), stride);
-                    preview.Freeze();
-
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        if (token.IsCancellationRequested)
-                            return;
-
-                        lastFrame = preview;
-                        RenderCameraFrame();
-                        SetCameraControls(true);
-                        if (!receivedFrame)
-                            CameraStatus.Text = "카메라 연결됨";
-                    }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
-                    receivedFrame = true;
-                }
+                token.ThrowIfCancellationRequested();
+                await Task.Run(() => StreamWithDirectShow(camera.CaptureIndex, token), token);
             }
             finally
             {
@@ -193,9 +145,10 @@ public partial class MainWindow
                     lastFrame = null;
                     CameraImage.Source = null;
                     SetCameraControls(false);
+                    UpdateLedButton(null);
                     CameraStatus.Text = error is IOException
                         ? error.Message : "카메라를 시작할 수 없습니다. 연결과 Windows 카메라 권한을 확인하세요.";
-                }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
+                }, cancellationToken: token, priority: DispatcherPriority.Background);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -203,6 +156,65 @@ public partial class MainWindow
         }
         catch (Exception) when (token.IsCancellationRequested)
         {
+        }
+    }
+
+    private async Task StreamWithDirectShow(int index, CancellationToken token)
+    {
+        using var capture = new VideoCapture(index, VideoCaptureAPIs.DSHOW);
+        using var frame = new Mat();
+        using var converted = new Mat();
+        int missingFrames = 0;
+        bool receivedFrame = false;
+
+        if (!capture.IsOpened())
+        {
+            await ReportCamera("카메라를 열 수 없습니다. USB 연결을 확인하거나 다른 카메라를 선택하세요.", token);
+            return;
+        }
+
+        while (!token.IsCancellationRequested)
+        {
+            if (Interlocked.Exchange(ref focusRequested, 0) == 1)
+            {
+                bool supported = capture.Set(VideoCaptureProperties.AutoFocus, 1);
+                await ReportCamera(supported ? "자동초점을 켰습니다." : "이 카메라 또는 드라이버는 자동초점을 지원하지 않습니다.", token);
+            }
+
+            if (!capture.Read(frame) || frame.Empty())
+            {
+                if (++missingFrames >= 30)
+                    throw new IOException("카메라 영상이 끊겼습니다. 연결을 확인한 뒤 다시 연결하세요.");
+                await Task.Delay(50, token);
+                continue;
+            }
+
+            missingFrames = 0;
+            Mat image = frame;
+            if (frame.Channels() != 3)
+            {
+                Cv2.CvtColor(frame, converted, frame.Channels() == 4
+                    ? ColorConversionCodes.BGRA2BGR : ColorConversionCodes.GRAY2BGR);
+                image = converted;
+            }
+
+            int stride = checked((int)image.Step());
+            var preview = BitmapSource.Create(image.Width, image.Height, 96, 96, PixelFormats.Bgr24,
+                null, image.Data, checked(stride * image.Height), stride);
+            preview.Freeze();
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested)
+                    return;
+
+                lastFrame = preview;
+                RenderCameraFrame();
+                SetCameraControls(true);
+                if (!receivedFrame)
+                    CameraStatus.Text = "카메라 연결됨";
+            }, cancellationToken: token, priority: System.Windows.Threading.DispatcherPriority.Background);
+            receivedFrame = true;
         }
     }
 
