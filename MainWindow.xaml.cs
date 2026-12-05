@@ -388,6 +388,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ShowErrorAsync(string message)
     {
+        Root.IsEnabled=true;
         var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "DBoard", Content = message,
             CloseButtonText = Texts.Get("Close"), RequestedTheme = Root.ActualTheme };
         await dialog.ShowAsync();

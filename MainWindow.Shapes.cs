@@ -28,7 +28,7 @@ public sealed partial class MainWindow
         }
         menu.Items.Add(new MenuFlyoutSeparator());
         var edit=new MenuFlyoutItem {Text=Texts.Get("ObjectProperties")};
-        edit.Click+=(_,_)=>ShowObjectProperties(button);
+        edit.Click+=(_,_)=>DispatcherQueue.TryEnqueue(()=>ShowObjectProperties(button));
         menu.Opening+=(_,_)=>edit.IsEnabled=ink?.HasSelectedObject==true;
         menu.Items.Add(edit);button.Flyout=menu;
         return button;

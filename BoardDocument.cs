@@ -35,7 +35,7 @@ internal sealed partial class BoardInk
     public float DocumentWidth { get; private set; }
     public float DocumentHeight { get; private set; }
     private static uint Pack(Color c) => (uint)(c.A<<24|c.R<<16|c.G<<8|c.B);
-    private static Color Unpack(uint c) => Color.FromArgb((byte)(c>>24),(byte)(c>>16),(byte)(c>>8),(byte)c);
+    private static Color Unpack(uint c) => Windows.UI.Color.FromArgb((byte)(c>>24),(byte)(c>>16),(byte)(c>>8),(byte)c);
     private static BoardBoundsData BoundsData(Rect r) => new(r.X,r.Y,r.Width,r.Height);
     private static Rect ReadBounds(BoardBoundsData r)
     {
