@@ -22,7 +22,7 @@ internal static partial class BoardMarkdown
         public readonly StringBuilder Text = new();
         public readonly List<Run> Runs = [];
         private readonly Stack<(string Tag,Style Previous)> tags = new();
-        public Style Current = new();
+        public Style Current = new(false, false, false, 48, 255, 255, 255);
         public void Append(string text)
         {
             text = text.Replace("\u200b","");
@@ -37,7 +37,7 @@ internal static partial class BoardMarkdown
         }
     }
 
-    public static void Read(string source, ITextDocument document)
+    public static void Read(string source, RichEditTextDocument document)
     {
         var reader = new Reader();
         AddBlocks(Markdown.Parse(source),reader);
@@ -119,7 +119,7 @@ internal static partial class BoardMarkdown
         reader.Open("span",style);
     }
 
-    public static string Write(ITextDocument document)
+    public static string Write(RichEditTextDocument document)
     {
         document.GetText(TextGetOptions.None,out var text);
         // RichEdit always appends the final story paragraph.
@@ -138,9 +138,9 @@ internal static partial class BoardMarkdown
             var format = Snapshot(document.GetRange(position,position+1).CharacterFormat);
             int end = position+1;
             while (end < text.Length && text[end] != '\r' && Snapshot(document.GetRange(end,end+1).CharacterFormat) == format) end++;
-            var value = WebUtility.HtmlEncode(text[position..end]);
+            var value = MarkdownPunctuation().Replace(text[position..end],@"\$0");
             // Escape Markdown syntax while preserving arbitrary user whitespace.
-            value = MarkdownPunctuation().Replace(value,@"\$0").Replace(" ","&#32;");
+            value = WebUtility.HtmlEncode(value).Replace(" ","&#32;");
             if (format.Bold) value = "<strong>"+value+"</strong>";
             if (format.Italic) value = "<em>"+value+"</em>";
             if (format.Underline) value = "<u>"+value+"</u>";

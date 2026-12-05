@@ -38,6 +38,7 @@
     <EmbeddedResource Remove="Updater\**\*" />
     <None Remove="Updater\**\*" />
     <Content Include="Assets\*.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Licenses\*.txt" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="Languages\en-US.json" LogicalName="DBoard.LanguageFallback" />
     <None Update="Languages\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
