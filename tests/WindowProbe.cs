@@ -244,7 +244,7 @@ public static class DBoardWindowProbe
         {
             for(int scan=rect.Top+(rect.Bottom-rect.Top)*4/10;scan<rect.Bottom-40;scan++)
             {
-                uint pixel=GetPixel(dc,center+63,scan);uint r=pixel&255,g=(pixel>>8)&255,b=(pixel>>16)&255;
+                uint pixel=GetPixel(dc,center+87,scan);uint r=pixel&255,g=(pixel>>8)&255,b=(pixel>>16)&255;
                 bool cyan=r>50 && g>r+5 && b>r+5;
                 if(cyan && first<0) first=scan;
                 if(!cyan && first>=0) {if(scan-first>=40) {top=first;break;} first=-1;}
