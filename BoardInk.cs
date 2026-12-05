@@ -169,7 +169,6 @@ internal sealed partial class BoardInk : IDisposable
         var next = new List<Stroke>();
         foreach (var stroke in strokes)
         {
-            if(!stroke.Marker && stroke.PenKind!=0 && stroke.Style!=1) {DrawArtisticStroke(drawing,stroke);continue;}
             var pieces = new List<List<Vector2>>();
             var piece = new List<Vector2>();
             float radius = (EraserSize + stroke.Width) / 2;
@@ -210,6 +209,7 @@ internal sealed partial class BoardInk : IDisposable
         DrawShapes(drawing);
         foreach (var stroke in strokes)
         {
+            if(!stroke.Marker && stroke.PenKind!=0 && stroke.Style!=1) {DrawArtisticStroke(drawing,stroke);continue;}
             var color = stroke.Marker ? Windows.UI.Color.FromArgb(96,stroke.Color.R,stroke.Color.G,stroke.Color.B) : stroke.Color;
             using var style = new CanvasStrokeStyle
             {
