@@ -52,7 +52,7 @@ public sealed partial class MainWindow
     {
         double scale=Root.XamlRoot?.RasterizationScale??1;
         double screen=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea.Width/scale;
-        return Math.Max(240,(popup?screen:Root.ActualWidth>0?Math.Min(Root.ActualWidth,screen):screen)-64);
+        return Math.Max(240,(popup?screen:Root.ActualWidth>0?Math.Min(Root.ActualWidth,screen):screen)-(popup?64:96));
     }
     private void UpdatePaletteLayout()
     {
@@ -73,7 +73,7 @@ public sealed partial class MainWindow
     {
         double scale=Root.XamlRoot?.RasterizationScale??1;
         var work=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)Math.Min(work.Width-16,(CompactPaletteWidth+64)*scale),(int)(150*scale)));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)Math.Min(work.Width-16,(CompactPaletteWidth+128)*scale),(int)(150*scale)));
     }
     private void AddBoardShape(BoardShapeKind kind,Button anchor)
     {

@@ -85,7 +85,7 @@ public sealed partial class MainWindow
         custom.Click+=(_,_)=>
         {
             var content=new StackPanel {Spacing=8};
-            var picker=new ColorPicker {Color=tool==0?PenColor(slot):selectedMarkerColor<0?customMarkerColor:Colors.Gold,
+            var picker=new ColorPicker {Color=tool==0?PenColor(slot):ink!.Color,
                 IsAlphaEnabled=true,IsAlphaSliderVisible=true,IsHexInputVisible=true,IsColorChannelTextInputVisible=true,Width=272};
             picker.ColorChanged+=(_,e)=>SelectInkColor(tool,slot,e.NewColor);
             var add=new Button {Content=Texts.Get("AddToPalette")};

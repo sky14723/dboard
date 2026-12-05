@@ -275,6 +275,7 @@ public sealed partial class MainWindow : Window
         Root.Children.Remove(Body);
         Root.Children.Insert(0,Body);
         Toolbar.HorizontalAlignment=HorizontalAlignment.Center;
+        Toolbar.IsDynamicOverflowEnabled=false;
         Toolbar.Background=new SolidColorBrush(Colors.Transparent);
         Body.Children.Add(ink.View);
         inkPaletteHost = CreateInkPalette();
