@@ -13,6 +13,8 @@ internal sealed class BoardDocumentData
 {
     public int Version { get; set; } = 2;
     public int Background { get; set; }
+    /// <summary>Background pattern (none, grid, lines, dots). Older files without it have none.</summary>
+    public int Pattern { get; set; }
     public float CanvasWidth { get; set; }
     public float CanvasHeight { get; set; }
     public List<InkStrokeData> Strokes { get; set; } = [];
@@ -56,7 +58,7 @@ internal sealed partial class BoardInk
     {
         var document=new BoardDocumentData
         {
-            Background=background,CanvasWidth=Math.Max(DocumentWidth,width),CanvasHeight=Math.Max(DocumentHeight,height),
+            Background=background,Pattern=Pattern,CanvasWidth=Math.Max(DocumentWidth,width),CanvasHeight=Math.Max(DocumentHeight,height),
             Strokes=strokes.Select(s=>new InkStrokeData(s.Points.Select(p=>new InkPointData(p.X,p.Y)).ToList(),Pack(s.Color),s.Width,s.Style,s.Marker,s.PenKind)).ToList(),
             Shapes=shapes.Select(s=>new BoardShapeData((int)s.Kind,BoundsData(s.Bounds),s.FillEnabled,s.FillGradient,Pack(s.FillStart),Pack(s.FillEnd),
                 s.StrokeGradient,Pack(s.StrokeStart),Pack(s.StrokeEnd),s.StrokeWidth,s.GradientVertical,s.Text,s.FontSize,Pack(s.TextColor))).ToList()
@@ -88,7 +90,7 @@ internal sealed partial class BoardInk
         using var input=json.Open();
         var document=await JsonSerializer.DeserializeAsync(input,BoardDocumentJsonContext.Default.BoardDocumentData)
             ??throw new InvalidDataException(Texts.Get("InvalidBoard"));
-        if(document.Version is <1 or >2 || document.Background is <0 or >3 || !float.IsFinite(document.CanvasWidth) || !float.IsFinite(document.CanvasHeight)
+        if(document.Version is <1 or >2 || document.Background is <0 or >3 || document.Pattern is <0 or >3 || !float.IsFinite(document.CanvasWidth) || !float.IsFinite(document.CanvasHeight)
             || document.CanvasWidth is <=0 or >32768 || document.CanvasHeight is <=0 or >32768 || document.Strokes is null || document.Shapes is null || document.Pictures is null
             || document.Strokes.Count>100000 || document.Shapes.Count>10000 || document.Pictures.Count>1000)
             throw new InvalidDataException(Texts.Get("InvalidBoard"));
@@ -128,11 +130,15 @@ internal sealed partial class BoardInk
         }
         catch {foreach(var picture in loadedPictures) picture.Bitmap.Dispose();throw;}
         End();pointer=null;holdTimer.Stop();pendingHold=holdRecognized=false;
-        foreach(var picture in pictures) picture.Bitmap.Dispose();
+        // Undo history may still use the old pictures: drop it with them.
+        ClearHistory();
+        foreach(var bitmap in ownedBitmaps) bitmap.Dispose();
+        ownedBitmaps.Clear();
+        foreach(var picture in loadedPictures) ownedBitmaps.Add(picture.Bitmap);
         pictures.Clear();pictures.AddRange(loadedPictures);
         strokes.Clear();strokes.AddRange(loadedStrokes);
         shapes.Clear();shapes.AddRange(loadedShapes);
-        SelectedShape=null;selectedPicture=null;DocumentWidth=document.CanvasWidth;DocumentHeight=document.CanvasHeight;
+        ClearSelection();Pattern=document.Pattern;ResetView();DocumentWidth=document.CanvasWidth;DocumentHeight=document.CanvasHeight;
         Dirty=false;Invalidate();SelectionChanged?.Invoke();
         return document.Background;
     }

@@ -1,0 +1,313 @@
+using System.Numerics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
+using Windows.System;
+using Windows.UI;
+
+namespace DBoard;
+
+/// <summary>
+/// The endless board: a pan/zoom view over world coordinates, the input that drives it, and the
+/// background pattern. Two fingers move and zoom, the mouse wheel scrolls (Ctrl+wheel zooms),
+/// the middle mouse button or the move tool drags the board.
+/// </summary>
+internal sealed partial class BoardInk
+{
+    public const float MinZoom = .1f, MaxZoom = 8f;
+    public const int PatternNone = 0, PatternGrid = 1, PatternLines = 2, PatternDots = 3;
+    private const float PatternSpacing = 40;
+
+    private Vector2 offset;
+    public float Zoom { get; private set; } = 1;
+    /// <summary>Background pattern drawn behind the board content: none, grid, lines or dots.</summary>
+    public int Pattern { get; set; }
+    public event Action? ViewChanged;
+
+    private static Vector2 AsVector(Point point) => new((float)point.X, (float)point.Y);
+    private Matrix3x2 ViewMatrix => Matrix3x2.CreateScale(Zoom) * Matrix3x2.CreateTranslation(offset);
+    public Vector2 ToWorld(Vector2 screen) => (screen - offset) / Zoom;
+    private Vector2 ViewCenter(float width, float height) => ToWorld(new Vector2(width / 2, height / 2));
+
+    // Single-pointer drawing state.
+    private uint? pointer;
+    private Vector2 pendingPoint, pendingScreen;
+    private bool pendingHold, holdRecognized;
+
+    // Board moves: two-finger gestures and drag panning.
+    private readonly Dictionary<uint, Vector2> touches = [];
+    private bool gesture;
+    private Vector2 gestureCenter;
+    private float gestureDistance;
+    private uint? panPointer;
+    private Vector2 panLast;
+
+    public void ResetView()
+    {
+        offset = Vector2.Zero;
+        Zoom = 1;
+        OnViewChanged();
+    }
+
+    /// <summary>Zooms by <paramref name="factor"/> keeping the world point under <paramref name="screen"/> in place.</summary>
+    public void ZoomAt(Vector2 screen, float factor)
+    {
+        float zoom = Math.Clamp(Zoom * factor, MinZoom, MaxZoom);
+        var world = ToWorld(screen);
+        Zoom = zoom;
+        offset = screen - world * zoom;
+        OnViewChanged();
+    }
+
+    public void ZoomBy(float factor) => ZoomAt(new Vector2((float)View.ActualWidth / 2, (float)View.ActualHeight / 2), factor);
+
+    public void PanBy(Vector2 delta)
+    {
+        offset += delta;
+        OnViewChanged();
+    }
+
+    /// <summary>Fits all board content into the window (or resets the view when the board is empty).</summary>
+    public void FitContent()
+    {
+        if (ContentBounds() is not { } bounds || View.ActualWidth < 1 || View.ActualHeight < 1)
+        {
+            ResetView();
+            return;
+        }
+
+        const float margin = 48;
+        float zoom = (float)Math.Min((View.ActualWidth - margin * 2) / Math.Max(1, bounds.Width), (View.ActualHeight - margin * 2) / Math.Max(1, bounds.Height));
+        Zoom = Math.Clamp(Math.Min(zoom, 1), MinZoom, MaxZoom);
+        var center = new Vector2((float)(bounds.X + bounds.Width / 2), (float)(bounds.Y + bounds.Height / 2));
+        offset = new Vector2((float)View.ActualWidth / 2, (float)View.ActualHeight / 2) - center * Zoom;
+        OnViewChanged();
+    }
+
+    private void OnViewChanged()
+    {
+        View.Invalidate();
+        ViewChanged?.Invoke();
+    }
+
+    private Rect? ContentBounds()
+    {
+        Rect? result = null;
+        void Add(Rect r) => result = result is { } a ? Union(a, r) : r;
+        foreach (var stroke in strokes) Add(StrokeBounds(stroke));
+        foreach (var shape in shapes) Add(shape.Bounds);
+        foreach (var picture in pictures) Add(picture.Bounds);
+        return result;
+    }
+
+    private static Rect Union(Rect a, Rect b)
+    {
+        double left = Math.Min(a.Left, b.Left), top = Math.Min(a.Top, b.Top);
+        return new Rect(left, top, Math.Max(a.Right, b.Right) - left, Math.Max(a.Bottom, b.Bottom) - top);
+    }
+
+    private void AttachViewInput()
+    {
+        View.PointerPressed += (_, args) =>
+        {
+            var point = args.GetCurrentPoint(View);
+            var screen = AsVector(point.Position);
+            if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
+            {
+                touches[args.Pointer.PointerId] = screen;
+                if (touches.Count == 2)
+                {
+                    BeginGesture();
+                    View.CapturePointer(args.Pointer);
+                    args.Handled = true;
+                    return;
+                }
+
+                if (gesture) { args.Handled = true; return; }
+            }
+
+            if (pointer.HasValue || panPointer.HasValue) return;
+            if (point.Properties.IsMiddleButtonPressed || Tool == PanTool)
+            {
+                panPointer = args.Pointer.PointerId;
+                panLast = screen;
+                View.CapturePointer(args.Pointer);
+                args.Handled = true;
+                return;
+            }
+
+            pointer = args.Pointer.PointerId;
+            View.CapturePointer(args.Pointer);
+            pendingScreen = screen;
+            pendingPoint = ToWorld(screen);
+            holdRecognized = false;
+            // Touch and mouse: a still hold opens the tool palette; a pen starts drawing at once.
+            pendingHold = args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
+            if (pendingHold) holdTimer.Start();
+            else Begin(pendingPoint);
+            args.Handled = true;
+        };
+
+        View.PointerMoved += (_, args) =>
+        {
+            uint id = args.Pointer.PointerId;
+            if (touches.ContainsKey(id))
+            {
+                touches[id] = AsVector(args.GetCurrentPoint(View).Position);
+                if (gesture)
+                {
+                    UpdateGesture();
+                    args.Handled = true;
+                    return;
+                }
+            }
+
+            if (panPointer == id)
+            {
+                var screen = AsVector(args.GetCurrentPoint(View).Position);
+                PanBy(screen - panLast);
+                panLast = screen;
+                args.Handled = true;
+                return;
+            }
+
+            if (pointer != id) return;
+            foreach (var point in args.GetIntermediatePoints(View).Reverse())
+            {
+                var screen = AsVector(point.Position);
+                if (pendingHold && Vector2.Distance(screen, pendingScreen) > 10)
+                {
+                    pendingHold = false;
+                    holdTimer.Stop();
+                    Begin(pendingPoint);
+                }
+
+                if (!pendingHold && !holdRecognized) Move(ToWorld(screen));
+            }
+
+            args.Handled = true;
+        };
+
+        View.PointerReleased += (_, args) =>
+        {
+            uint id = args.Pointer.PointerId;
+            bool wasGesture = gesture;
+            ReleaseTouch(id);
+            if (panPointer == id)
+            {
+                panPointer = null;
+                View.ReleasePointerCapture(args.Pointer);
+                args.Handled = true;
+                return;
+            }
+
+            if (wasGesture || pointer != id) return;
+            holdTimer.Stop();
+            bool showTools = holdRecognized;
+            if (pendingHold) Begin(pendingPoint);
+            pendingHold = holdRecognized = false;
+            End();
+            View.ReleasePointerCapture(args.Pointer);
+            pointer = null;
+            if (showTools) ToolsRequested?.Invoke();
+            args.Handled = true;
+        };
+
+        View.PointerCanceled += (_, args) => CancelPointer(args.Pointer.PointerId);
+        View.PointerCaptureLost += (_, args) => CancelPointer(args.Pointer.PointerId);
+
+        View.PointerWheelChanged += (_, args) =>
+        {
+            var point = args.GetCurrentPoint(View);
+            int delta = point.Properties.MouseWheelDelta;
+            if (delta == 0) return;
+            bool control = (args.KeyModifiers & VirtualKeyModifiers.Control) != 0;
+            bool shift = (args.KeyModifiers & VirtualKeyModifiers.Shift) != 0;
+            if (control) ZoomAt(AsVector(point.Position), MathF.Pow(1.1f, delta / 120f));
+            else if (shift || point.Properties.IsHorizontalMouseWheel) PanBy(new Vector2(point.Properties.IsHorizontalMouseWheel ? -delta : delta, 0));
+            else PanBy(new Vector2(0, delta));
+            args.Handled = true;
+        };
+    }
+
+    private void BeginGesture()
+    {
+        // The first finger may already have started a stroke: a two-finger touch is a board move instead.
+        holdTimer.Stop();
+        pendingHold = holdRecognized = false;
+        CancelStroke();
+        End();
+        pointer = null;
+        gesture = true;
+        (gestureCenter, gestureDistance) = TouchCenter();
+    }
+
+    private void UpdateGesture()
+    {
+        if (touches.Count < 2) return;
+        var (center, distance) = TouchCenter();
+        if (gestureDistance > 1 && distance > 1) ZoomAt(gestureCenter, distance / gestureDistance);
+        PanBy(center - gestureCenter);
+        gestureCenter = center;
+        gestureDistance = distance;
+    }
+
+    private (Vector2 Center, float Distance) TouchCenter()
+    {
+        var points = touches.Values.Take(2).ToArray();
+        return ((points[0] + points[1]) / 2, Vector2.Distance(points[0], points[1]));
+    }
+
+    private void ReleaseTouch(uint id)
+    {
+        if (!touches.Remove(id)) return;
+        if (touches.Count < 2 && gesture)
+        {
+            // Lifting fingers ends the gesture; the remaining finger must not start drawing.
+            if (touches.Count == 0) gesture = false;
+            else (gestureCenter, gestureDistance) = (touches.Values.First(), 0);
+        }
+    }
+
+    private void CancelPointer(uint id)
+    {
+        ReleaseTouch(id);
+        if (panPointer == id) panPointer = null;
+        if (pointer != id) return;
+        holdTimer.Stop();
+        pendingHold = holdRecognized = false;
+        End();
+        pointer = null;
+    }
+
+    /// <summary>Grid, lines or dots in world space, so they move and zoom with the board.</summary>
+    private void DrawPattern(CanvasDrawingSession drawing)
+    {
+        if (Pattern == PatternNone || PatternSpacing * Zoom < 8 || View.ActualWidth < 1) return;
+        bool light = Background.R * .299 + Background.G * .587 + Background.B * .114 > 140;
+        var color = light ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(46, 255, 255, 255);
+        var topLeft = ToWorld(Vector2.Zero);
+        var bottomRight = ToWorld(new Vector2((float)View.ActualWidth, (float)View.ActualHeight));
+        float startX = MathF.Floor(topLeft.X / PatternSpacing) * PatternSpacing;
+        float startY = MathF.Floor(topLeft.Y / PatternSpacing) * PatternSpacing;
+        float width = 1 / Zoom;
+
+        if (Pattern == PatternDots)
+        {
+            float radius = 1.6f / Zoom;
+            for (float x = startX; x <= bottomRight.X; x += PatternSpacing)
+                for (float y = startY; y <= bottomRight.Y; y += PatternSpacing)
+                    drawing.FillCircle(x, y, radius, color);
+            return;
+        }
+
+        for (float y = startY; y <= bottomRight.Y; y += PatternSpacing)
+            drawing.DrawLine(topLeft.X, y, bottomRight.X, y, color, width);
+        if (Pattern == PatternGrid)
+        {
+            for (float x = startX; x <= bottomRight.X; x += PatternSpacing)
+                drawing.DrawLine(x, topLeft.Y, x, bottomRight.Y, color, width);
+        }
+    }
+}

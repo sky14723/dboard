@@ -137,6 +137,7 @@ public sealed partial class MainWindow : Window
                 exportBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkImageAsync();};Root.KeyboardAccelerators.Add(exportBoard);
                 var saveAsBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.S,Modifiers=VirtualKeyModifiers.Control|VirtualKeyModifiers.Shift};
                 saveAsBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkDocumentAsync(true);};Root.KeyboardAccelerators.Add(saveAsBoard);
+                AddBoardViewAccelerators();
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
                 {
                     Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
@@ -268,6 +269,7 @@ public sealed partial class MainWindow : Window
         Root.SizeChanged+=(_,_)=>UpdatePaletteLayout();
         Root.Loaded+=(_,_)=>{UpdatePaletteLayout();if(Root.XamlRoot is {} root) root.Changed+=(_,_)=>UpdatePaletteLayout();};
         ink.ToolsRequested += ShowInkPalette;
+        ink.HistoryChanged += RefreshHistoryButtons;
         Body.Padding = new Thickness(0);
         Grid.SetRow(Body,1);
         Grid.SetRowSpan(Body,2);
@@ -294,6 +296,8 @@ public sealed partial class MainWindow : Window
         ink.PenStyle = marker ? 0 : selectedPenStyle;
         ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? 12 : penWidths[activePen];
         ink.EraserSize = selectedEraserSize switch { 0 => 14, 2 => 58, _ => 30 };
+        ink.EraseWholeStrokes = eraseWholeStrokes;
+        ink.ShapeRecognition = shapeRecognition;
         RefreshInkPalette();
     }
 
@@ -326,6 +330,8 @@ public sealed partial class MainWindow : Window
             SetBoardFullScreen(false);
             normalBounds=new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
         }
+        // The transparent board draws in screen coordinates: show the board unmoved and unzoomed.
+        ink.ResetView();
         overlay = new OverlayWindow(ink, AppWindow);
         overlay.CommandSelected += ExecuteOverlayCommand;
         overlay.PaletteRequested += ShowInkPalette;

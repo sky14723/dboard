@@ -30,6 +30,8 @@ public sealed partial class MainWindow
             }
             if(key?.GetValue("Palette") is string[] palette)
                 foreach(var text in palette.Take(14)) if(uint.TryParse(text,System.Globalization.NumberStyles.HexNumber,null,out var value)) savedInkColors.Add(FromColorValue(value));
+            eraseWholeStrokes=key?.GetValue("EraseWholeStrokes") is int whole && whole!=0;
+            shapeRecognition=key?.GetValue("StraightenShapes") is int straighten && straighten!=0;
             selectedPenColor=penColors[activePen];
         }
         catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
@@ -40,6 +42,8 @@ public sealed partial class MainWindow
         {
             using var key=Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
             for(int i=0;i<3;i++) {key.SetValue("PenColor"+i,ColorValue(PenColor(i)).ToString("X8"));key.SetValue("PenWidth"+i,penWidths[i].ToString(System.Globalization.CultureInfo.InvariantCulture));}
+            key.SetValue("EraseWholeStrokes",eraseWholeStrokes?1:0,RegistryValueKind.DWord);
+            key.SetValue("StraightenShapes",shapeRecognition?1:0,RegistryValueKind.DWord);
             key.SetValue("Palette",savedInkColors.Select(c=>ColorValue(c).ToString("X8")).ToArray(),RegistryValueKind.MultiString);
         }
         catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
