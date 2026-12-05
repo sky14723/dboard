@@ -97,6 +97,8 @@ internal sealed class TrayHost : IDisposable
             launcher.ModeSelected += OpenMode;
             launcher.Closed += (_, _) => launcher = null;
         }
+        Appearance.ApplyCurrent(launcher);
+        launcher.AppWindow.Show();
         launcher.Activate();
     }
 
@@ -126,7 +128,7 @@ internal sealed class TrayHost : IDisposable
         if (closing || showingCrash) return;
         if (activeMode == mode) { RevealActiveMode(); return; }
         if (!ConcealActiveMode()) return;
-        launcher?.Close();
+        launcher?.AppWindow.Hide();
         if (workers.TryGetValue(mode, out var old) && old.Process.HasExited) HandleExit(mode, old);
         if (!workers.ContainsKey(mode))
         {
@@ -190,7 +192,11 @@ internal sealed class TrayHost : IDisposable
         closing = true;
         revealTimer.Stop();
         stop.Cancel();
-        launcher?.Close();
+        if (launcher is not null)
+        {
+            launcher.AllowClose = true;
+            launcher.Close();
+        }
         app.Shutdown();
     }
 

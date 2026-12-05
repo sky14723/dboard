@@ -5,6 +5,7 @@ namespace DBoard;
 public sealed partial class LauncherWindow : Window
 {
     private bool ready;
+    internal bool AllowClose { get; set; }
     internal event Action<BoardMode>? ModeSelected;
     public LauncherWindow()
     {
@@ -16,6 +17,14 @@ public sealed partial class LauncherWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
+        // WinUI exits when its last XAML Window closes. Keep this window alive while
+        // the native tray is running, including when the user dismisses the launcher.
+        AppWindow.Closing += (_, args) =>
+        {
+            if (AllowClose) return;
+            args.Cancel = true;
+            AppWindow.Hide();
+        };
         Subtitle.Text = Texts.Get("ChooseMode");
         KeyboardButton.Content = Texts.Get("Keyboard");
         TouchButton.Content = Texts.Get("Touch");
