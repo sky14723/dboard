@@ -90,7 +90,7 @@ try {
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
         [DBoardWindowProbe]::ContextMenu([DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')))
         Wait-For { [DBoardWindowProbe]::FindClass($touch.Id,'#32768') -ne [IntPtr]::Zero } 'Transparent board context menu did not open.'
-        [DBoardWindowProbe]::SelectMenu($closeOverlay)
+        [DBoardWindowProbe]::SelectMenu($touch.Id,$closeOverlay)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -eq [IntPtr]::Zero } 'Overlay menu did not return to blackboard or close.'
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }

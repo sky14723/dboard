@@ -66,11 +66,22 @@ public static class DBoardWindowProbe
         keybd_event(0x10,0,2,UIntPtr.Zero); keybd_event(0x11,0,2,UIntPtr.Zero);
     }
     public static void ContextMenu(IntPtr hwnd) => PostMessage(hwnd,0x007b,hwnd,new IntPtr(-1));
-    public static void SelectMenu(bool last)
+    [StructLayout(LayoutKind.Sequential)] private struct MenuRect { public int Left,Top,Right,Bottom; }
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd,uint message,IntPtr wParam,IntPtr lParam);
+    [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr owner,IntPtr menu,uint index,out MenuRect rect);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags,uint x,uint y,uint data,UIntPtr extra);
+    public static void SelectMenu(int pid,bool last)
     {
-        byte key=last?(byte)0x23:(byte)0x24;
-        keybd_event(key,0,0,UIntPtr.Zero); keybd_event(key,0,2,UIntPtr.Zero);
-        keybd_event(0x0d,0,0,UIntPtr.Zero); keybd_event(0x0d,0,2,UIntPtr.Zero);
+        var popup=FindClass(pid,"#32768");
+        var menu=SendMessage(popup,0x01e1,IntPtr.Zero,IntPtr.Zero); // MN_GETHMENU
+        int count=GetMenuItemCount(menu);
+        MenuRect rect;
+        if(count<=0 || !GetMenuItemRect(IntPtr.Zero,menu,last?(uint)(count-1):0,out rect))
+            throw new InvalidOperationException("Could not locate the native popup menu item.");
+        SetCursorPos((rect.Left+rect.Right)/2,(rect.Top+rect.Bottom)/2);
+        mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero);
     }
     [DllImport("kernel32.dll",SetLastError=true)] private static extern bool GetExitCodeProcess(IntPtr process,out uint code);
     public static uint ExitCode(IntPtr process)
