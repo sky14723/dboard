@@ -134,7 +134,9 @@ try {
     $inkPreferences=Get-ItemProperty 'HKCU:/Software/DBoard/Ink'
     if($inkPreferences.PenColor0 -ne 'FF4169E1' -or @($inkPreferences.Palette) -notcontains 'FF4169E1') {throw 'Selected pen color or custom palette was not persisted.'}
     for($i=0;$i -lt 4 -and [DBoardWindowProbe]::HasPopup($touch.Id);$i++) {[DBoardWindowProbe]::Key($boardWindow,0x1b)}
+    Start-Sleep -Milliseconds 300
     if(-not [DBoardWindowProbe]::IsFullScreen($boardWindow)) {[DBoardWindowProbe]::Key($boardWindow,0x7a)}
+    Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Full screen did not resume after dismissing color flyouts.'
     'Responsive picture/text/shape tools, text editing, ruler/protractor and custom palette UI passed.'
     # Import through the real Windows picker and verify the resulting PNG pixels.
     Add-Type -AssemblyName System.Drawing
@@ -194,7 +196,7 @@ try {
     if ($roundtrip.Strokes.Count -ne 3 -or $roundtrip.Strokes[0].Width -ne 7 -or $roundtrip.Strokes[0].Style -ne 1 -or $roundtrip.Strokes[0].Color -ne 4278255360 -or $roundtrip.Strokes[0].Points[1].X -ne 200 -or $roundtrip.Strokes[2].PenKind -ne 2) { throw 'Stroke coordinates, width, color or pen style changed on reopen.' }
     if ($roundtrip.Shapes.Count -ne 6 -or $roundtrip.Shapes[0].Bounds.Width -ne 180 -or $roundtrip.Shapes[0].FillStart -ne 4294901760 -or -not $roundtrip.Shapes[0].FillGradient -or -not $roundtrip.Shapes[0].StrokeGradient -or $roundtrip.Shapes[4].Text -ne 'Lesson note') { throw 'Shape geometry, note text or gradient settings changed on reopen.' }
     if ($roundtrip.Pictures.Count -ne 1) { throw 'Embedded picture did not survive loading without the original file.' }
-    'Editable project, embedded picture, four shapes, gradient fills/outlines and stroke data round-trip passed.'
+    'Editable project, embedded picture, six shapes/text objects, three pen kinds, gradients and stroke data round-trip passed.'
     foreach ($backgroundIndex in 0,1,2,-1) {
         $closeOverlay = $backgroundIndex -eq -1
         $boardWindow = [DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2])
