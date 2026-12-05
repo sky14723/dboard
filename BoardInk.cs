@@ -5,6 +5,9 @@ using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI;
 using Microsoft.UI.Xaml.Input;
 using Windows.UI;
+using Windows.Foundation;
+using Microsoft.UI.Dispatching;
+using Windows.Devices.Input;
 
 namespace DBoard;
 
@@ -14,6 +17,14 @@ internal sealed class BoardInk : IDisposable
     private readonly List<Stroke> strokes = [];
     private Stroke? current;
     private uint? pointer;
+    private sealed class Picture(CanvasBitmap bitmap,Rect bounds)
+    {
+        public CanvasBitmap Bitmap { get; } = bitmap;
+        public Rect Bounds { get; set; } = bounds;
+    }
+    private readonly List<Picture> pictures = [];
+    private Picture? selectedPicture;
+    private Vector2? pictureDragPoint;
     public CanvasControl View { get; } = new();
     public Color Color { get; set; } = Colors.White;
     public Color Background { get; set; } = Windows.UI.Color.FromArgb(255,27,32,34);
@@ -23,41 +34,67 @@ internal sealed class BoardInk : IDisposable
     public int PenStyle { get; set; }
     public bool Dirty { get; set; }
     public event Action? Changed;
+    public event Action? ToolsRequested;
+    private readonly DispatcherQueueTimer holdTimer;
+    private Vector2 pendingPoint;
+    private bool pendingHold,holdRecognized;
 
     public BoardInk()
     {
+        holdTimer=DispatcherQueue.GetForCurrentThread().CreateTimer();
+        holdTimer.Interval=TimeSpan.FromMilliseconds(650);holdTimer.IsRepeating=false;
+        holdTimer.Tick+=(_,_)=>{if(pendingHold){pendingHold=false;holdRecognized=true;}};
         View.ClearColor = Background;
-        View.Draw += (_, args) => Draw(args.DrawingSession, false);
+        View.Draw += (_, args) => Draw(args.DrawingSession, false, false, true);
         View.PointerPressed += (_, args) =>
         {
             if (pointer.HasValue) return;
             pointer = args.Pointer.PointerId;
             View.CapturePointer(args.Pointer);
             var p = args.GetCurrentPoint(View).Position;
-            Begin(new Vector2((float)p.X,(float)p.Y));
+            pendingPoint=new Vector2((float)p.X,(float)p.Y);
+            holdRecognized=false;
+            pendingHold=args.Pointer.PointerDeviceType!=PointerDeviceType.Pen;
+            if(pendingHold) holdTimer.Start();else Begin(pendingPoint);
             args.Handled = true;
         };
         View.PointerMoved += (_, args) =>
         {
             if (pointer != args.Pointer.PointerId) return;
             foreach (var point in args.GetIntermediatePoints(View).Reverse())
-                Move(new Vector2((float)point.Position.X,(float)point.Position.Y));
+            {
+                var position=new Vector2((float)point.Position.X,(float)point.Position.Y);
+                if(pendingHold && Vector2.Distance(position,pendingPoint)>10) {pendingHold=false;holdTimer.Stop();Begin(pendingPoint);}
+                if(!pendingHold && !holdRecognized) Move(position);
+            }
             args.Handled = true;
         };
         View.PointerReleased += (_, args) =>
         {
             if (pointer != args.Pointer.PointerId) return;
+            holdTimer.Stop();
+            bool showTools=holdRecognized;
+            if(pendingHold) Begin(pendingPoint);
+            pendingHold=holdRecognized=false;
             End();
             View.ReleasePointerCapture(args.Pointer);
             pointer = null;
+            if(showTools) ToolsRequested?.Invoke();
             args.Handled = true;
         };
-        View.PointerCanceled += (_, _) => { End(); pointer = null; };
-        View.PointerCaptureLost += (_, _) => { End(); pointer = null; };
+        View.PointerCanceled += (_, _) => { holdTimer.Stop();pendingHold=holdRecognized=false;End(); pointer = null; };
+        View.PointerCaptureLost += (_, _) => { holdTimer.Stop();pendingHold=holdRecognized=false;End(); pointer = null; };
     }
 
     public void Begin(Vector2 point)
     {
+        if (Tool == 3)
+        {
+            selectedPicture=pictures.LastOrDefault(p=>p.Bounds.Contains(new Point(point.X,point.Y)));
+            pictureDragPoint=selectedPicture is null?null:point;
+            Invalidate();
+            return;
+        }
         if (Tool == 2) { Erase(point); return; }
         current = new Stroke([point],Color,Width,PenStyle,Tool == 1);
         strokes.Add(current);
@@ -66,13 +103,52 @@ internal sealed class BoardInk : IDisposable
 
     public void Move(Vector2 point)
     {
+        if (Tool==3)
+        {
+            if(selectedPicture is not null && pictureDragPoint is {} previous)
+            {
+                var delta=point-previous;
+                if(delta.LengthSquared()>.01f)
+                {
+                    var rect=selectedPicture.Bounds;
+                    selectedPicture.Bounds=new Rect(rect.X+delta.X,rect.Y+delta.Y,rect.Width,rect.Height);
+                    pictureDragPoint=point;
+                    Touch();
+                }
+            }
+            return;
+        }
         if (Tool == 2) { Erase(point); return; }
         if (current is null) return;
         if (Vector2.DistanceSquared(current.Points[^1],point) < .25f) return;
         current.Points.Add(point);
         Touch();
     }
-    public void End() => current = null;
+    public void End() {current = null;pictureDragPoint=null;}
+
+    public async Task InsertPictureAsync(string path,float width,float height)
+    {
+        var bitmap=await CanvasBitmap.LoadAsync(CanvasDevice.GetSharedDevice(),path);
+        double factor=Math.Min(1,Math.Min(Math.Max(100,width)*.65/bitmap.Size.Width,Math.Max(100,height)*.65/bitmap.Size.Height));
+        double w=bitmap.Size.Width*factor,h=bitmap.Size.Height*factor;
+        var picture=new Picture(bitmap,new Rect(Math.Max(0,(width-w)/2),Math.Max(0,(height-h)/2),w,h));
+        pictures.Add(picture);selectedPicture=picture;Tool=3;Touch();
+    }
+
+    public void ScaleSelectedPicture(double factor)
+    {
+        if(selectedPicture is null) return;
+        var rect=selectedPicture.Bounds;
+        double w=Math.Clamp(rect.Width*factor,16,16384),h=w*rect.Height/rect.Width;
+        selectedPicture.Bounds=new Rect(rect.X+(rect.Width-w)/2,rect.Y+(rect.Height-h)/2,w,h);
+        Touch();
+    }
+
+    public void DeleteSelectedPicture()
+    {
+        if(selectedPicture is null) return;
+        pictures.Remove(selectedPicture);selectedPicture.Bitmap.Dispose();selectedPicture=null;Touch();
+    }
     public void Invalidate() { View.Invalidate(); Changed?.Invoke(); }
     private void Touch() { Dirty = true; Invalidate(); }
 
@@ -114,11 +190,12 @@ internal sealed class BoardInk : IDisposable
         return Vector2.Distance(point,a+ab*t);
     }
 
-    public void Draw(CanvasDrawingSession drawing, bool transparent, bool captureInput = false)
+    public void Draw(CanvasDrawingSession drawing, bool transparent, bool captureInput = false, bool showSelection = false)
     {
         drawing.Clear(transparent
             ? captureInput ? Windows.UI.Color.FromArgb(1, 0, 0, 0) : Colors.Transparent
             : Background);
+        foreach(var picture in pictures) drawing.DrawImage(picture.Bitmap,picture.Bounds);
         foreach (var stroke in strokes)
         {
             var color = stroke.Marker ? Windows.UI.Color.FromArgb(96,stroke.Color.R,stroke.Color.G,stroke.Color.B) : stroke.Color;
@@ -136,6 +213,8 @@ internal sealed class BoardInk : IDisposable
             using var geometry = CanvasGeometry.CreatePath(builder);
             drawing.DrawGeometry(geometry,color,stroke.Width,style);
         }
+        if(showSelection && Tool==3 && selectedPicture is not null)
+            drawing.DrawRectangle(selectedPicture.Bounds,Colors.DodgerBlue,2);
     }
 
     public async Task SaveAsync(string path, bool transparent, float? width = null, float? height = null, float dpi = 96)
@@ -146,5 +225,5 @@ internal sealed class BoardInk : IDisposable
         await target.SaveAsync(path,CanvasBitmapFileFormat.Png);
     }
 
-    public void Dispose() { View.RemoveFromVisualTree(); strokes.Clear(); }
+    public void Dispose() { holdTimer.Stop();View.RemoveFromVisualTree(); strokes.Clear();foreach(var picture in pictures)picture.Bitmap.Dispose();pictures.Clear(); }
 }

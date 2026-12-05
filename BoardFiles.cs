@@ -12,6 +12,25 @@ public sealed partial class MainWindow
     private string keyboardCleanText = "";
     private bool fileBusy;
 
+    private async Task InsertPictureAsync()
+    {
+        if(ink is null || fileBusy) return;
+        fileBusy=true;
+        overlay?.Hide();
+        try
+        {
+            var picker=new FileOpenPicker(AppWindow.Id);
+            foreach(var extension in new[]{".png",".jpg",".jpeg",".bmp",".gif",".tif",".tiff"}) picker.FileTypeFilter.Add(extension);
+            var file=await picker.PickSingleFileAsync();
+            if(file is null) return;
+            await ink.InsertPictureAsync(file.Path,overlay?.Width??(float)ink.View.ActualWidth,overlay?.Height??(float)ink.View.ActualHeight);
+            selectedInkTool=3;
+            ChangeInkTool();
+        }
+        catch(Exception error) {await ShowErrorAsync(Texts.Format("BoardFileError",error.Message));}
+        finally {fileBusy=false;overlay?.Show();Activate();}
+    }
+
     private void TrackKeyboardEdit()
     {
         keyboardBoard!.Document.GetText(TextGetOptions.None,out var text);

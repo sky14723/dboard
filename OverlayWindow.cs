@@ -101,7 +101,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
     private void Render()
     {
         if (disposed) return;
-        using (var session = target.CreateDrawingSession()) ink.Draw(session,true,true);
+        using (var session = target.CreateDrawingSession()) ink.Draw(session,true,true,true);
         // Reuse a native buffer rather than allocate a full-screen managed byte[] per pen frame.
         target.GetPixelBytes(pixelBuffer);
         CopyBuffer(pixelBuffer, pixels);

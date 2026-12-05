@@ -34,6 +34,9 @@ public sealed partial class MainWindow : Window
     private bool revealed;
     private bool closeConfirmed;
     private bool closeDialogOpen;
+    private bool boardFullScreen;
+    private bool restoreBoardFullScreen;
+    private RectInt32 windowedBoardBounds;
 
     internal MainWindow(BoardMode mode)
     {
@@ -112,8 +115,12 @@ public sealed partial class MainWindow : Window
             escape.Invoked += (_, e) =>
             {
                 if (overlay is not null && overlay.PassThrough) { TogglePointer(); e.Handled = true; }
+                else if (boardFullScreen) { SetBoardFullScreen(false); e.Handled = true; }
             };
             Root.KeyboardAccelerators.Add(escape);
+            var fullScreen = new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.F11};
+            fullScreen.Invoked += (_, e) => { if(overlay is null) SetBoardFullScreen(!boardFullScreen); e.Handled=true; };
+            Root.KeyboardAccelerators.Add(fullScreen);
             if (mode == BoardMode.Touch)
             {
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
@@ -154,7 +161,7 @@ public sealed partial class MainWindow : Window
         Activate();
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
-        if (mode == BoardMode.Touch) ApplyBackground();
+        if (mode == BoardMode.Touch) { SetBoardFullScreen(true); ApplyBackground(); }
         if (mode == BoardMode.Camera) StartCameraMode();
         return true;
     }
@@ -239,6 +246,7 @@ public sealed partial class MainWindow : Window
     private void BuildInk()
     {
         ink = new BoardInk();
+        ink.ToolsRequested += ShowInkPalette;
         Body.Padding = new Thickness(0);
         Body.Children.Add(ink.View);
         inkPaletteHost = CreateInkPalette();
@@ -269,7 +277,7 @@ public sealed partial class MainWindow : Window
     {
         if (ink is null) return;
         bool white = boardBackgroundMode == 1;
-        ink.Background = white ? Colors.White : Color.FromArgb(255,27,32,34);
+        ink.Background = white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
         if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
         if (boardBackgroundMode == 2) EnterOverlay();
         else ExitOverlay();
@@ -281,6 +289,12 @@ public sealed partial class MainWindow : Window
     {
         if (overlay is not null || ink is null) return;
         normalBounds = new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        restoreBoardFullScreen=boardFullScreen;
+        if(boardFullScreen)
+        {
+            SetBoardFullScreen(false);
+            normalBounds=new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        }
         overlay = new OverlayWindow(ink, AppWindow);
         overlay.CommandSelected += ExecuteOverlayCommand;
         overlay.PaletteRequested += ShowInkPalette;
@@ -303,6 +317,7 @@ public sealed partial class MainWindow : Window
 
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
         AppWindow.MoveAndResize(normalBounds);
+        if(restoreBoardFullScreen) {restoreBoardFullScreen=false;SetBoardFullScreen(true);}
     }
 
     private void TogglePointer()
@@ -321,6 +336,7 @@ public sealed partial class MainWindow : Window
         else if (command == 4) { AppWindow.Show(); Activate(); ShowInkPalette(); }
         else if (command == 5) Close();
         else if (command == 6) _ = SaveInkImageAsync();
+        else if (command == 7) SetBoardBackground(3);
         else if (command >= 100 && command < 103) selectedInkTool = command - 100;
         else if (command >= 200 && command < 204) { selectedPenStyle = command - 200; selectedInkTool = 0; }
         else if (command >= 300 && command < 306) { selectedPenColor = command - 300; selectedInkTool = 0; }
@@ -328,6 +344,18 @@ public sealed partial class MainWindow : Window
         else if (command >= 500 && command < 503) { selectedEraserSize = command - 500; selectedInkTool = 2; }
         penColors[activePen] = selectedPenColor;
         ChangeInkTool();
+    }
+
+    private void SetBoardFullScreen(bool enabled)
+    {
+        if(overlay is not null) return;
+        if(boardFullScreen==enabled) return;
+        if(enabled) windowedBoardBounds=new RectInt32(AppWindow.Position.X,AppWindow.Position.Y,AppWindow.Size.Width,AppWindow.Size.Height);
+        boardFullScreen=enabled;
+        AppWindow.SetPresenter(enabled?AppWindowPresenterKind.FullScreen:AppWindowPresenterKind.Overlapped);
+        if(!enabled && windowedBoardBounds.Width>0) AppWindow.MoveAndResize(windowedBoardBounds);
+        TitleBar.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
+        Root.RowDefinitions[0].Height=new GridLength(enabled?0:40);
     }
 
     private async Task ShowErrorAsync(string message)

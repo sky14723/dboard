@@ -35,7 +35,7 @@
   "Yellow": "Yellow",
   "Pink": "Pink",
   "SkyBlue": "Sky blue",
-  "Blackboard": "Blackboard",
+  "Blackboard": "Black board",
   "Whiteboard": "Whiteboard",
   "Transparent": "Transparent",
   "Pen": "Pen",
@@ -116,5 +116,12 @@
   "StrokeWidth": "Thickness",
   "Purple": "Purple",
   "BoardOptions": "Board options",
-  "InkTools": "Drawing tools"
+  "InkTools": "Drawing tools",
+  "EnlargePicture": "Enlarge selected picture",
+  "FullScreen": "Full screen (F11)",
+  "InsertPicture": "Insert picture",
+  "Greenboard": "Green board",
+  "DeletePicture": "Delete selected picture",
+  "SelectMove": "Select and move",
+  "ShrinkPicture": "Shrink selected picture"
 }

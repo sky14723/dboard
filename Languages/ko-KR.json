@@ -35,7 +35,7 @@
   "Yellow": "노랑",
   "Pink": "분홍",
   "SkyBlue": "하늘",
-  "Blackboard": "블랙보드",
+  "Blackboard": "검정 칠판",
   "Whiteboard": "화이트보드",
   "Transparent": "투명",
   "Pen": "펜",
@@ -116,5 +116,12 @@
   "StrokeWidth": "굵기",
   "Purple": "보라",
   "BoardOptions": "판서 옵션",
-  "InkTools": "판서 도구"
+  "InkTools": "판서 도구",
+  "EnlargePicture": "선택한 그림 확대",
+  "FullScreen": "전체 화면 (F11)",
+  "InsertPicture": "그림 넣기",
+  "Greenboard": "녹색 칠판",
+  "DeletePicture": "선택한 그림 삭제",
+  "SelectMove": "선택 · 이동",
+  "ShrinkPicture": "선택한 그림 축소"
 }

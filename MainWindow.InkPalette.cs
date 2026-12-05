@@ -29,15 +29,13 @@ public sealed partial class MainWindow
             int captured=slot;
             var button=PaletteButton(Texts.Get("Pen")+" "+(slot+1));
             paletteButtons.Add((button,0,slot));
-            var settings=new Flyout {Content=CreateToolSettings(0,slot)};
-            FlyoutBase.SetAttachedFlyout(button,settings);
             button.Click += (_,_) =>
             {
                 bool same=selectedInkTool==0 && activePen==captured && !(overlay?.PassThrough??false);
                 activePen=captured; selectedInkTool=0; selectedPenColor=penColors[captured];
                 if(overlay?.PassThrough==true) TogglePointer();
                 ChangeInkTool();
-                if(same) FlyoutBase.ShowAttachedFlyout(button);
+                if(same) ShowToolSettings(button,0,captured);
             };
             row.Children.Add(button);
         }
@@ -46,27 +44,26 @@ public sealed partial class MainWindow
             int captured=tool;
             var button=PaletteButton(Texts.Get(tool==1?"Marker":"Eraser"));
             paletteButtons.Add((button,tool,0));
-            FlyoutBase.SetAttachedFlyout(button,new Flyout {Content=CreateToolSettings(tool,0)});
             button.Click += (_,_) =>
             {
                 bool same=selectedInkTool==captured && !(overlay?.PassThrough??false);
                 selectedInkTool=captured;
                 if(overlay?.PassThrough==true) TogglePointer();
                 ChangeInkTool();
-                if(same) FlyoutBase.ShowAttachedFlyout(button);
+                if(same) ShowToolSettings(button,captured,0);
             };
             row.Children.Add(button);
         }
         row.Children.Add(new Border {Width=1,Margin=new Thickness(4,8,4,8),Background=new SolidColorBrush(Colors.Gray),Opacity=.25});
-        var pointer=PaletteButton(Texts.Get("Interact"));
+        var pointer=PaletteButton(Texts.Get("SelectMove"));
         pointer.Content=new FontIcon {Glyph="\uE7C9",FontSize=22};
         paletteButtons.Add((pointer,3,0));
-        pointer.Click += (_,_)=>TogglePointer();
+        pointer.Click += (_,_)=>{selectedInkTool=3;if(overlay?.PassThrough==true) TogglePointer();ChangeInkTool();};
         row.Children.Add(pointer);
         var more=PaletteButton(Texts.Get("BoardOptions"));
         more.Content=new FontIcon {Glyph="\uE712",FontSize=22};
         var menu=new MenuFlyout();
-        foreach(var choice in new[]{("Blackboard",0),("Whiteboard",1),("Transparent",2)})
+        foreach(var choice in new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
             var item=new MenuFlyoutItem {Text=Texts.Get(choice.Item1)};
             int value=choice.Item2;
@@ -74,9 +71,25 @@ public sealed partial class MainWindow
             menu.Items.Add(item);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
+        var fullscreen=new MenuFlyoutItem {Text=Texts.Get("FullScreen"),Icon=new FontIcon {Glyph="\uE740"}};
+        fullscreen.Click+=(_,_)=>{palettePopup?.Hide();SetBoardFullScreen(!boardFullScreen);};
+        menu.Items.Add(fullscreen);
         var save=new MenuFlyoutItem {Text=Texts.Get("SaveImage"),Icon=new FontIcon {Glyph="\uE74E"}};
         save.Click+=(_,_)=>{palettePopup?.Hide(); _=SaveInkImageAsync();};
         menu.Items.Add(save);
+        var picture=new MenuFlyoutItem {Text=Texts.Get("InsertPicture"),Icon=new FontIcon {Glyph="\uEB9F"}};
+        picture.Click+=(_,_)=>{palettePopup?.Hide();_=InsertPictureAsync();};
+        menu.Items.Add(picture);
+        foreach(var option in new[]{("EnlargePicture",1.2),("ShrinkPicture",1/1.2),("DeletePicture",0.0)})
+        {
+            double factor=option.Item2;
+            var item=new MenuFlyoutItem {Text=Texts.Get(option.Item1)};
+            item.Click+=(_,_)=>{if(factor==0) ink!.DeleteSelectedPicture();else ink!.ScaleSelectedPicture(factor);};
+            menu.Items.Add(item);
+        }
+        var interact=new MenuFlyoutItem {Text=Texts.Get("Interact")};
+        interact.Click+=(_,_)=>TogglePointer();
+        menu.Items.Add(interact);
         more.Flyout=menu;
         row.Children.Add(more);
         var close=PaletteButton(Texts.Get("CloseBoard"));
@@ -90,6 +103,12 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(card,Texts.Get("InkTools"));
         RefreshInkPalette();
         return card;
+    }
+
+    private void ShowToolSettings(Button button,int tool,int slot)
+    {
+        FlyoutBase.SetAttachedFlyout(button,new Flyout {Content=CreateToolSettings(tool,slot),ShouldConstrainToRootBounds=false});
+        FlyoutBase.ShowAttachedFlyout(button);
     }
 
     private static Button PaletteButton(string label)
@@ -187,10 +206,9 @@ public sealed partial class MainWindow
         }
         foreach(var entry in paletteButtons)
         {
-            bool selected=entry.Tool==3 ? overlay?.PassThrough==true :
-                selectedInkTool==entry.Tool && (entry.Tool!=0 || activePen==entry.Slot) && !(overlay?.PassThrough??false);
+            bool selected=selectedInkTool==entry.Tool && (entry.Tool!=0 || activePen==entry.Slot) && !(overlay?.PassThrough??false);
             entry.Button.BorderBrush=new SolidColorBrush(selected?Colors.DodgerBlue:Colors.Transparent);
-            if(entry.Tool==3) {entry.Button.IsEnabled=overlay is not null;continue;}
+            if(entry.Tool==3) continue;
             Color[] markers=[Colors.Gold,Colors.LimeGreen,Colors.HotPink,Colors.DeepSkyBlue];
             var color=entry.Tool==0?colors[penColors[entry.Slot]]:entry.Tool==1?markers[selectedMarkerColor]:Colors.LightPink;
             entry.Button.Content=ToolIcon(entry.Tool,color);
@@ -218,7 +236,7 @@ public sealed partial class MainWindow
             if(tool==1) Rect(6,5,16,9,color,1);
             else
             {
-                var tip=new Shape.Polygon {Fill=new SolidColorBrush(color),
+                var tip=new Shape.Polygon {Fill=new SolidColorBrush(color),Stroke=new SolidColorBrush(Colors.Gray),StrokeThickness=.6,
                     Points=new PointCollection {new Point(14,1),new Point(8,14),new Point(20,14)}};
                 canvas.Children.Add(tip);
             }
@@ -229,6 +247,8 @@ public sealed partial class MainWindow
 
     private void ShowInkPalette()
     {
+        AppWindow.Show();
+        Activate();
         palettePopup ??= new Flyout {Content=CreateInkPalette(),ShouldConstrainToRootBounds=false};
         palettePopup.ShowAt(inkPaletteHost!);
     }

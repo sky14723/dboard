@@ -53,6 +53,7 @@ internal sealed unsafe partial class OverlayWindow
         {
             AppendMenuW(menu,0,1,Texts.Get("Blackboard"));
             AppendMenuW(menu,0,2,Texts.Get("Whiteboard"));
+            AppendMenuW(menu,0,7,Texts.Get("Greenboard"));
             AppendMenuW(menu,0,3,Texts.Get(passThrough ? "BackToDrawing" : "Interact"));
             AppendMenuW(menu,0x800,0,null);
             AddSubmenu(menu,"InkTool",100,new[]{"Pen","Marker","Eraser"},ink.Tool);
