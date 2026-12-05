@@ -62,7 +62,7 @@ public sealed partial class MainWindow
         row.Children.Add(pointer);
         var more=PaletteButton(Texts.Get("BoardOptions"));
         more.Content=new FontIcon {Glyph="\uE712",FontSize=22};
-        var menu=new MenuFlyout();
+        var menu=new MenuFlyout {ShouldConstrainToRootBounds=false};
         foreach(var choice in new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
             var item=new MenuFlyoutItem {Text=Texts.Get(choice.Item1)};
@@ -90,6 +90,12 @@ public sealed partial class MainWindow
         var interact=new MenuFlyoutItem {Text=Texts.Get("Interact")};
         interact.Click+=(_,_)=>TogglePointer();
         menu.Items.Add(interact);
+        menu.Opening+=(_,_)=>
+        {
+            fullscreen.IsEnabled=overlay is null;
+            interact.IsEnabled=overlay is not null;
+            interact.Text=Texts.Get(overlay?.PassThrough==true?"BackToDrawing":"Interact");
+        };
         more.Flyout=menu;
         row.Children.Add(more);
         var close=PaletteButton(Texts.Get("CloseBoard"));
