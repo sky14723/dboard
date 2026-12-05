@@ -3,12 +3,16 @@ $ErrorActionPreference = 'Stop'
 $appExe = Join-Path (Resolve-Path -LiteralPath $AppDirectory).Path 'DBoard.exe'
 $baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
 $started = [Collections.Generic.List[int]]::new()
+$english = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/en-US.json') -Raw | ConvertFrom-Json
+$korean = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/ko-KR.json') -Raw | ConvertFrom-Json
+$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera)}
 function Wait-For([scriptblock]$Condition, [string]$Message) {
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
     do {
         if (& $Condition) { return }
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $deadline)
+    Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object Id,MainWindowTitle,Responding | Format-Table | Out-Host
     throw $Message
 }
 function Send-Mode([byte]$Mode) {
@@ -42,7 +46,7 @@ try {
         $modePids[$mode] = $new.Id
         Wait-For {
             $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
-            $p -and $p.MainWindowHandle -ne 0
+            $p -and $p.MainWindowHandle -ne 0 -and @($names[$mode] | Where-Object { $p.MainWindowTitle.Contains($_) }).Count -gt 0
         } "Mode $mode did not reveal a native window."
         $p = Get-Process -Id $modePids[$mode]
         "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
@@ -52,7 +56,7 @@ try {
         Send-Mode $mode
         Wait-For {
             $p = Get-Process -Id $modePids[$mode] -ErrorAction SilentlyContinue
-            $p -and $p.MainWindowHandle -ne 0
+            $p -and $p.MainWindowHandle -ne 0 -and @($names[$mode] | Where-Object { $p.MainWindowTitle.Contains($_) }).Count -gt 0
         } "Mode $mode did not reopen."
         if (@(Get-Process DBoard | Where-Object Id -NotIn $baseline).Count -ne 4) {
             throw 'Switching mode created a duplicate process or a worker exited unexpectedly.'

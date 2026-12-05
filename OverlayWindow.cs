@@ -119,7 +119,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         try
         {
             var id = new Guid("905A0FEF-BC53-11DF-8C49-001E4FC686DA"); // IBufferByteAccess
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(abi, ref id, out access));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(abi, in id, out access));
             var method = (delegate* unmanaged[Stdcall]<nint, byte**, int>)(*(nint**)access)[3];
             byte* source = null;
             Marshal.ThrowExceptionForHR(method(access, &source));
