@@ -121,7 +121,7 @@ public sealed partial class MainWindow
                 if (data is not null)
                 {
                     data.Steps ??= [];
-                    data.Scores = data.Scores is { Count: >= 1 and <= 8 } ? data.Scores : [0, 0, 0, 0];
+                    data.Scores = data.Scores is { Count: >= 1 and <= MaxGroups } ? data.Scores : [0, 0, 0, 0];
                     data.Week = data.Week is { Count: 5 } && data.Week.All(d => d is not null) ? data.Week : [[], [], [], [], []];
                     data.PeriodStarts ??= [];
                     data.Current = Math.Clamp(data.Current, 0, Math.Max(0, data.Steps.Count - 1));
@@ -271,7 +271,7 @@ public sealed partial class MainWindow
     private Grid BuildDashboard()
     {
         // No page title: the class, subject and period sit at the goal card's top right, so the cards get the room.
-        var view = Layout(2, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto);
+        var view = Layout(2, GridLength.Auto, new GridLength(1.1, GridUnitType.Star), new GridLength(1, GridUnitType.Star), GridLength.Auto);
         view.Width = 1600;
         view.Height = 900;
         view.Padding = new Thickness(8);
@@ -320,14 +320,14 @@ public sealed partial class MainWindow
 
     private Border BuildRingTimer()
     {
-        const double size = 300, thickness = 20;
+        const double size = 250, thickness = 18;
         var ring = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
         ring.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ClassAccentSoft), StrokeThickness = thickness });
         var arc = new Microsoft.UI.Xaml.Shapes.Path { Stroke = classAccent, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         ring.Children.Add(arc);
         var full = new Ellipse { Stroke = classAccent, StrokeThickness = thickness };
         ring.Children.Add(full);
-        var time = Label("", 76, true);
+        var time = Label("", 66, true);
         time.HorizontalAlignment = HorizontalAlignment.Center;
         time.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(time, "DashboardTime");
@@ -347,10 +347,11 @@ public sealed partial class MainWindow
         side.Children.Add(Label(Texts.Get("NowActivity"), 18, brush: classTextSecondary));
         side.Children.Add(activity);
         side.Children.Add(buttons);
-        var content = new Grid { ColumnSpacing = 32, VerticalAlignment = VerticalAlignment.Center };
+        var content = new Grid { ColumnSpacing = 32 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         content.ColumnDefinitions.Add(new ColumnDefinition());
-        content.Children.Add(ring);
+        // Shrinks when a two-line goal leaves less height.
+        content.Children.Add(new Viewbox { Child = ring, StretchDirection = StretchDirection.DownOnly });
         Grid.SetColumn(side, 1);
         content.Children.Add(side);
 
@@ -359,7 +360,7 @@ public sealed partial class MainWindow
             double fraction = classTimer!.Fraction;
             bool done = classTimer.Done;
             time.Text = done ? Texts.Get("TimerDone") : classTimer.TimeText;
-            time.FontSize = done ? 48 : 76;
+            time.FontSize = done ? 42 : 66;
             AutomationProperties.SetName(time, time.Text);
             Brush color = done ? new SolidColorBrush(Color.FromArgb(255, 176, 42, 42)) : classAccent;
             arc.Stroke = full.Stroke = color;
@@ -425,9 +426,12 @@ public sealed partial class MainWindow
         ClassroomChanged();
     }
 
+    /// <summary>Some schools have up to 12 groups; past 6 the groups wrap onto a second row.</summary>
+    private const int MaxGroups = 12;
+
     private Border BuildScores()
     {
-        var row = new Grid { ColumnSpacing = 12 };
+        var row = new Grid { ColumnSpacing = 12, RowSpacing = 10 };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         actions.Children.Add(SmallButton("", Texts.Get("FewerGroups"), "GroupFewer", () => ResizeGroups(-1)));
         actions.Children.Add(SmallButton("", Texts.Get("MoreGroups"), "GroupMore", () => ResizeGroups(1)));
@@ -436,20 +440,25 @@ public sealed partial class MainWindow
         {
             row.Children.Clear();
             row.ColumnDefinitions.Clear();
-            for (int i = 0; i < classroom.Scores.Count; i++)
+            row.RowDefinitions.Clear();
+            int count = classroom.Scores.Count, lines = count > 6 ? 2 : 1, perLine = (count + lines - 1) / lines;
+            for (int c = 0; c < perLine; c++) row.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int r = 0; r < lines; r++) row.RowDefinitions.Add(new RowDefinition());
+            for (int i = 0; i < count; i++)
             {
                 int group = i;
-                row.ColumnDefinitions.Add(new ColumnDefinition());
-                var name = Label(Texts.Format("GroupName", i + 1), 18);
+                var name = Label(Texts.Format("GroupName", i + 1), lines > 1 ? 22 : 26, true);
                 name.HorizontalAlignment = HorizontalAlignment.Center;
-                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), 44, true, classAccent);
+                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), lines > 1 ? 56 : 96, true, classAccent);
+                score.LineHeight = lines > 1 ? 60 : 100;
+                score.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
                 score.HorizontalAlignment = HorizontalAlignment.Center;
-                var face = new StackPanel { Spacing = 0 };
+                var face = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
                 face.Children.Add(name);
                 face.Children.Add(score);
                 // Tap the group to add a point; the small button takes one away.
-                var add = new Button { Content = face, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
-                    Padding = new Thickness(8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(ClassAccentSoft) };
+                var add = new Button { Content = face, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(ClassAccentSoft) };
                 AutomationProperties.SetName(add, Texts.Format("GroupAddPoint", i + 1, classroom.Scores[i]));
                 AutomationProperties.SetAutomationId(add, $"GroupAdd{i + 1}");
                 add.Click += (_, _) => { classroom.Scores[group] = Math.Min(999, classroom.Scores[group] + 1); ClassroomChanged(); };
@@ -462,7 +471,8 @@ public sealed partial class MainWindow
                 var cell = new Grid();
                 cell.Children.Add(add);
                 cell.Children.Add(subtract);
-                Grid.SetColumn(cell, i);
+                Grid.SetColumn(cell, i % perLine);
+                Grid.SetRow(cell, i / perLine);
                 row.Children.Add(cell);
             }
         };
@@ -471,7 +481,7 @@ public sealed partial class MainWindow
 
     private void ResizeGroups(int delta)
     {
-        int count = Math.Clamp(classroom.Scores.Count + delta, 1, 8);
+        int count = Math.Clamp(classroom.Scores.Count + delta, 1, MaxGroups);
         while (classroom.Scores.Count < count) classroom.Scores.Add(0);
         while (classroom.Scores.Count > count) classroom.Scores.RemoveAt(classroom.Scores.Count - 1);
         ClassroomChanged();

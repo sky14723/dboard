@@ -386,8 +386,10 @@ try {
     Invoke-AppUi $classroomApp.Id 'DashboardNextStep' 'Invoke'
     Invoke-AppUi $classroomApp.Id 'GroupAdd1' 'Invoke'
     Invoke-AppUi $classroomApp.Id 'GroupAdd1' 'Invoke'
+    foreach ($n in 1..8) { Invoke-AppUi $classroomApp.Id 'GroupMore' 'Invoke' }
+    Invoke-AppUi $classroomApp.Id 'GroupAdd12'
     Wait-For {
-        try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Current -eq 1 -and $c.Scores[0] -eq 2 } catch { $false }
+        try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Current -eq 1 -and $c.Scores[0] -eq 2 -and $c.Scores.Count -eq 12 } catch { $false }
     } 'The dashboard did not keep the lesson step and group score.'
     $classroomWindow = [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5])
     Start-Sleep -Milliseconds 500
