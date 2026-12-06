@@ -49,6 +49,7 @@ public sealed partial class MainWindow
 
     private ClassroomData classroom = new();
     private Grid? dashboardView, waitingView;
+    private Viewbox? dashboardBox, waitingBox;
     private ClassTimer? classTimer;
     private DispatcherQueueTimer? clockTick;
     private AppBarToggleButton? dashboardButton, waitingButton;
@@ -75,8 +76,10 @@ public sealed partial class MainWindow
         dashboardView = BuildDashboard();
         waitingView = BuildWaiting();
         var host = new Grid();
-        host.Children.Add(Scaled(dashboardView));
-        host.Children.Add(Scaled(waitingView));
+        dashboardBox = Scaled(dashboardView);
+        waitingBox = Scaled(waitingView);
+        host.Children.Add(dashboardBox);
+        host.Children.Add(waitingBox);
         Body.Children.Add(host);
 
         clockTick = DispatcherQueue.CreateTimer();
@@ -91,11 +94,12 @@ public sealed partial class MainWindow
 
     private void ShowClassroomView(bool waiting)
     {
-        if (dashboardView is null || waitingView is null) return;
+        if (dashboardBox is null || waitingBox is null) return;
         classroom.Waiting = waiting;
         SaveClassroom();
-        dashboardView!.Parent.SetValue(UIElement.VisibilityProperty, waiting ? Visibility.Collapsed : Visibility.Visible);
-        waitingView!.Parent.SetValue(UIElement.VisibilityProperty, waiting ? Visibility.Visible : Visibility.Collapsed);
+        // A Viewbox child's Parent is not the Viewbox in WinUI, so the boxes are kept themselves.
+        dashboardBox.Visibility = waiting ? Visibility.Collapsed : Visibility.Visible;
+        waitingBox.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
         dashboardButton!.IsChecked = !waiting;
         waitingButton!.IsChecked = waiting;
         if (waiting) { RefreshWaiting(); clockTick?.Start(); }
