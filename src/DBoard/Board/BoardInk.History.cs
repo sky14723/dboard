@@ -12,7 +12,8 @@ internal sealed partial class BoardInk
 {
     private const int HistoryLimit = 100;
 
-    private sealed record Snapshot(Stroke[] Strokes, BoardShape[] Shapes, (CanvasBitmap Bitmap, Rect Bounds)[] Pictures);
+    /// <summary>Board content at one moment (also one lesson page's ink).</summary>
+    internal sealed record Snapshot(Stroke[] Strokes, BoardShape[] Shapes, (CanvasBitmap Bitmap, Rect Bounds)[] Pictures);
 
     private readonly List<Snapshot> undo = [];
     private readonly List<Snapshot> redo = [];
@@ -24,7 +25,7 @@ internal sealed partial class BoardInk
     public bool CanRedo => redo.Count > 0;
     public event Action? HistoryChanged;
 
-    private Snapshot Capture() => new(
+    internal Snapshot Capture() => new(
         strokes.ToArray(),
         shapes.Select(shape => shape.Clone()).ToArray(),
         pictures.Select(picture => (picture.Bitmap, picture.Bounds)).ToArray());

@@ -69,7 +69,7 @@ internal sealed partial class BoardInk : IDisposable
     {
         if (BeginGuideInteraction(point)) return;
         if (Tool == SelectTool) { BeginSelection(point); return; }
-        if (Tool == PanTool) return;
+        if (Tool == PanTool || OutsidePage(point)) return;
         if (Tool == EraserTool)
         {
             eraseCheckpointPending = true;
@@ -233,9 +233,14 @@ internal sealed partial class BoardInk : IDisposable
 
         try
         {
-            foreach (var picture in pictures) drawing.DrawImage(picture.Bitmap, picture.Bounds);
-            DrawShapes(drawing);
-            foreach (var stroke in strokes) DrawStroke(drawing, stroke);
+            if (!transparent) DrawPage(drawing);
+            // On a lesson page the ink stays on the page.
+            using (PageBounds is { } page && !transparent ? drawing.CreateLayer(1f, page) : null)
+            {
+                foreach (var picture in pictures) drawing.DrawImage(picture.Bitmap, picture.Bounds);
+                DrawShapes(drawing);
+                foreach (var stroke in strokes) DrawStroke(drawing, stroke);
+            }
             if (showSelection)
             {
                 DrawSelection(drawing);

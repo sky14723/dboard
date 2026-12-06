@@ -226,5 +226,15 @@
   "CloseCamera": "Close camera",
   "TimerSeconds": "{0} s",
   "TimerAddSecond": "Add 1 second",
-  "TimerSubtractSecond": "Subtract 1 second"
+  "TimerSubtractSecond": "Subtract 1 second",
+  "Lesson": "Lesson viewer",
+  "LessonEmpty": "Open a PDF or pictures with Open files.",
+  "OpenLesson": "Open files",
+  "PreviousPage": "Previous",
+  "NextPage": "Next",
+  "FitPage": "Fit page",
+  "LessonFile": "DBoard lesson",
+  "PageNumber": "Page {0}",
+  "TimerLarge": "Large",
+  "TimerSmall": "Small"
 }

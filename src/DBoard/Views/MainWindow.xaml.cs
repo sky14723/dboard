@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         TitleBar.Loaded += (_, _) => UpdateInsets();
-        AppWindow.Changed += (_, _) => {UpdateInsets();if(mode==BoardMode.Touch) UpdatePaletteLayout();};
+        AppWindow.Changed += (_, _) => {UpdateInsets();if(InkMode) UpdatePaletteLayout();};
         AppWindow.Resize(new SizeInt32(1180, 760));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new SolidColorBrush(Colors.Transparent);
@@ -65,9 +65,10 @@ public sealed partial class MainWindow : Window
 
         if (mode == BoardMode.Keyboard) BuildKeyboard();
         else if (mode == BoardMode.Touch) BuildInk();
+        else if (mode == BoardMode.Lesson) BuildLesson();
         else BuildCamera();
         ready = true;
-        Root.ActualThemeChanged += (_,_) => { if (mode == BoardMode.Touch) RefreshInkPalette(); };
+        Root.ActualThemeChanged += (_,_) => { if (InkMode) RefreshInkPalette(); };
 
         AppWindow.Closing += async (_, args) =>
         {
@@ -124,7 +125,7 @@ public sealed partial class MainWindow : Window
             var fullScreen = new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.F11};
             fullScreen.Invoked += (_, e) => { if(overlay is null) SetBoardFullScreen(!boardFullScreen); e.Handled=true; };
             Root.KeyboardAccelerators.Add(fullScreen);
-            if (mode == BoardMode.Touch)
+            if (InkMode)
             {
                 var insertPicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.I, Modifiers=VirtualKeyModifiers.Control };
                 insertPicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await InsertPictureAsync();};
@@ -139,6 +140,7 @@ public sealed partial class MainWindow : Window
                 var saveAsBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.S,Modifiers=VirtualKeyModifiers.Control|VirtualKeyModifiers.Shift};
                 saveAsBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkDocumentAsync(true);};Root.KeyboardAccelerators.Add(saveAsBoard);
                 AddBoardViewAccelerators();
+                if (mode == BoardMode.Lesson) return;
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
                 {
                     Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
@@ -153,6 +155,9 @@ public sealed partial class MainWindow : Window
             }
         };
     }
+
+    /// <summary>Modes drawn with the board's pens: the digital board and the lesson viewer.</summary>
+    private bool InkMode => mode is BoardMode.Touch or BoardMode.Lesson;
 
     private void UpdateInsets()
     {
@@ -186,6 +191,7 @@ public sealed partial class MainWindow : Window
         windowActivated = true;
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
+        if (mode == BoardMode.Lesson) ApplyBackground();
         if (mode == BoardMode.Touch)
         {
             if(!boardPresentationInitialized) {boardPresentationInitialized=true;SetBoardFullScreen(true);}
@@ -325,7 +331,7 @@ public sealed partial class MainWindow : Window
     {
         if (ink is null) return;
         bool white = boardBackgroundMode == 1;
-        ink.Background = white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
+        ink.Background = mode == BoardMode.Lesson ? Color.FromArgb(255,232,234,237) : white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
         if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
         if (boardBackgroundMode == 2) EnterOverlay();
         else ExitOverlay();

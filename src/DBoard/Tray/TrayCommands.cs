@@ -6,17 +6,19 @@ using System.Security.Principal;
 
 namespace DBoard;
 
-internal enum BoardMode : byte { Keyboard = 1, Touch, Camera }
+internal enum BoardMode : byte { Keyboard = 1, Touch, Camera, Lesson }
 
 internal static class BoardModes
 {
     public static string GetWindowTitle(BoardMode mode) => $"DBoard · {GetTitle(mode)}";
+    public static string TimerWindowTitle => $"DBoard · {Texts.Get("Timer")}";
 
     public static string GetTitle(BoardMode mode) => mode switch
     {
         BoardMode.Keyboard => Texts.Get("Keyboard"),
         BoardMode.Touch => Texts.Get("Touch"),
         BoardMode.Camera => Texts.Get("Camera"),
+        BoardMode.Lesson => Texts.Get("Lesson"),
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 

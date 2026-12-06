@@ -226,5 +226,15 @@
   "CloseCamera": "실물화상기 닫기",
   "TimerSeconds": "{0}초",
   "TimerAddSecond": "1초 더하기",
-  "TimerSubtractSecond": "1초 빼기"
+  "TimerSubtractSecond": "1초 빼기",
+  "Lesson": "수업자료 뷰어",
+  "LessonEmpty": "자료 열기로 PDF나 그림을 불러오세요.",
+  "OpenLesson": "자료 열기",
+  "PreviousPage": "이전",
+  "NextPage": "다음",
+  "FitPage": "쪽 맞춤",
+  "LessonFile": "DBoard 수업자료",
+  "PageNumber": "{0}쪽",
+  "TimerLarge": "크게 보기",
+  "TimerSmall": "작게 보기"
 }

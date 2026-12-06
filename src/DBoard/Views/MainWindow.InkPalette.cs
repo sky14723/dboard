@@ -94,7 +94,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(cameraItem,popup?"BoardCameraPopupMenu":"BoardCameraMenu");
         cameraItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenCameraBesideAsync();};menu.Items.Add(cameraItem);
         menu.Items.Add(new MenuFlyoutSeparator());
-        foreach(var choice in new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
+        foreach(var choice in mode==BoardMode.Lesson?[]:new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
             var item=new MenuFlyoutItem {Text=Texts.Get(choice.Item1)};
             int value=choice.Item2;
