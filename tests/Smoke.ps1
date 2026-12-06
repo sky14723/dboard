@@ -252,7 +252,7 @@ try {
     Invoke-BoardUi 'BoardCameraMenu' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3]) -ne [IntPtr]::Zero } 'The camera did not open beside the board.'
     $cameraWindow = [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3])
-    if (-not [DBoardWindowProbe]::IsTopMost($cameraWindow)) { throw 'The camera beside the board is not always on top.' }
+    Wait-For { [DBoardWindowProbe]::IsTopMost($cameraWindow) } 'The camera beside the board is not always on top.'
     if ([DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -eq [IntPtr]::Zero) { throw 'Opening the camera beside the board hid the board.' }
     & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $cameraId -AutomationId 'CameraCompactClose' -Action Invoke
     if ($LASTEXITCODE -ne 0) { throw 'Could not close the camera beside the board.' }

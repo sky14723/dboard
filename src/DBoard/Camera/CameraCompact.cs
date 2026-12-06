@@ -37,6 +37,7 @@ public sealed partial class MainWindow
         }
 
         Appearance.ApplyCurrent(this);
+        SetTopMost(true);
         if (!windowActivated)
         {
             // A WinUI window draws its content only after its first activation.
