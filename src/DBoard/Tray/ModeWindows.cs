@@ -41,6 +41,8 @@ internal static unsafe partial class ModeWindows
 
     public static readonly int RevealMessage = RegisterWindowMessage("DBoard.RevealMode.v1");
     public static readonly int ConcealMessage = RegisterWindowMessage("DBoard.ConcealMode.v1");
+    /// <summary>Shows the camera as a small always-on-top window beside the board, without taking focus.</summary>
+    public static readonly int CompactMessage = RegisterWindowMessage("DBoard.CompactMode.v1");
 
     public static nint Find(BoardMode mode, int processId) => Find(BoardModes.GetWindowTitle(mode), processId);
 
@@ -63,6 +65,11 @@ internal static unsafe partial class ModeWindows
     }
 
     public static bool Conceal(nint window) => Send(window, ConcealMessage);
+
+    public static bool Compact(nint window) => Send(window, CompactMessage);
+
+    /// <summary>A visible mode window of any DBoard process (the camera docks beside the board's window).</summary>
+    public static nint FindAny(BoardMode mode) => FindWindow(null, BoardModes.GetWindowTitle(mode));
 
     public static void Close(nint window) => PostMessage(window, 0x0010, 0, 0); // WM_CLOSE
 

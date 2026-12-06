@@ -6,17 +6,19 @@ using System.Security.Principal;
 
 namespace DBoard;
 
-internal enum BoardMode : byte { Keyboard = 1, Touch, Camera }
+internal enum BoardMode : byte { Keyboard = 1, Touch, Camera, Lesson }
 
 internal static class BoardModes
 {
     public static string GetWindowTitle(BoardMode mode) => $"DBoard · {GetTitle(mode)}";
+    public static string TimerWindowTitle => $"DBoard · {Texts.Get("Timer")}";
 
     public static string GetTitle(BoardMode mode) => mode switch
     {
         BoardMode.Keyboard => Texts.Get("Keyboard"),
         BoardMode.Touch => Texts.Get("Touch"),
         BoardMode.Camera => Texts.Get("Camera"),
+        BoardMode.Lesson => Texts.Get("Lesson"),
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 
@@ -35,6 +37,8 @@ internal static partial class TrayCommands
     public const byte OpenUpdate = 0xFF;
     /// <summary>Pipe message for "exit like the tray menu's Exit" ("DBoard.exe --quit", used by the installer).</summary>
     public const byte Quit = 0xFE;
+    /// <summary>Pipe message for "show the document camera as a small window beside the board" (board's camera button).</summary>
+    public const byte CameraBeside = 0xFD;
 
     public static Task<bool> SendAsync(BoardMode? mode) => SendAsync(mode is BoardMode selected ? (byte)selected : (byte)0);
 
@@ -73,7 +77,7 @@ internal static partial class TrayCommands
                 byte[] message = new byte[1];
                 await pipe.ReadExactlyAsync(message, timeout.Token);
                 byte command = message[0];
-                bool valid = command is 0 or OpenUpdate or Quit || Enum.IsDefined((BoardMode)command);
+                bool valid = command is 0 or OpenUpdate or Quit or CameraBeside || Enum.IsDefined((BoardMode)command);
                 if (valid)
                     await dispatch(command);
                 message[0] = valid ? (byte)1 : (byte)0;

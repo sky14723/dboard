@@ -52,6 +52,8 @@ public partial class App : Application
                 QuitTray();
                 return;
             }
+            bool compact = commandLine is [.., CompactArgument];
+            if (compact) commandLine = commandLine[..^1];
             if (commandLine is ["--mode", var value, var owner, var runId] &&
                 BoardModes.TryParse(value, out var mode) && int.TryParse(owner, out var parentId) &&
                 Guid.TryParseExact(runId, "N", out var workerLog))
@@ -70,13 +72,16 @@ public partial class App : Application
                 modeWindow.Closed += (_, _) => parent?.Dispose();
                 ModeWindows.Attach(modeWindow);
                 // Activate the first WinUI window before accepting subsequent tray messages.
-                modeWindow.HandleHostMessage((uint)ModeWindows.RevealMessage);
+                modeWindow.HandleHostMessage((uint)(compact && mode == BoardMode.Camera ? ModeWindows.CompactMessage : ModeWindows.RevealMessage));
                 return;
             }
             StartTray(waitForPrevious: commandLine is [RestartArgument]);
         }
         catch (Exception error) { FatalError(error); }
     }
+
+    /// <summary>Last argument of a camera process started from the board's camera button: start small, beside the board.</summary>
+    internal const string CompactArgument = "--compact";
 
     /// <summary>"DBoard.exe --quit": asks a running tray to exit like its Exit menu (the installer uses it).</summary>
     internal const string QuitArgument = "--quit";

@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     private sealed record PaletteLayout(Border Card,List<Button> Shapes,StackPanel Guides,List<Button> Extras,bool Popup);
     private readonly List<PaletteLayout> paletteLayouts=[];
     // Always-visible buttons, including undo. Optional groups take the room left, in this order:
-    // direct shape buttons, then redo and the move-board tool, then the ruler/protractor buttons.
+    // direct shape buttons, then redo, the move-board tool, the timer and the camera, then the ruler/protractor buttons.
     private const double CompactPaletteWidth=664;
 
     private List<Button> AddDirectShapes(StackPanel row)

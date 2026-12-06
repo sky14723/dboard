@@ -48,7 +48,7 @@ public sealed partial class MainWindow : Window
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         TitleBar.Loaded += (_, _) => UpdateInsets();
-        AppWindow.Changed += (_, _) => {UpdateInsets();if(mode==BoardMode.Touch) UpdatePaletteLayout();};
+        AppWindow.Changed += (_, _) => {UpdateInsets();if(InkMode) UpdatePaletteLayout();};
         AppWindow.Resize(new SizeInt32(1180, 760));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new SolidColorBrush(Colors.Transparent);
@@ -65,9 +65,10 @@ public sealed partial class MainWindow : Window
 
         if (mode == BoardMode.Keyboard) BuildKeyboard();
         else if (mode == BoardMode.Touch) BuildInk();
+        else if (mode == BoardMode.Lesson) BuildLesson();
         else BuildCamera();
         ready = true;
-        Root.ActualThemeChanged += (_,_) => { if (mode == BoardMode.Touch) RefreshInkPalette(); };
+        Root.ActualThemeChanged += (_,_) => { if (InkMode) RefreshInkPalette(); };
 
         AppWindow.Closing += async (_, args) =>
         {
@@ -124,7 +125,7 @@ public sealed partial class MainWindow : Window
             var fullScreen = new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.F11};
             fullScreen.Invoked += (_, e) => { if(overlay is null) SetBoardFullScreen(!boardFullScreen); e.Handled=true; };
             Root.KeyboardAccelerators.Add(fullScreen);
-            if (mode == BoardMode.Touch)
+            if (InkMode)
             {
                 var insertPicture = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key=VirtualKey.I, Modifiers=VirtualKeyModifiers.Control };
                 insertPicture.Invoked += async (_,e)=>{palettePopup?.Hide();e.Handled=true;await InsertPictureAsync();};
@@ -139,6 +140,7 @@ public sealed partial class MainWindow : Window
                 var saveAsBoard=new Microsoft.UI.Xaml.Input.KeyboardAccelerator {Key=VirtualKey.S,Modifiers=VirtualKeyModifiers.Control|VirtualKeyModifiers.Shift};
                 saveAsBoard.Invoked+=async (_,e)=>{e.Handled=true;await SaveInkDocumentAsync(true);};Root.KeyboardAccelerators.Add(saveAsBoard);
                 AddBoardViewAccelerators();
+                if (mode == BoardMode.Lesson) return;
                 var transparent = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
                 {
                     Key = VirtualKey.F11, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift
@@ -154,6 +156,9 @@ public sealed partial class MainWindow : Window
         };
     }
 
+    /// <summary>Modes drawn with the board's pens: the digital board and the lesson viewer.</summary>
+    private bool InkMode => mode is BoardMode.Touch or BoardMode.Lesson;
+
     private void UpdateInsets()
     {
         TitleText.Margin = new Thickness(16 + AppWindow.TitleBar.LeftInset, 0, Math.Max(140, AppWindow.TitleBar.RightInset), 0);
@@ -163,20 +168,36 @@ public sealed partial class MainWindow : Window
     {
         if (message == ModeWindows.ConcealMessage)
         {
+            EndCameraCompact();
             LeaveCameraMode();
             ExitOverlay();
             AppWindow.Hide();
             revealed = false;
             return true;
         }
+        if (message == ModeWindows.CompactMessage)
+        {
+            if (mode != BoardMode.Camera) return false;
+            ShowCameraBeside();
+            return true;
+        }
         if (message != ModeWindows.RevealMessage) return false;
+        if (cameraCompact) { LeaveCameraCompact(); return true; }
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
         AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
         Activate();
+        windowActivated = true;
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
+        if (mode == BoardMode.Lesson)
+        {
+            // Lessons are shown on the big screen: start maximized, the page as large as possible.
+            if (!boardPresentationInitialized && AppWindow.Presenter is OverlappedPresenter lessonPresenter) lessonPresenter.Maximize();
+            boardPresentationInitialized = true;
+            ApplyBackground();
+        }
         if (mode == BoardMode.Touch)
         {
             if(!boardPresentationInitialized) {boardPresentationInitialized=true;SetBoardFullScreen(true);}
@@ -233,6 +254,8 @@ public sealed partial class MainWindow : Window
         AddButton("Italic", "\uE8DB", () => FormatSelection(f => f.Italic = f.Italic == FormatEffect.On ? FormatEffect.Off : FormatEffect.On));
         AddButton("Underline", "\uE8DC", () => FormatSelection(f => f.Underline = f.Underline == UnderlineType.None ? UnderlineType.Single : UnderlineType.None));
         AddPicker("TextColor", ColorNames(), 0, picker => FormatSelection(f => f.ForegroundColor = colors[picker.SelectedIndex]));
+        Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        AutomationProperties.SetAutomationId(AddButton("Timer", "\uE916", ToggleTimer), "KeyboardTimerTool");
         keyboardBoard = new RichEditBox
         {
             FontSize = 48, Padding = new Thickness(24), BorderThickness = new Thickness(0),
@@ -314,7 +337,7 @@ public sealed partial class MainWindow : Window
     {
         if (ink is null) return;
         bool white = boardBackgroundMode == 1;
-        ink.Background = white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
+        ink.Background = mode == BoardMode.Lesson ? Color.FromArgb(255,232,234,237) : white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
         if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
         if (boardBackgroundMode == 2) EnterOverlay();
         else ExitOverlay();
@@ -339,6 +362,7 @@ public sealed partial class MainWindow : Window
         overlay.PaletteRequested += ShowInkPalette;
         ToolTipService.SetToolTip(inkPaletteHost, Texts.Get("OverlayMenuHint"));
         Body.Visibility = Visibility.Collapsed;
+        SyncTimerWithOverlay();
         RefreshInkPalette();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
         ResizeOverlayToolbar();
@@ -352,6 +376,7 @@ public sealed partial class MainWindow : Window
         overlay.Dispose();
         overlay = null;
         Body.Visibility = Visibility.Visible;
+        SyncTimerWithOverlay();
         RefreshInkPalette();
 
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;

@@ -18,6 +18,10 @@ internal sealed class TrayHost : IDisposable
     private BoardMode? activeMode;
     private bool closing;
     private bool showingCrash;
+    // The camera shown as a small window beside the board (not the active mode).
+    private bool cameraBeside;
+    private int cameraBesideAttempts;
+    private readonly DispatcherQueueTimer cameraBesideTimer;
 
     public TrayHost(App app)
     {
@@ -25,6 +29,9 @@ internal sealed class TrayHost : IDisposable
         revealTimer = app.Queue.CreateTimer();
         revealTimer.Interval = TimeSpan.FromMilliseconds(70);
         revealTimer.Tick += (_, _) => RevealActiveMode();
+        cameraBesideTimer = app.Queue.CreateTimer();
+        cameraBesideTimer.Interval = TimeSpan.FromMilliseconds(70);
+        cameraBesideTimer.Tick += (_, _) => ShowCameraBeside();
         icon = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"), "DBoard");
         icon.Activated += ShowLauncher;
         icon.MenuItems = () => new (string? Text, bool Enabled, Action? Action)[]
@@ -34,6 +41,8 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Keyboard"), true, () => OpenMode(BoardMode.Keyboard)),
             (Texts.Get("Touch"), true, () => OpenMode(BoardMode.Touch)),
             (Texts.Get("Camera"), true, () => OpenMode(BoardMode.Camera)),
+            (Texts.Get("Lesson"), true, () => OpenMode(BoardMode.Lesson)),
+            (Texts.Get("Timer"), true, TimerWindow.Open),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
         };
@@ -74,6 +83,7 @@ internal sealed class TrayHost : IDisposable
                     {
                         if (command == TrayCommands.OpenUpdate) Update.UpdateWindow.Open();
                         else if (command == TrayCommands.Quit) _ = ExitAsync();
+                        else if (command == TrayCommands.CameraBeside) OpenCameraBeside();
                         else if (command != 0) OpenMode((BoardMode)command);
                         else if (activeMode.HasValue) RevealActiveMode();
                         else ShowLauncher();
@@ -113,6 +123,14 @@ internal sealed class TrayHost : IDisposable
             var handle = ModeWindows.Find(mode, worker.Process.Id);
             if (handle != 0 && !ModeWindows.Conceal(handle)) return false;
         }
+        // The small camera belongs to the board: it leaves with it.
+        if (cameraBeside && workers.TryGetValue(BoardMode.Camera, out var camera) && !camera.Process.HasExited)
+        {
+            var handle = ModeWindows.Find(BoardMode.Camera, camera.Process.Id);
+            if (handle != 0) ModeWindows.Conceal(handle);
+        }
+        cameraBeside = false;
+        cameraBesideTimer.Stop();
         activeMode = null;
         revealTimer.Stop();
         return true;
@@ -131,30 +149,59 @@ internal sealed class TrayHost : IDisposable
     {
         if (closing || showingCrash) return;
         if (activeMode == mode) { RevealActiveMode(); return; }
+        // Opening the camera in full from its small window: it grows, it isn't closed first.
+        if (mode == BoardMode.Camera) { cameraBeside = false; cameraBesideTimer.Stop(); }
         if (!ConcealActiveMode()) return;
         launcher?.AppWindow.Hide();
-        if (workers.TryGetValue(mode, out var old) && old.Process.HasExited) HandleExit(mode, old);
-        if (!workers.ContainsKey(mode))
-        {
-            var id = Guid.NewGuid();
-            try
-            {
-                var process = AppProcess.Start("--mode", mode.ToString(), Environment.ProcessId.ToString(CultureInfo.InvariantCulture), id.ToString("N"))
-                    ?? throw new InvalidOperationException(Texts.Get("CannotStartProcess"));
-                var worker = new Worker(process, id);
-                workers.Add(mode, worker);
-                process.Exited += (_, _) => app.Queue.TryEnqueue(() => HandleExit(mode, worker));
-                process.EnableRaisingEvents = true;
-            }
-            catch (Exception error)
-            {
-                CrashLog.Append(id, BoardModes.GetTitle(mode), error.ToString());
-                ShowCrash(new CrashInfo(mode, null, 1, id));
-                return;
-            }
-        }
+        if (!EnsureWorker(mode)) return;
         activeMode = mode;
         RevealActiveMode();
+    }
+
+    /// <summary>Starts the mode's process if it isn't running. <paramref name="compact"/> starts the camera small.</summary>
+    private bool EnsureWorker(BoardMode mode, bool compact = false)
+    {
+        if (workers.TryGetValue(mode, out var old) && old.Process.HasExited) HandleExit(mode, old);
+        if (workers.ContainsKey(mode)) return true;
+        var id = Guid.NewGuid();
+        try
+        {
+            string[] args = ["--mode", mode.ToString(), Environment.ProcessId.ToString(CultureInfo.InvariantCulture), id.ToString("N")];
+            var process = AppProcess.Start(compact ? [.. args, App.CompactArgument] : args)
+                ?? throw new InvalidOperationException(Texts.Get("CannotStartProcess"));
+            var worker = new Worker(process, id);
+            workers.Add(mode, worker);
+            process.Exited += (_, _) => app.Queue.TryEnqueue(() => HandleExit(mode, worker));
+            process.EnableRaisingEvents = true;
+            return true;
+        }
+        catch (Exception error)
+        {
+            CrashLog.Append(id, BoardModes.GetTitle(mode), error.ToString());
+            ShowCrash(new CrashInfo(mode, null, 1, id));
+            return false;
+        }
+    }
+
+    /// <summary>The board's camera button: the camera opens as a small window beside the board, which stays open.</summary>
+    private void OpenCameraBeside()
+    {
+        if (closing || showingCrash) return;
+        if (activeMode == BoardMode.Camera) { RevealActiveMode(); return; }
+        if (!EnsureWorker(BoardMode.Camera, compact: true)) return;
+        cameraBeside = true;
+        cameraBesideAttempts = 0;
+        ShowCameraBeside();
+    }
+
+    private void ShowCameraBeside()
+    {
+        if (!cameraBeside || !workers.TryGetValue(BoardMode.Camera, out var worker) || worker.Process.HasExited)
+        { cameraBesideTimer.Stop(); return; }
+        var handle = ModeWindows.Find(BoardMode.Camera, worker.Process.Id);
+        // A new camera process shows itself small; an existing one is asked to. Give a slow start 10 s.
+        if ((handle != 0 && ModeWindows.Compact(handle)) || ++cameraBesideAttempts > 140) cameraBesideTimer.Stop();
+        else cameraBesideTimer.Start();
     }
 
     private void HandleExit(BoardMode mode, Worker worker)
@@ -162,6 +209,7 @@ internal sealed class TrayHost : IDisposable
         if (closing || !workers.TryGetValue(mode, out var current) || current != worker) return;
         workers.Remove(mode);
         if (activeMode == mode) { activeMode = null; revealTimer.Stop(); }
+        if (mode == BoardMode.Camera) { cameraBeside = false; cameraBesideTimer.Stop(); }
         var crash = new CrashInfo(mode, worker.Process.Id, worker.Process.ExitCode, worker.LogId);
         worker.Process.Dispose();
         if (crash.ExitCode == 0) return;

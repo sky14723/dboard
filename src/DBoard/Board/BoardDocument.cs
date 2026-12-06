@@ -56,18 +56,25 @@ internal sealed partial class BoardInk
 
     public async Task SaveDocumentAsync(string path,int background,float width,float height)
     {
+        using var archive=ZipFile.Open(path,ZipArchiveMode.Create);
+        await WriteBoardAsync(archive,"",Capture(),background,Pattern,Math.Max(DocumentWidth,width),Math.Max(DocumentHeight,height));
+    }
+
+    /// <summary>Writes board content as <paramref name="prefix"/>board.json and its pictures into an open archive
+    /// (a .dboard file, or one page of a lesson file).</summary>
+    internal static async Task WriteBoardAsync(ZipArchive archive,string prefix,Snapshot content,int background,int pattern,float width,float height)
+    {
         var document=new BoardDocumentData
         {
-            Background=background,Pattern=Pattern,CanvasWidth=Math.Max(DocumentWidth,width),CanvasHeight=Math.Max(DocumentHeight,height),
-            Strokes=strokes.Select(s=>new InkStrokeData(s.Points.Select(p=>new InkPointData(p.X,p.Y)).ToList(),Pack(s.Color),s.Width,s.Style,s.Marker,s.PenKind)).ToList(),
-            Shapes=shapes.Select(s=>new BoardShapeData((int)s.Kind,BoundsData(s.Bounds),s.FillEnabled,s.FillGradient,Pack(s.FillStart),Pack(s.FillEnd),
+            Background=background,Pattern=pattern,CanvasWidth=Math.Max(1,width),CanvasHeight=Math.Max(1,height),
+            Strokes=content.Strokes.Select(s=>new InkStrokeData(s.Points.Select(p=>new InkPointData(p.X,p.Y)).ToList(),Pack(s.Color),s.Width,s.Style,s.Marker,s.PenKind)).ToList(),
+            Shapes=content.Shapes.Select(s=>new BoardShapeData((int)s.Kind,BoundsData(s.Bounds),s.FillEnabled,s.FillGradient,Pack(s.FillStart),Pack(s.FillEnd),
                 s.StrokeGradient,Pack(s.StrokeStart),Pack(s.StrokeEnd),s.StrokeWidth,s.GradientVertical,s.Text,s.FontSize,Pack(s.TextColor))).ToList()
         };
-        using var archive=ZipFile.Open(path,ZipArchiveMode.Create);
-        for(int i=0;i<pictures.Count;i++)
+        for(int i=0;i<content.Pictures.Length;i++)
         {
-            var picture=pictures[i];
-            string name=$"pictures/{i}.png";
+            var picture=content.Pictures[i];
+            string name=$"{prefix}pictures/{i}.png";
             document.Pictures.Add(new BoardPictureData(name,BoundsData(picture.Bounds)));
             using var encoded=new InMemoryRandomAccessStream();
             await picture.Bitmap.SaveAsync(encoded,CanvasBitmapFileFormat.Png);
@@ -78,14 +85,32 @@ internal sealed partial class BoardInk
             using var entry=archive.CreateEntry(name,CompressionLevel.NoCompression).Open();
             await entry.WriteAsync(bytes);
         }
-        using var json=archive.CreateEntry("board.json",CompressionLevel.Optimal).Open();
+        using var json=archive.CreateEntry(prefix+"board.json",CompressionLevel.Optimal).Open();
         await JsonSerializer.SerializeAsync(json,document,BoardDocumentJsonContext.Default.BoardDocumentData);
     }
 
     public async Task<int> LoadDocumentAsync(string path)
     {
         using var archive=ZipFile.OpenRead(path);
-        var json=archive.GetEntry("board.json")??throw new InvalidDataException(Texts.Get("InvalidBoard"));
+        var (document,content)=await ReadBoardAsync(archive,"");
+        End();pointer=null;holdTimer.Stop();pendingHold=holdRecognized=false;
+        // Undo history may still use the old pictures: drop it with them.
+        ClearHistory();
+        foreach(var bitmap in ownedBitmaps) bitmap.Dispose();
+        ownedBitmaps.Clear();
+        foreach(var picture in content.Pictures) ownedBitmaps.Add(picture.Bitmap);
+        pictures.Clear();pictures.AddRange(content.Pictures.Select(p=>new Picture(p.Bitmap,p.Bounds)));
+        strokes.Clear();strokes.AddRange(content.Strokes);
+        shapes.Clear();shapes.AddRange(content.Shapes);
+        ClearSelection();Pattern=document.Pattern;ResetView();DocumentWidth=document.CanvasWidth;DocumentHeight=document.CanvasHeight;
+        Dirty=false;Invalidate();SelectionChanged?.Invoke();
+        return document.Background;
+    }
+
+    /// <summary>Reads and checks <paramref name="prefix"/>board.json and its pictures. The caller owns the returned bitmaps.</summary>
+    internal static async Task<(BoardDocumentData Document,Snapshot Content)> ReadBoardAsync(ZipArchive archive,string prefix)
+    {
+        var json=archive.GetEntry(prefix+"board.json")??throw new InvalidDataException(Texts.Get("InvalidBoard"));
         if(json.Length>128*1024*1024) throw new InvalidDataException(Texts.Get("InvalidBoard"));
         using var input=json.Open();
         var document=await JsonSerializer.DeserializeAsync(input,BoardDocumentJsonContext.Default.BoardDocumentData)
@@ -129,17 +154,6 @@ internal sealed partial class BoardInk
             }
         }
         catch {foreach(var picture in loadedPictures) picture.Bitmap.Dispose();throw;}
-        End();pointer=null;holdTimer.Stop();pendingHold=holdRecognized=false;
-        // Undo history may still use the old pictures: drop it with them.
-        ClearHistory();
-        foreach(var bitmap in ownedBitmaps) bitmap.Dispose();
-        ownedBitmaps.Clear();
-        foreach(var picture in loadedPictures) ownedBitmaps.Add(picture.Bitmap);
-        pictures.Clear();pictures.AddRange(loadedPictures);
-        strokes.Clear();strokes.AddRange(loadedStrokes);
-        shapes.Clear();shapes.AddRange(loadedShapes);
-        ClearSelection();Pattern=document.Pattern;ResetView();DocumentWidth=document.CanvasWidth;DocumentHeight=document.CanvasHeight;
-        Dirty=false;Invalidate();SelectionChanged?.Invoke();
-        return document.Background;
+        return (document,new Snapshot(loadedStrokes.ToArray(),loadedShapes.ToArray(),loadedPictures.Select(p=>(p.Bitmap,p.Bounds)).ToArray()));
     }
 }

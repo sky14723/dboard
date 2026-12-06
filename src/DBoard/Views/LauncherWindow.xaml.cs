@@ -13,7 +13,7 @@ public sealed partial class LauncherWindow : Window
         Title = Texts.Get("LauncherTitle");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(760, 400));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 400));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
@@ -28,6 +28,10 @@ public sealed partial class LauncherWindow : Window
         Subtitle.Text = Texts.Get("ChooseMode");
         KeyboardButton.Content = Texts.Get("Keyboard");
         TouchButton.Content = Texts.Get("Touch");
+        LessonButton.Content = new TextBlock { Text = Texts.Get("Lesson"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        TimerButton.Content = Texts.Get("Timer");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LessonButton, Texts.Get("Lesson"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(TimerButton, "LauncherTimer");
         CameraButton.Content = Texts.Get("Camera");
         ThemeLabel.Text = Texts.Get("Theme");
         UpdateButton.Content = Texts.Get("CheckUpdates");
@@ -48,5 +52,6 @@ public sealed partial class LauncherWindow : Window
     {
         if (ready && ThemePicker.SelectedIndex >= 0) Appearance.SetTheme((AppThemeChoice)ThemePicker.SelectedIndex);
     }
+    private void OpenTimer(object sender, RoutedEventArgs args) => TimerWindow.Open();
     private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();
 }

@@ -6,7 +6,7 @@ $baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -
 $started = [Collections.Generic.List[int]]::new()
 $english = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/en-US.json') -Raw | ConvertFrom-Json
 $korean = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/ko-KR.json') -Raw | ConvertFrom-Json
-$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera)}
+$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera); 4=@($english.Lesson,$korean.Lesson)}
 # The crash watchdog (DBoard.exe --watchdog) is a DBoard process too; mode counts leave it out.
 function Get-WatchdogIds {
     @(Get-CimInstance Win32_Process -Filter "Name='DBoard.exe'" | Where-Object { $_.CommandLine -like '*--watchdog*' } | ForEach-Object { [int]$_.ProcessId })
@@ -46,6 +46,34 @@ function Read-Board([string]$Path) {
     try {
         $reader = [IO.StreamReader]::new($zip.GetEntry('board.json').Open())
         try { return $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
+function New-TestPdf([string]$Path) {
+    # Two letter-size pages: a green box on page 1, a blue box on page 2.
+    $streams = @('0 0.6 0 rg 72 600 300 100 re f','0 0 0.8 rg 72 400 300 100 re f')
+    $objects = @('<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>')
+    foreach ($content in $streams) { $objects += "<< /Length $($content.Length) >>`nstream`n$content`nendstream" }
+    $pdf = [Text.StringBuilder]::new("%PDF-1.4`n")
+    $offsets = @()
+    for ($i = 0; $i -lt $objects.Count; $i++) { $offsets += $pdf.Length; [void]$pdf.Append("$($i+1) 0 obj`n$($objects[$i])`nendobj`n") }
+    $xref = $pdf.Length
+    [void]$pdf.Append("xref`n0 $($objects.Count+1)`n0000000000 65535 f `n")
+    foreach ($offset in $offsets) { [void]$pdf.Append(('{0:D10} 00000 n ' -f $offset) + "`n") }
+    [void]$pdf.Append("trailer`n<< /Size $($objects.Count+1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
+    [IO.File]::WriteAllText($Path, $pdf.ToString(), [Text.Encoding]::ASCII)
+}
+function Invoke-AppUi([int]$ProcessId,[string]$Id,[string]$Action='Visible') {
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $ProcessId -AutomationId $Id -Action $Action
+    if ($LASTEXITCODE -ne 0) { throw "UI action failed: $Action $Id" }
+}
+function Read-ZipText([string]$Path,[string]$Entry) {
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $item = $zip.GetEntry($Entry)
+        if (-not $item) { return $null }
+        $reader = [IO.StreamReader]::new($item.Open())
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
 function Invoke-BoardUi([string]$Id,[string]$Action='Visible',[string]$Text='') {
@@ -200,6 +228,38 @@ try {
     [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
     Wait-For { try { (Read-Board $projectFile).Pictures.Count -eq 2 } catch { $false } } 'The picture from the inbox was not placed on the board.'
     'Picture sent to the board through the inbox passed.'
+    # The class timer floats over the board: a preset, start, pause, close.
+    Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'
+    Invoke-BoardUi 'BoardTimerMenu' 'Invoke'
+    Invoke-BoardUi 'BoardTimer'
+    Invoke-BoardUi 'TimerPreset1' 'Invoke'
+    Invoke-BoardUi 'name:01:00'
+    Invoke-BoardUi 'TimerSecondUp' 'Invoke'
+    Invoke-BoardUi 'name:01:01'
+    Invoke-BoardUi 'TimerMinuteDown' 'Invoke'
+    Invoke-BoardUi 'name:00:01'
+    Invoke-BoardUi 'TimerPreset1' 'Invoke'
+    Invoke-BoardUi 'TimerStart' 'Invoke'
+    Start-Sleep -Milliseconds 2500
+    Invoke-BoardUi 'TimerStart' 'Invoke'
+    Invoke-BoardUi 'name:01:00' 'Hidden'
+    Invoke-BoardUi 'TimerClose' 'Invoke'
+    Invoke-BoardUi 'BoardTimer' 'Hidden'
+    'Board timer: preset, minute/second arrows, countdown, pause and close passed.'
+    # The board's camera button shows the camera process as a small always-on-top window; the board stays open.
+    $cameraId = $modePids[3]
+    Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'
+    Invoke-BoardUi 'BoardCameraMenu' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3]) -ne [IntPtr]::Zero } 'The camera did not open beside the board.'
+    $cameraWindow = [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3])
+    Wait-For { [DBoardWindowProbe]::IsTopMost($cameraWindow) } 'The camera beside the board is not always on top.'
+    if ([DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -eq [IntPtr]::Zero) { throw 'Opening the camera beside the board hid the board.' }
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $cameraId -AutomationId 'CameraCompactClose' -Action Invoke
+    if ($LASTEXITCODE -ne 0) { throw 'Could not close the camera beside the board.' }
+    Wait-For { [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3]) -eq [IntPtr]::Zero } 'The small camera window did not close.'
+    if (-not (Get-Process -Id $cameraId -ErrorAction SilentlyContinue)) { throw 'Closing the small camera window ended the camera process.' }
+    if ([DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -eq [IntPtr]::Zero) { throw 'Closing the small camera hid the board.' }
+    'Camera beside the board: opened on top without hiding the board, and closed.'
     $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
     $document.Strokes[0].Style=1
     $document.Shapes = @(0..5 | ForEach-Object {
@@ -268,6 +328,49 @@ try {
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }
     'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
+    # Lesson viewer: a two-page PDF, a text box on page 1 only, saved together with the PDF.
+    $pdfFile = Join-Path $env:RUNNER_TEMP 'dboard-lesson.pdf'
+    $lessonFile = Join-Path $env:RUNNER_TEMP 'dboard-lesson.dlesson'
+    New-TestPdf $pdfFile
+    $known = @($started)
+    Send-Mode 4
+    Wait-For { @(Get-AppProcesses | Where-Object { $_.Id -notin $known }).Count -eq 1 } 'The lesson viewer did not start.'
+    $lesson = @(Get-AppProcesses | Where-Object { $_.Id -notin $known })[0]
+    $started.Add($lesson.Id)
+    Wait-For { [DBoardWindowProbe]::Find($lesson.Id,[string[]]$names[4]) -ne [IntPtr]::Zero } 'The lesson viewer window did not appear.'
+    $lessonWindow = [DBoardWindowProbe]::Find($lesson.Id,[string[]]$names[4])
+    [DBoardWindowProbe]::Key($lessonWindow,0x4F,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($lesson.Id,$pdfFile) } 'Lesson open picker could not be filled.'
+    Invoke-AppUi $lesson.Id 'name:1 / 2'
+    Invoke-AppUi $lesson.Id 'PenTool0'
+    Invoke-AppUi $lesson.Id 'InsertTextTool' 'Invoke'
+    Invoke-AppUi $lesson.Id 'FinishObjectEdit' 'Invoke'
+    Invoke-AppUi $lesson.Id 'LessonNext' 'Invoke'
+    Invoke-AppUi $lesson.Id 'name:2 / 2'
+    Invoke-AppUi $lesson.Id 'LessonPrevious' 'Invoke'
+    Invoke-AppUi $lesson.Id 'name:1 / 2'
+    [DBoardWindowProbe]::Key($lessonWindow,0x53,$true)
+    Wait-For { [DBoardWindowProbe]::EnterFile($lesson.Id,$lessonFile) } 'Lesson save picker could not be filled.'
+    Wait-For { try { $null -ne (Read-ZipText $lessonFile 'lesson.json') } catch { $false } } 'The lesson was not saved.'
+    $saved = Read-ZipText $lessonFile 'lesson.json' | ConvertFrom-Json
+    if ($saved.Pages.Count -ne 2 -or -not $saved.Pages[0].Ink -or $saved.Pages[1].Ink) { $saved | ConvertTo-Json -Depth 5 | Out-Host; throw 'The lesson did not keep ink per page.' }
+    if (-not (Read-ZipText $lessonFile $saved.Sources[0].Entry)) { throw 'The lesson file does not contain the PDF.' }
+    if (((Read-ZipText $lessonFile ($saved.Pages[0].Ink + 'board.json')) | ConvertFrom-Json).Shapes.Count -ne 1) { throw 'The text on page 1 was not saved.' }
+    $null = [DBoardWindowProbe]::Close($lessonWindow)
+    if (-not $lesson.WaitForExit(10000)) { throw 'The saved lesson viewer did not close.' }
+    'Lesson viewer: PDF pages, page buttons, ink kept per page and saved with the PDF.'
+    # The timer also opens in its own window from the start window.
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the timer.'
+    Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
+    $timerNames = [string[]]@("DBoard · $($english.Timer)","DBoard · $($korean.Timer)")
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -ne [IntPtr]::Zero } 'The timer window did not open.'
+    Invoke-AppUi $tray.Id 'TimerPreset30s' 'Invoke'
+    Invoke-AppUi $tray.Id 'name:00:30'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$timerNames))
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -eq [IntPtr]::Zero } 'The timer window did not close.'
+    if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the timer window ended the tray.' }
+    'Timer window: opened from the start window, preset, closed.'
     # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
     $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
     Stop-Process -Id $tray.Id -Force
