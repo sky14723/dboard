@@ -191,7 +191,13 @@ public sealed partial class MainWindow : Window
         windowActivated = true;
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
-        if (mode == BoardMode.Lesson) ApplyBackground();
+        if (mode == BoardMode.Lesson)
+        {
+            // Lessons are shown on the big screen: start maximized, the page as large as possible.
+            if (!boardPresentationInitialized && AppWindow.Presenter is OverlappedPresenter lessonPresenter) lessonPresenter.Maximize();
+            boardPresentationInitialized = true;
+            ApplyBackground();
+        }
         if (mode == BoardMode.Touch)
         {
             if(!boardPresentationInitialized) {boardPresentationInitialized=true;SetBoardFullScreen(true);}
