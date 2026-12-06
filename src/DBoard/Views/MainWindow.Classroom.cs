@@ -1,0 +1,570 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace DBoard;
+
+internal sealed class ClassroomData
+{
+    public bool Waiting { get; set; }
+    public string ClassName { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string Period { get; set; } = "";
+    public string Goal { get; set; } = "";
+    public List<string> Steps { get; set; } = [];
+    public int Current { get; set; }
+    public List<int> Scores { get; set; } = [0, 0, 0, 0];
+    public string Notice { get; set; } = "";
+    /// <summary>Monday to Friday, one subject per period.</summary>
+    public List<List<string>> Week { get; set; } = [[], [], [], [], []];
+    public List<string> PeriodStarts { get; set; } = ["09:00", "09:50", "10:50", "11:40", "13:30", "14:20"];
+    public string Notes { get; set; } = "";
+    public string Footer { get; set; } = "";
+}
+
+[JsonSerializable(typeof(ClassroomData))]
+[JsonSourceGenerationOptions(WriteIndented = true)]
+internal partial class ClassroomJsonContext : JsonSerializerContext { }
+
+/// <summary>
+/// Classroom screens for the big display: the lesson dashboard (goal, ring timer, lesson steps,
+/// group scores, notice) and the waiting screen (date, clock, timetable, today's notes, time to the
+/// next period). Everything is edited in place and remembered for next time.
+/// </summary>
+public sealed partial class MainWindow
+{
+    private static readonly Color ClassAccent = Color.FromArgb(255, 31, 122, 82);
+    private static readonly Color ClassAccentSoft = Color.FromArgb(40, 31, 122, 82);
+    private static string ClassroomFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "classroom.json");
+
+    private ClassroomData classroom = new();
+    private Grid? dashboardView, waitingView;
+    private ClassTimer? classTimer;
+    private DispatcherQueueTimer? clockTick;
+    private AppBarToggleButton? dashboardButton, waitingButton;
+    private readonly Dictionary<string, Action> classroomRefresh = [];
+
+    private void BuildClassroom()
+    {
+        classroom = LoadClassroom();
+        dashboardButton = new AppBarToggleButton { Label = Texts.Get("LessonDashboard"), Icon = new FontIcon { Glyph = "" } };
+        dashboardButton.Checked += (_, _) => ShowClassroomView(false);
+        dashboardButton.Unchecked += (_, _) => { if (!classroom.Waiting) dashboardButton.IsChecked = true; };
+        AutomationProperties.SetAutomationId(dashboardButton, "ClassroomDashboard");
+        Toolbar.PrimaryCommands.Add(dashboardButton);
+        waitingButton = new AppBarToggleButton { Label = Texts.Get("WaitingScreen"), Icon = new FontIcon { Glyph = "" } };
+        waitingButton.Checked += (_, _) => ShowClassroomView(true);
+        waitingButton.Unchecked += (_, _) => { if (classroom.Waiting) waitingButton.IsChecked = true; };
+        AutomationProperties.SetAutomationId(waitingButton, "ClassroomWaiting");
+        Toolbar.PrimaryCommands.Add(waitingButton);
+        Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        AddButton("FullScreen", "", () => SetBoardFullScreen(!boardFullScreen));
+
+        classTimer = new ClassTimer(DispatcherQueue, floating: false);
+        classTimer.Element.Width = 380;
+        dashboardView = BuildDashboard();
+        waitingView = BuildWaiting();
+        var host = new Grid();
+        host.Children.Add(Scaled(dashboardView));
+        host.Children.Add(Scaled(waitingView));
+        Body.Children.Add(host);
+
+        clockTick = DispatcherQueue.CreateTimer();
+        clockTick.Interval = TimeSpan.FromSeconds(1);
+        clockTick.Tick += (_, _) => RefreshWaiting();
+        ShowClassroomView(classroom.Waiting);
+        Closed += (_, _) => { clockTick.Stop(); classTimer.Stop(); };
+    }
+
+    /// <summary>A fixed 1200×760 design scaled to the window, so it reads the same on any display.</summary>
+    private static Viewbox Scaled(Grid view) => new() { Child = view, Stretch = Stretch.Uniform };
+
+    private void ShowClassroomView(bool waiting)
+    {
+        if (dashboardView is null || waitingView is null) return;
+        classroom.Waiting = waiting;
+        SaveClassroom();
+        dashboardView!.Parent.SetValue(UIElement.VisibilityProperty, waiting ? Visibility.Collapsed : Visibility.Visible);
+        waitingView!.Parent.SetValue(UIElement.VisibilityProperty, waiting ? Visibility.Visible : Visibility.Collapsed);
+        dashboardButton!.IsChecked = !waiting;
+        waitingButton!.IsChecked = waiting;
+        if (waiting) { RefreshWaiting(); clockTick?.Start(); }
+        else clockTick?.Stop();
+    }
+
+    // ---- storage ------------------------------------------------------------------------------
+
+    private static ClassroomData LoadClassroom()
+    {
+        try
+        {
+            if (File.Exists(ClassroomFile) && new FileInfo(ClassroomFile).Length < 1024 * 1024)
+            {
+                var data = JsonSerializer.Deserialize(File.ReadAllText(ClassroomFile), ClassroomJsonContext.Default.ClassroomData);
+                if (data is not null)
+                {
+                    data.Steps ??= [];
+                    data.Scores = data.Scores is { Count: >= 1 and <= 8 } ? data.Scores : [0, 0, 0, 0];
+                    data.Week = data.Week is { Count: 5 } && data.Week.All(d => d is not null) ? data.Week : [[], [], [], [], []];
+                    data.PeriodStarts ??= [];
+                    data.Current = Math.Clamp(data.Current, 0, Math.Max(0, data.Steps.Count - 1));
+                    return data;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
+        {
+            CrashLog.Append(Guid.Empty, "Classroom", error.ToString());
+        }
+        return new ClassroomData
+        {
+            Steps = [.. Texts.Get("DefaultSteps").Split('|')],
+            Notice = "",
+        };
+    }
+
+    private void SaveClassroom()
+    {
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(ClassroomFile)!);
+            string temp = ClassroomFile + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(classroom, ClassroomJsonContext.Default.ClassroomData));
+            File.Move(temp, ClassroomFile, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            CrashLog.Append(Guid.Empty, "Classroom", error.ToString());
+        }
+    }
+
+    private void ClassroomChanged()
+    {
+        SaveClassroom();
+        foreach (var refresh in classroomRefresh.Values) refresh();
+    }
+
+    // ---- building blocks ------------------------------------------------------------------------
+
+    private static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
+
+    private static TextBlock Label(string text, double size, bool bold = false, Brush? brush = null) => new()
+    {
+        Text = text, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap,
+        Foreground = brush ?? Resource("TextFillColorPrimaryBrush")
+    };
+
+    /// <summary>A card with a title and, when it can be edited, a pencil button that opens <paramref name="editor"/>.</summary>
+    private Border Card(string? title, UIElement content, Func<FrameworkElement>? editor = null, string? editId = null, UIElement? actions = null)
+    {
+        var grid = new Grid { RowSpacing = 10 };
+        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        grid.RowDefinitions.Add(new RowDefinition());
+        var header = new Grid();
+        if (title is not null) header.Children.Add(Label(title, 18, brush: Resource("TextFillColorSecondaryBrush")));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+        if (actions is not null) buttons.Children.Add(actions);
+        if (editor is not null)
+        {
+            var edit = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Padding = new Thickness(8, 4, 8, 4), Background = new SolidColorBrush(Colors.Transparent) };
+            AutomationProperties.SetName(edit, Texts.Get("Edit"));
+            if (editId is not null) AutomationProperties.SetAutomationId(edit, editId);
+            ToolTipService.SetToolTip(edit, Texts.Get("Edit"));
+            edit.Click += (_, _) =>
+            {
+                var panel = editor();
+                panel.Width = 420;
+                var flyout = new Flyout { Content = panel };
+                flyout.Closed += (_, _) => ClassroomChanged();
+                flyout.ShowAt(edit);
+            };
+            buttons.Children.Add(edit);
+        }
+        header.Children.Add(buttons);
+        grid.Children.Add(header);
+        Grid.SetRow((FrameworkElement)content, 1);
+        grid.Children.Add(content);
+        return new Border
+        {
+            Child = grid, Padding = new Thickness(24, 18, 24, 18), CornerRadius = new CornerRadius(14),
+            Background = Resource("CardBackgroundFillColorDefaultBrush"), BorderBrush = Resource("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1)
+        };
+    }
+
+    private static TextBox Field(string header, string text, Action<string> changed, bool multiline = false)
+    {
+        var box = new TextBox { Header = header, Text = text, AcceptsReturn = multiline, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            MinHeight = multiline ? 140 : 0, MaxHeight = 320 };
+        box.TextChanged += (_, _) => changed(box.Text);
+        return box;
+    }
+
+    private static List<string> Lines(string text) =>
+        text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).Take(30).ToList();
+
+    private static Button SmallButton(string glyphOrText, string name, string id, Action click, bool glyph = true)
+    {
+        var button = new Button { Content = glyph ? new FontIcon { Glyph = glyphOrText, FontSize = 14 } : glyphOrText, Padding = new Thickness(10, 4, 10, 4) };
+        AutomationProperties.SetName(button, name);
+        AutomationProperties.SetAutomationId(button, id);
+        ToolTipService.SetToolTip(button, name);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private static Grid Layout(int columns, params GridLength[] rows)
+    {
+        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 16 };
+        for (int i = 0; i < columns; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+        foreach (var row in rows) grid.RowDefinitions.Add(new RowDefinition { Height = row });
+        return grid;
+    }
+
+    private static T Place<T>(Grid grid, T element, int row, int column, int columnSpan = 1) where T : FrameworkElement
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        Grid.SetColumnSpan(element, columnSpan);
+        grid.Children.Add(element);
+        return element;
+    }
+
+    // ---- lesson dashboard ----------------------------------------------------------------------
+
+    private Grid BuildDashboard()
+    {
+        var view = Layout(2, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto);
+        view.Width = 1200;
+        view.Height = 760;
+        view.Padding = new Thickness(8);
+
+        var title = Label("", 20, true, new SolidColorBrush(ClassAccent));
+        var lesson = Label("", 18, brush: Resource("TextFillColorSecondaryBrush"));
+        lesson.HorizontalAlignment = HorizontalAlignment.Right;
+        var header = new Grid { Margin = new Thickness(8, 0, 8, 0) };
+        header.Children.Add(title);
+        header.Children.Add(lesson);
+        Place(view, header, 0, 0, 2);
+        classroomRefresh["header"] = () =>
+        {
+            title.Text = classroom.ClassName.Length > 0 ? $"{classroom.ClassName} · {Texts.Get("LessonDashboard")}" : Texts.Get("LessonDashboard");
+            lesson.Text = string.Join(" · ", new[] { classroom.Subject, classroom.Period }.Where(s => s.Length > 0));
+        };
+
+        var goal = Label("", 40, true);
+        AutomationProperties.SetAutomationId(goal, "DashboardGoal");
+        Place(view, Card(Texts.Get("LessonGoal"), goal, () =>
+        {
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(Field(Texts.Get("LessonGoal"), classroom.Goal, v => classroom.Goal = v, multiline: true));
+            panel.Children.Add(Field(Texts.Get("Subject"), classroom.Subject, v => classroom.Subject = v));
+            panel.Children.Add(Field(Texts.Get("PeriodName"), classroom.Period, v => classroom.Period = v));
+            panel.Children.Add(Field(Texts.Get("ClassName"), classroom.ClassName, v => classroom.ClassName = v));
+            return panel;
+        }, "DashboardEditGoal"), 1, 0, 2);
+        classroomRefresh["goal"] = () =>
+        {
+            goal.Text = classroom.Goal.Length > 0 ? classroom.Goal : Texts.Get("LessonGoalHint");
+            goal.Opacity = classroom.Goal.Length > 0 ? 1 : .5;
+        };
+
+        Place(view, BuildRingTimer(), 2, 0);
+        Place(view, BuildSteps(), 2, 1);
+        Place(view, BuildScores(), 3, 0, 2);
+
+        var notice = Label("", 22);
+        notice.HorizontalAlignment = HorizontalAlignment.Center;
+        notice.TextAlignment = TextAlignment.Center;
+        Place(view, Card(null, notice, () => Field(Texts.Get("NoticeText"), classroom.Notice, v => classroom.Notice = v, multiline: true), "DashboardEditNotice"), 4, 0, 2);
+        classroomRefresh["notice"] = () =>
+        {
+            notice.Text = classroom.Notice.Length > 0 ? classroom.Notice : Texts.Get("NoticeHint");
+            notice.Opacity = classroom.Notice.Length > 0 ? 1 : .5;
+        };
+        foreach (var refresh in classroomRefresh.Values) refresh();
+        return view;
+    }
+
+    private Border BuildRingTimer()
+    {
+        const double size = 250, thickness = 18;
+        var ring = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
+        ring.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ClassAccentSoft), StrokeThickness = thickness });
+        var arc = new Microsoft.UI.Xaml.Shapes.Path { Stroke = new SolidColorBrush(ClassAccent), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        ring.Children.Add(arc);
+        var full = new Ellipse { Stroke = new SolidColorBrush(ClassAccent), StrokeThickness = thickness };
+        ring.Children.Add(full);
+        var time = Label("", 64, true);
+        time.HorizontalAlignment = HorizontalAlignment.Center;
+        time.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetAutomationId(time, "DashboardTime");
+        ring.Children.Add(time);
+
+        var activity = Label("", 20, brush: Resource("TextFillColorSecondaryBrush"));
+        activity.HorizontalAlignment = HorizontalAlignment.Center;
+        var start = SmallButton("", Texts.Get("TimerStart"), "DashboardTimerStart", () => classTimer!.StartOrPause());
+        var reset = SmallButton("", Texts.Get("TimerReset"), "DashboardTimerReset", () => classTimer!.Reset());
+        var setTime = SmallButton("", Texts.Get("TimerSetTime"), "DashboardTimerSet", () => { });
+        setTime.Flyout = new Flyout { Content = classTimer!.Element };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        buttons.Children.Add(start);
+        buttons.Children.Add(reset);
+        buttons.Children.Add(setTime);
+        var content = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(ring);
+        content.Children.Add(activity);
+        content.Children.Add(buttons);
+
+        void Draw()
+        {
+            double fraction = classTimer!.Fraction;
+            bool done = classTimer.Done;
+            time.Text = done ? Texts.Get("TimerDone") : classTimer.TimeText;
+            time.FontSize = done ? 40 : 64;
+            AutomationProperties.SetName(time, time.Text);
+            var color = new SolidColorBrush(done ? Color.FromArgb(255, 176, 42, 42) : ClassAccent);
+            arc.Stroke = full.Stroke = color;
+            full.Visibility = fraction >= .9995 || done ? Visibility.Visible : Visibility.Collapsed;
+            arc.Visibility = fraction is > 0 and < .9995 && !done ? Visibility.Visible : Visibility.Collapsed;
+            double r = (size - thickness) / 2, c = size / 2, angle = fraction * 2 * Math.PI;
+            var end = new Point(c + r * Math.Sin(angle), c - r * Math.Cos(angle));
+            var figure = new PathFigure { StartPoint = new Point(c, c - r), IsClosed = false };
+            figure.Segments.Add(new ArcSegment { Point = end, Size = new Size(r, r), IsLargeArc = fraction > .5, SweepDirection = SweepDirection.Clockwise });
+            var geometry = new PathGeometry();
+            geometry.Figures.Add(figure);
+            arc.Data = geometry;
+            ((FontIcon)start.Content).Glyph = classTimer.Running ? "" : "";
+            AutomationProperties.SetName(start, Texts.Get(classTimer.Running ? "TimerPause" : "TimerStart"));
+        }
+        classTimer.Updated += Draw;
+        Draw();
+        classroomRefresh["activity"] = () => activity.Text = classroom.Steps.Count > 0 ? classroom.Steps[Math.Clamp(classroom.Current, 0, classroom.Steps.Count - 1)] : "";
+        return Card(Texts.Get("ActivityTime"), content);
+    }
+
+    private Border BuildSteps()
+    {
+        var list = new StackPanel { Spacing = 6 };
+        AutomationProperties.SetAutomationId(list, "DashboardSteps");
+        var back = SmallButton("", Texts.Get("PreviousStep"), "DashboardPrevStep", () => MoveStep(-1));
+        var next = SmallButton("", Texts.Get("NextStep"), "DashboardNextStep", () => MoveStep(1));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        actions.Children.Add(back);
+        actions.Children.Add(next);
+        classroomRefresh["steps"] = () =>
+        {
+            list.Children.Clear();
+            for (int i = 0; i < classroom.Steps.Count; i++)
+            {
+                bool current = i == classroom.Current, done = i < classroom.Current;
+                string mark = done ? "✓" : i < 20 ? ((char)(0x2460 + i)).ToString() : $"{i + 1}.";
+                var text = Label($"{mark}  {classroom.Steps[i]}", current ? 24 : 20, current, new SolidColorBrush(done || current ? ClassAccent : Colors.Gray));
+                if (!done && !current) text.Foreground = Resource("TextFillColorSecondaryBrush");
+                var row = new Border { Child = text, Padding = new Thickness(14, current ? 12 : 4, 14, current ? 12 : 4), CornerRadius = new CornerRadius(10),
+                    Background = new SolidColorBrush(current ? ClassAccentSoft : Colors.Transparent) };
+                if (current) AutomationProperties.SetName(row, Texts.Format("CurrentStep", classroom.Steps[i]));
+                list.Children.Add(row);
+            }
+            back.IsEnabled = classroom.Current > 0;
+            next.IsEnabled = classroom.Current < classroom.Steps.Count - 1;
+        };
+        return Card(Texts.Get("LessonSteps"), new ScrollViewer { Content = list }, () =>
+            Field(Texts.Get("LessonStepsHint"), string.Join("\n", classroom.Steps), v =>
+            {
+                classroom.Steps = Lines(v);
+                classroom.Current = Math.Clamp(classroom.Current, 0, Math.Max(0, classroom.Steps.Count - 1));
+            }, multiline: true), "DashboardEditSteps", actions);
+    }
+
+    private void MoveStep(int delta)
+    {
+        classroom.Current = Math.Clamp(classroom.Current + delta, 0, Math.Max(0, classroom.Steps.Count - 1));
+        ClassroomChanged();
+    }
+
+    private Border BuildScores()
+    {
+        var row = new Grid { ColumnSpacing = 12 };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        actions.Children.Add(SmallButton("", Texts.Get("FewerGroups"), "GroupFewer", () => ResizeGroups(-1)));
+        actions.Children.Add(SmallButton("", Texts.Get("MoreGroups"), "GroupMore", () => ResizeGroups(1)));
+        actions.Children.Add(SmallButton("", Texts.Get("ResetScores"), "ScoresReset", () => { for (int i = 0; i < classroom.Scores.Count; i++) classroom.Scores[i] = 0; ClassroomChanged(); }));
+        classroomRefresh["scores"] = () =>
+        {
+            row.Children.Clear();
+            row.ColumnDefinitions.Clear();
+            for (int i = 0; i < classroom.Scores.Count; i++)
+            {
+                int group = i;
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                var name = Label(Texts.Format("GroupName", i + 1), 18);
+                name.HorizontalAlignment = HorizontalAlignment.Center;
+                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), 48, true, new SolidColorBrush(ClassAccent));
+                score.HorizontalAlignment = HorizontalAlignment.Center;
+                var face = new StackPanel { Spacing = 2 };
+                face.Children.Add(name);
+                face.Children.Add(score);
+                // Tap the group to add a point; the small button takes one away.
+                var add = new Button { Content = face, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+                    Padding = new Thickness(8), CornerRadius = new CornerRadius(12), Background = new SolidColorBrush(ClassAccentSoft) };
+                AutomationProperties.SetName(add, Texts.Format("GroupAddPoint", i + 1, classroom.Scores[i]));
+                AutomationProperties.SetAutomationId(add, $"GroupAdd{i + 1}");
+                add.Click += (_, _) => { classroom.Scores[group] = Math.Min(999, classroom.Scores[group] + 1); ClassroomChanged(); };
+                var subtract = SmallButton("", Texts.Format("GroupSubtractPoint", i + 1), $"GroupSubtract{i + 1}",
+                    () => { classroom.Scores[group] = Math.Max(0, classroom.Scores[group] - 1); ClassroomChanged(); });
+                subtract.HorizontalAlignment = HorizontalAlignment.Center;
+                var cell = new StackPanel { Spacing = 6 };
+                cell.Children.Add(add);
+                cell.Children.Add(subtract);
+                Grid.SetColumn(cell, i);
+                row.Children.Add(cell);
+            }
+        };
+        return Card(Texts.Get("GroupScores"), row, null, null, actions);
+    }
+
+    private void ResizeGroups(int delta)
+    {
+        int count = Math.Clamp(classroom.Scores.Count + delta, 1, 8);
+        while (classroom.Scores.Count < count) classroom.Scores.Add(0);
+        while (classroom.Scores.Count > count) classroom.Scores.RemoveAt(classroom.Scores.Count - 1);
+        ClassroomChanged();
+    }
+
+    // ---- waiting screen -------------------------------------------------------------------------
+
+    private TextBlock? waitingDate, waitingClass, waitingClock, waitingGreeting, waitingNextLabel, waitingNextTime;
+    private StackPanel? waitingTimetable;
+
+    private Grid BuildWaiting()
+    {
+        var view = Layout(2, GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto);
+        view.Width = 1200;
+        view.Height = 760;
+        view.Padding = new Thickness(8);
+
+        waitingDate = Label("", 22, true, new SolidColorBrush(ClassAccent));
+        waitingClass = Label("", 22, brush: Resource("TextFillColorSecondaryBrush"));
+        waitingClass.HorizontalAlignment = HorizontalAlignment.Right;
+        var header = new Grid { Margin = new Thickness(8, 0, 8, 0) };
+        header.Children.Add(waitingDate);
+        header.Children.Add(waitingClass);
+        Place(view, header, 0, 0, 2);
+        waitingClock = Label("", 96, true);
+        waitingClock.HorizontalAlignment = HorizontalAlignment.Center;
+        AutomationProperties.SetAutomationId(waitingClock, "WaitingClock");
+        Place(view, waitingClock, 1, 0, 2);
+        waitingGreeting = Label("", 40, true);
+        waitingGreeting.HorizontalAlignment = HorizontalAlignment.Center;
+        Place(view, waitingGreeting, 2, 0, 2);
+
+        waitingTimetable = new StackPanel { Spacing = 8 };
+        Place(view, Card(Texts.Get("TodayTimetable"), waitingTimetable, () =>
+        {
+            var panel = new StackPanel { Spacing = 10 };
+            string[] days = Texts.Get("WeekdayNames").Split('|');
+            var columns = new Grid { ColumnSpacing = 8 };
+            for (int d = 0; d < 5; d++)
+            {
+                int day = d;
+                columns.ColumnDefinitions.Add(new ColumnDefinition());
+                var box = Field(days.ElementAtOrDefault(d) ?? "", string.Join("\n", classroom.Week[d]), v => classroom.Week[day] = Lines(v), multiline: true);
+                box.MinHeight = 200;
+                Grid.SetColumn(box, d);
+                columns.Children.Add(box);
+            }
+            panel.Children.Add(Label(Texts.Get("TimetableHint"), 14, brush: Resource("TextFillColorSecondaryBrush")));
+            panel.Children.Add(columns);
+            panel.Children.Add(Field(Texts.Get("PeriodStarts"), string.Join(", ", classroom.PeriodStarts),
+                v => classroom.PeriodStarts = v.Split([',', ' ', '\n'], StringSplitOptions.RemoveEmptyEntries).Take(12).ToList()));
+            panel.Width = 640;
+            return panel;
+        }, "WaitingEditTimetable"), 3, 0);
+
+        var notes = Label("", 24);
+        waitingNextLabel = Label("", 20, brush: Resource("TextFillColorSecondaryBrush"));
+        waitingNextTime = Label("", 56, true, new SolidColorBrush(ClassAccent));
+        AutomationProperties.SetAutomationId(waitingNextTime, "WaitingNext");
+        var right = new StackPanel { Spacing = 10 };
+        right.Children.Add(notes);
+        right.Children.Add(new Border { Height = 1, Background = Resource("CardStrokeColorDefaultBrush"), Margin = new Thickness(0, 8, 0, 8) });
+        right.Children.Add(waitingNextLabel);
+        right.Children.Add(waitingNextTime);
+        Place(view, Card(Texts.Get("TodayNotes"), right, () =>
+        {
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(Field(Texts.Get("TodayNotes"), classroom.Notes, v => classroom.Notes = v, multiline: true));
+            panel.Children.Add(Field(Texts.Get("ClassName"), classroom.ClassName, v => classroom.ClassName = v));
+            return panel;
+        }, "WaitingEditNotes"), 3, 1);
+
+        var footer = Label("", 24);
+        footer.HorizontalAlignment = HorizontalAlignment.Center;
+        footer.TextAlignment = TextAlignment.Center;
+        var footerCard = Card(null, footer, () => Field(Texts.Get("FooterText"), classroom.Footer, v => classroom.Footer = v), "WaitingEditFooter");
+        footerCard.Background = new SolidColorBrush(ClassAccentSoft);
+        Place(view, footerCard, 4, 0, 2);
+
+        classroomRefresh["waiting"] = () =>
+        {
+            notes.Text = classroom.Notes.Length > 0 ? classroom.Notes : Texts.Get("TodayNotesHint");
+            notes.Opacity = classroom.Notes.Length > 0 ? 1 : .5;
+            footer.Text = classroom.Footer.Length > 0 ? classroom.Footer : Texts.Get("FooterHint");
+            footer.Opacity = classroom.Footer.Length > 0 ? 1 : .5;
+            RefreshWaiting();
+        };
+        return view;
+    }
+
+    /// <summary>Clock, greeting, today's periods and the countdown to the next one; runs every second while shown.</summary>
+    private void RefreshWaiting()
+    {
+        if (waitingClock is null) return;
+        var now = DateTime.Now;
+        var culture = CultureInfo.CurrentCulture;
+        waitingDate!.Text = now.ToString(culture.DateTimeFormat.MonthDayPattern, culture) + " " + now.ToString("dddd", culture);
+        waitingClass!.Text = classroom.ClassName;
+        waitingClock.Text = now.ToString("HH:mm", culture);
+        AutomationProperties.SetName(waitingClock, waitingClock.Text);
+        waitingGreeting!.Text = Texts.Get(now.Hour < 12 ? "GreetingMorning" : now.Hour < 17 ? "GreetingAfternoon" : "GreetingEvening");
+
+        int weekday = now.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday ? -1 : (int)now.DayOfWeek - 1;
+        var subjects = weekday >= 0 ? classroom.Week[weekday] : new List<string>();
+        var starts = classroom.PeriodStarts.Select(s => TimeSpan.TryParse(s, CultureInfo.InvariantCulture, out var t) ? t : (TimeSpan?)null).ToList();
+        int next = -1;
+        for (int i = 0; i < subjects.Count; i++)
+            if (i < starts.Count && starts[i] is { } t && t > now.TimeOfDay) { next = i; break; }
+
+        waitingTimetable!.Children.Clear();
+        if (subjects.Count == 0) waitingTimetable.Children.Add(Label(Texts.Get(weekday < 0 ? "NoClassesToday" : "TimetableEmpty"), 22, brush: Resource("TextFillColorSecondaryBrush")));
+        for (int i = 0; i < subjects.Count; i++)
+        {
+            string at = i < starts.Count && starts[i] is { } t ? $"  {t:hh\\:mm}" : "";
+            var line = Label($"{Texts.Format("PeriodNumber", i + 1)}  {subjects[i]}{at}", 24, i == next, i == next ? new SolidColorBrush(ClassAccent) : null);
+            waitingTimetable.Children.Add(line);
+        }
+
+        if (next >= 0 && starts[next] is { } start)
+        {
+            var left = start - now.TimeOfDay;
+            waitingNextLabel!.Text = Texts.Format("UntilPeriod", Texts.Format("PeriodNumber", next + 1));
+            waitingNextTime!.Text = left.TotalHours >= 1 ? left.ToString(@"h\:mm\:ss", culture) : left.ToString(@"mm\:ss", culture);
+        }
+        else
+        {
+            waitingNextLabel!.Text = subjects.Count > 0 ? Texts.Get("ClassesOver") : "";
+            waitingNextTime!.Text = "";
+        }
+        AutomationProperties.SetName(waitingNextTime, waitingNextTime.Text);
+    }
+}

@@ -6,7 +6,7 @@ $baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -
 $started = [Collections.Generic.List[int]]::new()
 $english = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/en-US.json') -Raw | ConvertFrom-Json
 $korean = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/ko-KR.json') -Raw | ConvertFrom-Json
-$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera); 4=@($english.Lesson,$korean.Lesson)}
+$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera); 4=@($english.Lesson,$korean.Lesson); 5=@($english.Classroom,$korean.Classroom)}
 # The crash watchdog (DBoard.exe --watchdog) is a DBoard process too; mode counts leave it out.
 function Get-WatchdogIds {
     @(Get-CimInstance Win32_Process -Filter "Name='DBoard.exe'" | Where-Object { $_.CommandLine -like '*--watchdog*' } | ForEach-Object { [int]$_.ProcessId })
@@ -359,6 +359,28 @@ try {
     $null = [DBoardWindowProbe]::Close($lessonWindow)
     if (-not $lesson.WaitForExit(10000)) { throw 'The saved lesson viewer did not close.' }
     'Lesson viewer: PDF pages, page buttons, ink kept per page and saved with the PDF.'
+    # Classroom screens: lesson dashboard (steps, group scores) and the waiting screen, remembered in classroom.json.
+    $classroomFile = Join-Path $env:LOCALAPPDATA 'DBoard/classroom.json'
+    Remove-Item $classroomFile -ErrorAction SilentlyContinue
+    $known = @($started)
+    Send-Mode 5
+    Wait-For { @(Get-AppProcesses | Where-Object { $_.Id -notin $known }).Count -eq 1 } 'The classroom screens did not start.'
+    $classroomApp = @(Get-AppProcesses | Where-Object { $_.Id -notin $known })[0]
+    $started.Add($classroomApp.Id)
+    Wait-For { [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5]) -ne [IntPtr]::Zero } 'The classroom window did not appear.'
+    Invoke-AppUi $classroomApp.Id 'DashboardTime'
+    Invoke-AppUi $classroomApp.Id 'DashboardNextStep' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupAdd1' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupAdd1' 'Invoke'
+    Wait-For {
+        try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Current -eq 1 -and $c.Scores[0] -eq 2 } catch { $false }
+    } 'The dashboard did not keep the lesson step and group score.'
+    Invoke-AppUi $classroomApp.Id 'ClassroomWaiting' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'WaitingClock'
+    Wait-For { try { (Get-Content $classroomFile -Raw | ConvertFrom-Json).Waiting } catch { $false } } 'The waiting screen choice was not remembered.'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5]))
+    if (-not $classroomApp.WaitForExit(10000)) { throw 'The classroom window did not close.' }
+    'Classroom screens: dashboard step and group score saved, waiting screen shown.'
     # The timer also opens in its own window from the start window.
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the timer.'

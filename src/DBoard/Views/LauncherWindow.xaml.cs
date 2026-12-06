@@ -13,7 +13,7 @@ public sealed partial class LauncherWindow : Window
         Title = Texts.Get("LauncherTitle");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 400));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 400));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
@@ -29,6 +29,8 @@ public sealed partial class LauncherWindow : Window
         KeyboardButton.Content = Texts.Get("Keyboard");
         TouchButton.Content = Texts.Get("Touch");
         LessonButton.Content = new TextBlock { Text = Texts.Get("Lesson"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        ClassroomButton.Content = new TextBlock { Text = Texts.Get("Classroom"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ClassroomButton, Texts.Get("Classroom"));
         TimerButton.Content = Texts.Get("Timer");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LessonButton, Texts.Get("Lesson"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(TimerButton, "LauncherTimer");

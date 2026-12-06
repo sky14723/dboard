@@ -26,7 +26,7 @@ do {
         if($Action -eq 'Hidden' -and -not $match) { "Hidden: $AutomationId";exit 0 }
         if($match) {
             if($Action -eq 'Visible') { "Visible: $AutomationId";exit 0 }
-            if($Action -eq 'Invoke') { $match.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); "Invoked: $AutomationId";exit 0 }
+            if($Action -eq 'Invoke') { $invoke=$null; if($match.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) {$invoke.Invoke()} else {$match.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()}; "Invoked: $AutomationId";exit 0 }
             if($Action -eq 'Text') { $match.SetFocus();$match.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text); "Set text: $AutomationId";exit 0 }
         }
     } catch { $lastError=$_.Exception.Message }
