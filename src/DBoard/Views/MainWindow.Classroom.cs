@@ -58,6 +58,9 @@ public sealed partial class MainWindow
     private void BuildClassroom()
     {
         classroom = LoadClassroom();
+        ApplyClassroomTheme();
+        Root.ActualThemeChanged += (_, _) => ApplyClassroomTheme();
+        Root.Loaded += (_, _) => ApplyClassroomTheme();
         dashboardButton = new AppBarToggleButton { Label = Texts.Get("LessonDashboard"), Icon = new FontIcon { Glyph = "" } };
         dashboardButton.Checked += (_, _) => ShowClassroomView(false);
         dashboardButton.Unchecked += (_, _) => { if (!classroom.Waiting) dashboardButton.IsChecked = true; };
@@ -160,12 +163,24 @@ public sealed partial class MainWindow
 
     // ---- building blocks ------------------------------------------------------------------------
 
-    private static Brush Resource(string key) => (Brush)Application.Current.Resources[key];
+    // Shared brushes recoloured for the window's light or dark theme. Application resources always give
+    // the app's default theme, so dark mode showed dark text on light cards.
+    private readonly SolidColorBrush classText = new(), classTextSecondary = new(), classCard = new(), classStroke = new(), classAccent = new(ClassAccent);
 
-    private static TextBlock Label(string text, double size, bool bold = false, Brush? brush = null) => new()
+    private void ApplyClassroomTheme()
+    {
+        bool dark = Root.ActualTheme == ElementTheme.Dark;
+        classText.Color = dark ? Colors.White : Color.FromArgb(228, 0, 0, 0);
+        classTextSecondary.Color = dark ? Color.FromArgb(200, 255, 255, 255) : Color.FromArgb(158, 0, 0, 0);
+        classCard.Color = dark ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(200, 255, 255, 255);
+        classStroke.Color = dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(20, 0, 0, 0);
+        classAccent.Color = dark ? Color.FromArgb(255, 88, 200, 140) : ClassAccent;
+    }
+
+    private TextBlock Label(string text, double size, bool bold = false, Brush? brush = null) => new()
     {
         Text = text, FontSize = size, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap,
-        Foreground = brush ?? Resource("TextFillColorPrimaryBrush")
+        Foreground = brush ?? classText
     };
 
     /// <summary>A card with a title and, when it can be edited, a pencil button that opens <paramref name="editor"/>.</summary>
@@ -175,7 +190,7 @@ public sealed partial class MainWindow
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition());
         var header = new Grid();
-        if (title is not null) header.Children.Add(Label(title, 18, brush: Resource("TextFillColorSecondaryBrush")));
+        if (title is not null) header.Children.Add(Label(title, 18, brush: classTextSecondary));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         if (actions is not null) buttons.Children.Add(actions);
         if (editor is not null)
@@ -201,7 +216,7 @@ public sealed partial class MainWindow
         return new Border
         {
             Child = grid, Padding = new Thickness(24, 18, 24, 18), CornerRadius = new CornerRadius(14),
-            Background = Resource("CardBackgroundFillColorDefaultBrush"), BorderBrush = Resource("CardStrokeColorDefaultBrush"), BorderThickness = new Thickness(1)
+            Background = classCard, BorderBrush = classStroke, BorderThickness = new Thickness(1)
         };
     }
 
@@ -252,8 +267,8 @@ public sealed partial class MainWindow
         view.Height = 760;
         view.Padding = new Thickness(8);
 
-        var title = Label("", 20, true, new SolidColorBrush(ClassAccent));
-        var lesson = Label("", 18, brush: Resource("TextFillColorSecondaryBrush"));
+        var title = Label("", 20, true, classAccent);
+        var lesson = Label("", 18, brush: classTextSecondary);
         lesson.HorizontalAlignment = HorizontalAlignment.Right;
         var header = new Grid { Margin = new Thickness(8, 0, 8, 0) };
         header.Children.Add(title);
@@ -304,9 +319,9 @@ public sealed partial class MainWindow
         const double size = 250, thickness = 18;
         var ring = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
         ring.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ClassAccentSoft), StrokeThickness = thickness });
-        var arc = new Microsoft.UI.Xaml.Shapes.Path { Stroke = new SolidColorBrush(ClassAccent), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        var arc = new Microsoft.UI.Xaml.Shapes.Path { Stroke = classAccent, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         ring.Children.Add(arc);
-        var full = new Ellipse { Stroke = new SolidColorBrush(ClassAccent), StrokeThickness = thickness };
+        var full = new Ellipse { Stroke = classAccent, StrokeThickness = thickness };
         ring.Children.Add(full);
         var time = Label("", 64, true);
         time.HorizontalAlignment = HorizontalAlignment.Center;
@@ -314,7 +329,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(time, "DashboardTime");
         ring.Children.Add(time);
 
-        var activity = Label("", 20, brush: Resource("TextFillColorSecondaryBrush"));
+        var activity = Label("", 20, brush: classTextSecondary);
         activity.HorizontalAlignment = HorizontalAlignment.Center;
         var start = SmallButton("", Texts.Get("TimerStart"), "DashboardTimerStart", () => classTimer!.StartOrPause());
         var reset = SmallButton("", Texts.Get("TimerReset"), "DashboardTimerReset", () => classTimer!.Reset());
@@ -336,7 +351,7 @@ public sealed partial class MainWindow
             time.Text = done ? Texts.Get("TimerDone") : classTimer.TimeText;
             time.FontSize = done ? 40 : 64;
             AutomationProperties.SetName(time, time.Text);
-            var color = new SolidColorBrush(done ? Color.FromArgb(255, 176, 42, 42) : ClassAccent);
+            Brush color = done ? new SolidColorBrush(Color.FromArgb(255, 176, 42, 42)) : classAccent;
             arc.Stroke = full.Stroke = color;
             full.Visibility = fraction >= .9995 || done ? Visibility.Visible : Visibility.Collapsed;
             arc.Visibility = fraction is > 0 and < .9995 && !done ? Visibility.Visible : Visibility.Collapsed;
@@ -372,8 +387,8 @@ public sealed partial class MainWindow
             {
                 bool current = i == classroom.Current, done = i < classroom.Current;
                 string mark = done ? "✓" : i < 20 ? ((char)(0x2460 + i)).ToString() : $"{i + 1}.";
-                var text = Label($"{mark}  {classroom.Steps[i]}", current ? 24 : 20, current, new SolidColorBrush(done || current ? ClassAccent : Colors.Gray));
-                if (!done && !current) text.Foreground = Resource("TextFillColorSecondaryBrush");
+                var text = Label($"{mark}  {classroom.Steps[i]}", current ? 24 : 20, current, classAccent);
+                if (!done && !current) text.Foreground = classTextSecondary;
                 var row = new Border { Child = text, Padding = new Thickness(14, current ? 12 : 4, 14, current ? 12 : 4), CornerRadius = new CornerRadius(10),
                     Background = new SolidColorBrush(current ? ClassAccentSoft : Colors.Transparent) };
                 if (current) AutomationProperties.SetName(row, Texts.Format("CurrentStep", classroom.Steps[i]));
@@ -413,7 +428,7 @@ public sealed partial class MainWindow
                 row.ColumnDefinitions.Add(new ColumnDefinition());
                 var name = Label(Texts.Format("GroupName", i + 1), 18);
                 name.HorizontalAlignment = HorizontalAlignment.Center;
-                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), 48, true, new SolidColorBrush(ClassAccent));
+                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), 48, true, classAccent);
                 score.HorizontalAlignment = HorizontalAlignment.Center;
                 var face = new StackPanel { Spacing = 2 };
                 face.Children.Add(name);
@@ -457,8 +472,8 @@ public sealed partial class MainWindow
         view.Height = 760;
         view.Padding = new Thickness(8);
 
-        waitingDate = Label("", 22, true, new SolidColorBrush(ClassAccent));
-        waitingClass = Label("", 22, brush: Resource("TextFillColorSecondaryBrush"));
+        waitingDate = Label("", 22, true, classAccent);
+        waitingClass = Label("", 22, brush: classTextSecondary);
         waitingClass.HorizontalAlignment = HorizontalAlignment.Right;
         var header = new Grid { Margin = new Thickness(8, 0, 8, 0) };
         header.Children.Add(waitingDate);
@@ -487,7 +502,7 @@ public sealed partial class MainWindow
                 Grid.SetColumn(box, d);
                 columns.Children.Add(box);
             }
-            panel.Children.Add(Label(Texts.Get("TimetableHint"), 14, brush: Resource("TextFillColorSecondaryBrush")));
+            panel.Children.Add(Label(Texts.Get("TimetableHint"), 14, brush: classTextSecondary));
             panel.Children.Add(columns);
             panel.Children.Add(Field(Texts.Get("PeriodStarts"), string.Join(", ", classroom.PeriodStarts),
                 v => classroom.PeriodStarts = v.Split([',', ' ', '\n'], StringSplitOptions.RemoveEmptyEntries).Take(12).ToList()));
@@ -496,12 +511,12 @@ public sealed partial class MainWindow
         }, "WaitingEditTimetable"), 3, 0);
 
         var notes = Label("", 24);
-        waitingNextLabel = Label("", 20, brush: Resource("TextFillColorSecondaryBrush"));
-        waitingNextTime = Label("", 56, true, new SolidColorBrush(ClassAccent));
+        waitingNextLabel = Label("", 20, brush: classTextSecondary);
+        waitingNextTime = Label("", 56, true, classAccent);
         AutomationProperties.SetAutomationId(waitingNextTime, "WaitingNext");
         var right = new StackPanel { Spacing = 10 };
         right.Children.Add(notes);
-        right.Children.Add(new Border { Height = 1, Background = Resource("CardStrokeColorDefaultBrush"), Margin = new Thickness(0, 8, 0, 8) });
+        right.Children.Add(new Border { Height = 1, Background = classStroke, Margin = new Thickness(0, 8, 0, 8) });
         right.Children.Add(waitingNextLabel);
         right.Children.Add(waitingNextTime);
         Place(view, Card(Texts.Get("TodayNotes"), right, () =>
@@ -550,11 +565,11 @@ public sealed partial class MainWindow
             if (i < starts.Count && starts[i] is { } t && t > now.TimeOfDay) { next = i; break; }
 
         waitingTimetable!.Children.Clear();
-        if (subjects.Count == 0) waitingTimetable.Children.Add(Label(Texts.Get(weekday < 0 ? "NoClassesToday" : "TimetableEmpty"), 22, brush: Resource("TextFillColorSecondaryBrush")));
+        if (subjects.Count == 0) waitingTimetable.Children.Add(Label(Texts.Get(weekday < 0 ? "NoClassesToday" : "TimetableEmpty"), 22, brush: classTextSecondary));
         for (int i = 0; i < subjects.Count; i++)
         {
             string at = i < starts.Count && starts[i] is { } t ? $"  {t:hh\\:mm}" : "";
-            var line = Label($"{Texts.Format("PeriodNumber", i + 1)}  {subjects[i]}{at}", 24, i == next, i == next ? new SolidColorBrush(ClassAccent) : null);
+            var line = Label($"{Texts.Format("PeriodNumber", i + 1)}  {subjects[i]}{at}", 24, i == next, i == next ? classAccent : null);
             waitingTimetable.Children.Add(line);
         }
 
