@@ -223,5 +223,8 @@
   "CloseTimer": "타이머 닫기",
   "CameraBeside": "실물화상기 옆에 띄우기",
   "CameraExpand": "실물화상기 크게 보기",
-  "CloseCamera": "실물화상기 닫기"
+  "CloseCamera": "실물화상기 닫기",
+  "TimerSeconds": "{0}초",
+  "TimerAddSecond": "1초 더하기",
+  "TimerSubtractSecond": "1초 빼기"
 }

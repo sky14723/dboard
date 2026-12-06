@@ -5,13 +5,14 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 
 namespace DBoard;
 
-/// <summary>A class timer that floats over the board: presets, ±1 minute, start/pause, reset.
+/// <summary>A class timer that floats over the board: presets, minutes and seconds set with ▲/▼, start/pause, reset.
 /// Drag it by its background; tap the time to hide or show the buttons.</summary>
 public sealed partial class MainWindow
 {
@@ -20,7 +21,9 @@ public sealed partial class MainWindow
     private static readonly TimeSpan TimerMaximum = TimeSpan.FromMinutes(99) + TimeSpan.FromSeconds(59);
 
     private Border? timerPanel;
-    private TextBlock? timerText;
+    private TextBlock? timerText, timerSeconds;
+    private readonly List<RepeatButton> timerArrows = [];
+    private TextBlock? timerDoneText;
     private Button? timerStart;
     private StackPanel? timerControls;
     private DispatcherQueueTimer? timerTick;
@@ -52,38 +55,71 @@ public sealed partial class MainWindow
         header.Children.Add(close);
         panel.Children.Add(header);
 
-        timerText = new TextBlock
+        // MM:SS with ▲/▼ above and below the minutes and the seconds (hold to repeat).
+        var clock = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        foreach (var width in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto }) clock.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        foreach (var height in new[] { GridLength.Auto, GridLength.Auto, GridLength.Auto }) clock.RowDefinitions.Add(new RowDefinition { Height = height });
+        TextBlock Digits(int column)
         {
-            FontSize = 64, FontWeight = FontWeights.SemiBold, Foreground = white, HorizontalAlignment = HorizontalAlignment.Center
-        };
+            var digits = new TextBlock { FontSize = 64, FontWeight = FontWeights.SemiBold, Foreground = white, HorizontalAlignment = HorizontalAlignment.Center };
+            digits.Tapped += (_, e) => { ToggleTimerControls(); e.Handled = true; };
+            Grid.SetRow(digits, 1);
+            Grid.SetColumn(digits, column);
+            clock.Children.Add(digits);
+            return digits;
+        }
+        timerText = Digits(0);
         AutomationProperties.SetAutomationId(timerText, "TimerTime");
-        timerText.Tapped += (_, e) =>
+        var colon = Digits(1);
+        colon.Text = ":";
+        colon.Margin = new Thickness(4, 0, 4, 6);
+        timerSeconds = Digits(2);
+        foreach (var (column, row, glyph, key, id, step) in new[]
         {
-            timerControls!.Visibility = timerControls.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-            e.Handled = true;
-        };
-        panel.Children.Add(timerText);
+            (0, 0, "\uE70E", "TimerAddMinute", "TimerMinuteUp", 60), (0, 2, "\uE70D", "TimerSubtractMinute", "TimerMinuteDown", -60),
+            (2, 0, "\uE70E", "TimerAddSecond", "TimerSecondUp", 1), (2, 2, "\uE70D", "TimerSubtractSecond", "TimerSecondDown", -1),
+        })
+        {
+            var arrow = new RepeatButton
+            {
+                Content = new FontIcon { Glyph = glyph, FontSize = 14 }, HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(0, 4, 0, 4), MinWidth = 72, Delay = 400, Interval = 90, CornerRadius = new CornerRadius(8)
+            };
+            AutomationProperties.SetName(arrow, Texts.Get(key));
+            AutomationProperties.SetAutomationId(arrow, id);
+            ToolTipService.SetToolTip(arrow, Texts.Get(key));
+            int seconds = step;
+            arrow.Click += (_, _) => { timerSet = Clamp(CurrentRemaining() + TimeSpan.FromSeconds(seconds)); SetTimerRemaining(timerSet); };
+            Grid.SetColumn(arrow, column);
+            Grid.SetRow(arrow, row);
+            clock.Children.Add(arrow);
+            timerArrows.Add(arrow);
+        }
+        panel.Children.Add(clock);
+        timerDoneText = new TextBlock { Text = Texts.Get("TimerDone"), Foreground = white, FontSize = 22, FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+        panel.Children.Add(timerDoneText);
 
         timerControls = new StackPanel { Spacing = 8 };
         var presets = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (int minutes in new[] { 1, 3, 5, 10 })
+        foreach (int seconds in new[] { 30, 60, 180, 300, 600 })
         {
-            var preset = TimerButton(Texts.Format("TimerMinutes", minutes), null, "TimerPreset" + minutes, () =>
+            string label = seconds < 60 ? Texts.Format("TimerSeconds", seconds) : Texts.Format("TimerMinutes", seconds / 60);
+            var preset = TimerButton(label, null, seconds < 60 ? "TimerPreset30s" : "TimerPreset" + seconds / 60, () =>
             {
-                timerSet = TimeSpan.FromMinutes(minutes);
+                timerSet = TimeSpan.FromSeconds(seconds);
                 SetTimerRemaining(timerSet);
             });
+            preset.Padding = new Thickness(10, 6, 10, 6);
             presets.Children.Add(preset);
         }
         timerControls.Children.Add(presets);
 
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-        controls.Children.Add(TimerButton("", "TimerSubtractMinute", "TimerMinus", () => SetTimerRemaining(CurrentRemaining() - TimeSpan.FromMinutes(1)), icon: true));
-        timerStart = TimerButton("", "TimerStart", "TimerStart", () => { if (timerEndsAt is null) StartTimer(); else PauseTimer(); }, icon: true);
-        timerStart.MinWidth = 64;
+        timerStart = TimerButton("\uE768", "TimerStart", "TimerStart", () => { if (timerEndsAt is null) StartTimer(); else PauseTimer(); }, icon: true);
+        timerStart.MinWidth = 96;
         controls.Children.Add(timerStart);
-        controls.Children.Add(TimerButton("", "TimerAddMinute", "TimerPlus", () => SetTimerRemaining(CurrentRemaining() + TimeSpan.FromMinutes(1)), icon: true));
-        controls.Children.Add(TimerButton("", "TimerReset", "TimerReset", () => { PauseTimer(); SetTimerRemaining(timerSet); }, icon: true));
+        controls.Children.Add(TimerButton("\uE777", "TimerReset", "TimerReset", () => { PauseTimer(); SetTimerRemaining(timerSet); }, icon: true));
         timerControls.Children.Add(controls);
         panel.Children.Add(timerControls);
 
@@ -125,11 +161,22 @@ public sealed partial class MainWindow
         return button;
     }
 
+    private void ToggleTimerControls()
+    {
+        var visibility = timerControls!.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        timerControls.Visibility = visibility;
+        // Hidden arrows keep their space, so the numbers don't jump.
+        foreach (var arrow in timerArrows) arrow.Opacity = visibility == Visibility.Visible ? 1 : 0;
+        foreach (var arrow in timerArrows) arrow.IsHitTestVisible = visibility == Visibility.Visible;
+    }
+
+    private static TimeSpan Clamp(TimeSpan value) => value < TimeSpan.Zero ? TimeSpan.Zero : value > TimerMaximum ? TimerMaximum : value;
+
     private TimeSpan CurrentRemaining() => timerEndsAt is { } end ? end - DateTime.UtcNow : timerRemaining;
 
     private void SetTimerRemaining(TimeSpan value)
     {
-        timerRemaining = value < TimeSpan.Zero ? TimeSpan.Zero : value > TimerMaximum ? TimerMaximum : value;
+        timerRemaining = Clamp(value);
         if (timerEndsAt is not null)
         {
             if (timerRemaining == TimeSpan.Zero) PauseTimer();
@@ -191,8 +238,11 @@ public sealed partial class MainWindow
         if (timerText is null) return;
         var left = CurrentRemaining();
         int seconds = left <= TimeSpan.Zero ? 0 : (int)Math.Ceiling(left.TotalSeconds);
-        timerText.Text = timerDone ? Texts.Get("TimerDone") : $"{seconds / 60:00}:{seconds % 60:00}";
-        AutomationProperties.SetName(timerText, timerText.Text);
+        timerText.Text = $"{seconds / 60:00}";
+        timerSeconds!.Text = $"{seconds % 60:00}";
+        // The minutes carry the whole time for screen readers and tests.
+        AutomationProperties.SetName(timerText, timerDone ? Texts.Get("TimerDone") : $"{seconds / 60:00}:{seconds % 60:00}");
+        if (timerDoneText is not null) timerDoneText.Visibility = timerDone ? Visibility.Visible : Visibility.Collapsed;
         bool running = timerEndsAt is not null;
         if (timerStart is not null)
         {

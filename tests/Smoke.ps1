@@ -206,13 +206,18 @@ try {
     Invoke-BoardUi 'BoardTimer'
     Invoke-BoardUi 'TimerPreset1' 'Invoke'
     Invoke-BoardUi 'name:01:00'
+    Invoke-BoardUi 'TimerSecondUp' 'Invoke'
+    Invoke-BoardUi 'name:01:01'
+    Invoke-BoardUi 'TimerMinuteDown' 'Invoke'
+    Invoke-BoardUi 'name:00:01'
+    Invoke-BoardUi 'TimerPreset1' 'Invoke'
     Invoke-BoardUi 'TimerStart' 'Invoke'
     Start-Sleep -Milliseconds 2500
     Invoke-BoardUi 'TimerStart' 'Invoke'
     Invoke-BoardUi 'name:01:00' 'Hidden'
     Invoke-BoardUi 'TimerClose' 'Invoke'
     Invoke-BoardUi 'BoardTimer' 'Hidden'
-    'Board timer: preset, countdown, pause and close passed.'
+    'Board timer: preset, minute/second arrows, countdown, pause and close passed.'
     # The board's camera button shows the camera process as a small always-on-top window; the board stays open.
     $cameraId = $modePids[3]
     Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'

@@ -223,5 +223,8 @@
   "CloseTimer": "Close timer",
   "CameraBeside": "Camera beside board",
   "CameraExpand": "Full camera",
-  "CloseCamera": "Close camera"
+  "CloseCamera": "Close camera",
+  "TimerSeconds": "{0} s",
+  "TimerAddSecond": "Add 1 second",
+  "TimerSubtractSecond": "Subtract 1 second"
 }
