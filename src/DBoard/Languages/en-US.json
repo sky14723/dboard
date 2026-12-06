@@ -278,5 +278,6 @@
   "TimetableEmpty": "Press the pencil button to write the timetable",
   "PeriodNumber": "Period {0}",
   "UntilPeriod": "Until {0}",
-  "ClassesOver": "Classes are over for today"
+  "ClassesOver": "Classes are over for today",
+  "NowActivity": "Now"
 }

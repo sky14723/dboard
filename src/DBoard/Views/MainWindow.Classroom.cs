@@ -92,7 +92,7 @@ public sealed partial class MainWindow
         Closed += (_, _) => { clockTick.Stop(); classTimer.Stop(); };
     }
 
-    /// <summary>A fixed 1200×760 design scaled to the window, so it reads the same on any display.</summary>
+    /// <summary>A fixed 1600×900 (16:9) design scaled to the window, so it reads the same on any display.</summary>
     private static Viewbox Scaled(Grid view) => new() { Child = view, Stretch = Stretch.Uniform };
 
     private void ShowClassroomView(bool waiting)
@@ -211,11 +211,19 @@ public sealed partial class MainWindow
         }
         header.Children.Add(buttons);
         grid.Children.Add(header);
+        if (title is null)
+        {
+            // No title: the buttons sit in the top-right corner beside the content instead of taking a row.
+            grid.RowSpacing = 0;
+            header.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetRowSpan(header, 2);
+            if (content is FrameworkElement element) element.Margin = new Thickness(48, 0, 48, 0);
+        }
         Grid.SetRow((FrameworkElement)content, 1);
-        grid.Children.Add(content);
+        grid.Children.Insert(0, content);
         return new Border
         {
-            Child = grid, Padding = new Thickness(24, 18, 24, 18), CornerRadius = new CornerRadius(14),
+            Child = grid, Padding = new Thickness(24, 16, 24, 16), CornerRadius = new CornerRadius(14),
             Background = classCard, BorderBrush = classStroke, BorderThickness = new Thickness(1)
         };
     }
@@ -263,8 +271,8 @@ public sealed partial class MainWindow
     private Grid BuildDashboard()
     {
         var view = Layout(2, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto);
-        view.Width = 1200;
-        view.Height = 760;
+        view.Width = 1600;
+        view.Height = 900;
         view.Padding = new Thickness(8);
 
         var title = Label("", 20, true, classAccent);
@@ -281,6 +289,8 @@ public sealed partial class MainWindow
         };
 
         var goal = Label("", 40, true);
+        goal.MaxLines = 2;
+        goal.TextTrimming = TextTrimming.CharacterEllipsis;
         AutomationProperties.SetAutomationId(goal, "DashboardGoal");
         Place(view, Card(Texts.Get("LessonGoal"), goal, () =>
         {
@@ -316,40 +326,46 @@ public sealed partial class MainWindow
 
     private Border BuildRingTimer()
     {
-        const double size = 250, thickness = 18;
+        const double size = 300, thickness = 20;
         var ring = new Grid { Width = size, Height = size, HorizontalAlignment = HorizontalAlignment.Center };
         ring.Children.Add(new Ellipse { Stroke = new SolidColorBrush(ClassAccentSoft), StrokeThickness = thickness });
         var arc = new Microsoft.UI.Xaml.Shapes.Path { Stroke = classAccent, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         ring.Children.Add(arc);
         var full = new Ellipse { Stroke = classAccent, StrokeThickness = thickness };
         ring.Children.Add(full);
-        var time = Label("", 64, true);
+        var time = Label("", 76, true);
         time.HorizontalAlignment = HorizontalAlignment.Center;
         time.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(time, "DashboardTime");
         ring.Children.Add(time);
 
-        var activity = Label("", 20, brush: classTextSecondary);
-        activity.HorizontalAlignment = HorizontalAlignment.Center;
+        var activity = Label("", 30, true);
         var start = SmallButton("", Texts.Get("TimerStart"), "DashboardTimerStart", () => classTimer!.StartOrPause());
         var reset = SmallButton("", Texts.Get("TimerReset"), "DashboardTimerReset", () => classTimer!.Reset());
         var setTime = SmallButton("", Texts.Get("TimerSetTime"), "DashboardTimerSet", () => { });
         setTime.Flyout = new Flyout { Content = classTimer!.Element };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        foreach (var button in new[] { start, reset, setTime }) { button.Padding = new Thickness(18, 10, 18, 10); ((FontIcon)button.Content).FontSize = 22; }
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         buttons.Children.Add(start);
         buttons.Children.Add(reset);
         buttons.Children.Add(setTime);
-        var content = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+        var side = new StackPanel { Spacing = 20, VerticalAlignment = VerticalAlignment.Center };
+        side.Children.Add(Label(Texts.Get("NowActivity"), 18, brush: classTextSecondary));
+        side.Children.Add(activity);
+        side.Children.Add(buttons);
+        var content = new Grid { ColumnSpacing = 32, VerticalAlignment = VerticalAlignment.Center };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition());
         content.Children.Add(ring);
-        content.Children.Add(activity);
-        content.Children.Add(buttons);
+        Grid.SetColumn(side, 1);
+        content.Children.Add(side);
 
         void Draw()
         {
             double fraction = classTimer!.Fraction;
             bool done = classTimer.Done;
             time.Text = done ? Texts.Get("TimerDone") : classTimer.TimeText;
-            time.FontSize = done ? 40 : 64;
+            time.FontSize = done ? 48 : 76;
             AutomationProperties.SetName(time, time.Text);
             Brush color = done ? new SolidColorBrush(Color.FromArgb(255, 176, 42, 42)) : classAccent;
             arc.Stroke = full.Stroke = color;
@@ -391,7 +407,11 @@ public sealed partial class MainWindow
                 if (!done && !current) text.Foreground = classTextSecondary;
                 var row = new Border { Child = text, Padding = new Thickness(14, current ? 12 : 4, 14, current ? 12 : 4), CornerRadius = new CornerRadius(10),
                     Background = new SolidColorBrush(current ? ClassAccentSoft : Colors.Transparent) };
-                if (current) AutomationProperties.SetName(row, Texts.Format("CurrentStep", classroom.Steps[i]));
+                if (current)
+                {
+                    AutomationProperties.SetName(row, Texts.Format("CurrentStep", classroom.Steps[i]));
+                    row.Loaded += (_, _) => row.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = .5, AnimationDesired = false });
+                }
                 list.Children.Add(row);
             }
             back.IsEnabled = classroom.Current > 0;
@@ -428,9 +448,9 @@ public sealed partial class MainWindow
                 row.ColumnDefinitions.Add(new ColumnDefinition());
                 var name = Label(Texts.Format("GroupName", i + 1), 18);
                 name.HorizontalAlignment = HorizontalAlignment.Center;
-                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), 48, true, classAccent);
+                var score = Label(classroom.Scores[i].ToString(CultureInfo.CurrentCulture), 44, true, classAccent);
                 score.HorizontalAlignment = HorizontalAlignment.Center;
-                var face = new StackPanel { Spacing = 2 };
+                var face = new StackPanel { Spacing = 0 };
                 face.Children.Add(name);
                 face.Children.Add(score);
                 // Tap the group to add a point; the small button takes one away.
@@ -441,8 +461,11 @@ public sealed partial class MainWindow
                 add.Click += (_, _) => { classroom.Scores[group] = Math.Min(999, classroom.Scores[group] + 1); ClassroomChanged(); };
                 var subtract = SmallButton("", Texts.Format("GroupSubtractPoint", i + 1), $"GroupSubtract{i + 1}",
                     () => { classroom.Scores[group] = Math.Max(0, classroom.Scores[group] - 1); ClassroomChanged(); });
-                subtract.HorizontalAlignment = HorizontalAlignment.Center;
-                var cell = new StackPanel { Spacing = 6 };
+                // The minus button sits in the group's top-right corner so the row stays short.
+                subtract.HorizontalAlignment = HorizontalAlignment.Right;
+                subtract.VerticalAlignment = VerticalAlignment.Top;
+                subtract.Margin = new Thickness(0, 6, 6, 0);
+                var cell = new Grid();
                 cell.Children.Add(add);
                 cell.Children.Add(subtract);
                 Grid.SetColumn(cell, i);
@@ -468,8 +491,8 @@ public sealed partial class MainWindow
     private Grid BuildWaiting()
     {
         var view = Layout(2, GridLength.Auto, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto);
-        view.Width = 1200;
-        view.Height = 760;
+        view.Width = 1600;
+        view.Height = 900;
         view.Padding = new Thickness(8);
 
         waitingDate = Label("", 22, true, classAccent);
@@ -479,11 +502,11 @@ public sealed partial class MainWindow
         header.Children.Add(waitingDate);
         header.Children.Add(waitingClass);
         Place(view, header, 0, 0, 2);
-        waitingClock = Label("", 96, true);
+        waitingClock = Label("", 150, true);
         waitingClock.HorizontalAlignment = HorizontalAlignment.Center;
         AutomationProperties.SetAutomationId(waitingClock, "WaitingClock");
         Place(view, waitingClock, 1, 0, 2);
-        waitingGreeting = Label("", 40, true);
+        waitingGreeting = Label("", 44, true);
         waitingGreeting.HorizontalAlignment = HorizontalAlignment.Center;
         Place(view, waitingGreeting, 2, 0, 2);
 
@@ -510,7 +533,7 @@ public sealed partial class MainWindow
             return panel;
         }, "WaitingEditTimetable"), 3, 0);
 
-        var notes = Label("", 24);
+        var notes = Label("", 28);
         waitingNextLabel = Label("", 20, brush: classTextSecondary);
         waitingNextTime = Label("", 56, true, classAccent);
         AutomationProperties.SetAutomationId(waitingNextTime, "WaitingNext");
@@ -569,7 +592,7 @@ public sealed partial class MainWindow
         for (int i = 0; i < subjects.Count; i++)
         {
             string at = i < starts.Count && starts[i] is { } t ? $"  {t:hh\\:mm}" : "";
-            var line = Label($"{Texts.Format("PeriodNumber", i + 1)}  {subjects[i]}{at}", 24, i == next, i == next ? classAccent : null);
+            var line = Label($"{Texts.Format("PeriodNumber", i + 1)}  {subjects[i]}{at}", 28, i == next, i == next ? classAccent : null);
             waitingTimetable.Children.Add(line);
         }
 

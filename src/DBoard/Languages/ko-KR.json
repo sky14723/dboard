@@ -278,5 +278,6 @@
   "TimetableEmpty": "연필 버튼을 눌러 시간표를 적어 주세요",
   "PeriodNumber": "{0}교시",
   "UntilPeriod": "{0} 시작까지",
-  "ClassesOver": "오늘 수업이 모두 끝났어요"
+  "ClassesOver": "오늘 수업이 모두 끝났어요",
+  "NowActivity": "지금 활동"
 }
