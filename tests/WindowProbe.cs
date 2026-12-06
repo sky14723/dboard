@@ -209,6 +209,8 @@ public static class DBoardWindowProbe
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
     [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo {public int Size;public MenuRect Monitor,Work;public uint Flags;}
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor,ref MonitorInfo info);
+    [DllImport("user32.dll",EntryPoint="GetWindowLongW")] private static extern int GetWindowLong(IntPtr hwnd,int index);
+    public static bool IsTopMost(IntPtr hwnd) => (GetWindowLong(hwnd,-20) & 0x8) != 0;
     public static bool IsFullScreen(IntPtr hwnd)
     {
         MenuRect rect;

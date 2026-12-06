@@ -163,18 +163,27 @@ public sealed partial class MainWindow : Window
     {
         if (message == ModeWindows.ConcealMessage)
         {
+            EndCameraCompact();
             LeaveCameraMode();
             ExitOverlay();
             AppWindow.Hide();
             revealed = false;
             return true;
         }
+        if (message == ModeWindows.CompactMessage)
+        {
+            if (mode != BoardMode.Camera) return false;
+            ShowCameraBeside();
+            return true;
+        }
         if (message != ModeWindows.RevealMessage) return false;
+        if (cameraCompact) { LeaveCameraCompact(); return true; }
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
         AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
         Activate();
+        windowActivated = true;
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
         if (mode == BoardMode.Touch)
@@ -233,6 +242,8 @@ public sealed partial class MainWindow : Window
         AddButton("Italic", "\uE8DB", () => FormatSelection(f => f.Italic = f.Italic == FormatEffect.On ? FormatEffect.Off : FormatEffect.On));
         AddButton("Underline", "\uE8DC", () => FormatSelection(f => f.Underline = f.Underline == UnderlineType.None ? UnderlineType.Single : UnderlineType.None));
         AddPicker("TextColor", ColorNames(), 0, picker => FormatSelection(f => f.ForegroundColor = colors[picker.SelectedIndex]));
+        Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        AutomationProperties.SetAutomationId(AddButton("Timer", "\uE916", ToggleTimer), "KeyboardTimerTool");
         keyboardBoard = new RichEditBox
         {
             FontSize = 48, Padding = new Thickness(24), BorderThickness = new Thickness(0),
@@ -339,6 +350,7 @@ public sealed partial class MainWindow : Window
         overlay.PaletteRequested += ShowInkPalette;
         ToolTipService.SetToolTip(inkPaletteHost, Texts.Get("OverlayMenuHint"));
         Body.Visibility = Visibility.Collapsed;
+        SyncTimerWithOverlay();
         RefreshInkPalette();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
         ResizeOverlayToolbar();
@@ -352,6 +364,7 @@ public sealed partial class MainWindow : Window
         overlay.Dispose();
         overlay = null;
         Body.Visibility = Visibility.Visible;
+        SyncTimerWithOverlay();
         RefreshInkPalette();
 
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;

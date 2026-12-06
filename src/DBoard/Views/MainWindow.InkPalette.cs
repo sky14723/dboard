@@ -67,6 +67,13 @@ public sealed partial class MainWindow
         var pan=CreatePanButton();row.Children.Add(pan);extras.Add(pan);
         var (undoButton,redoButton)=CreateHistoryButtons();
         row.Children.Add(undoButton);row.Children.Add(redoButton);extras.Add(redoButton);
+        // Class tools beside the board: a timer over it and the document camera in a small window.
+        var timer=PaletteButton(Texts.Get("Timer"));timer.Content=new FontIcon {Glyph="\uE916",FontSize=22};
+        AutomationProperties.SetAutomationId(timer,"BoardTimerTool");
+        timer.Click+=(_,_)=>{palettePopup?.Hide();ToggleTimer();};row.Children.Add(timer);extras.Add(timer);
+        var camera=PaletteButton(Texts.Get("CameraBeside"));camera.Content=new FontIcon {Glyph="\uE722",FontSize=22};
+        AutomationProperties.SetAutomationId(camera,"BoardCameraTool");
+        camera.Click+=(_,_)=>{palettePopup?.Hide();_=OpenCameraBesideAsync();};row.Children.Add(camera);extras.Add(camera);
         var insert=PaletteButton(Texts.Get("InsertPicture"));insert.Content=new FontIcon {Glyph="\uEB9F",FontSize=22};
         AutomationProperties.SetAutomationId(insert,"InsertPictureTool");
         insert.Click+=async (_,_)=>{palettePopup?.Hide();await InsertPictureAsync();};row.Children.Add(insert);
@@ -78,7 +85,15 @@ public sealed partial class MainWindow
         row.Children.Add(CreateShapeButton());
         var more=PaletteButton(Texts.Get("BoardOptions"));
         more.Content=new FontIcon {Glyph="\uE712",FontSize=22};
+        AutomationProperties.SetAutomationId(more,popup?"BoardOptionsPopupMenu":"BoardOptionsMenu");
         var menu=new MenuFlyout {ShouldConstrainToRootBounds=false};
+        var timerItem=new MenuFlyoutItem {Text=Texts.Get("Timer"),Icon=new FontIcon {Glyph="\uE916"}};
+        AutomationProperties.SetAutomationId(timerItem,popup?"BoardTimerPopupMenu":"BoardTimerMenu");
+        timerItem.Click+=(_,_)=>{palettePopup?.Hide();ToggleTimer();};menu.Items.Add(timerItem);
+        var cameraItem=new MenuFlyoutItem {Text=Texts.Get("CameraBeside"),Icon=new FontIcon {Glyph="\uE722"}};
+        AutomationProperties.SetAutomationId(cameraItem,popup?"BoardCameraPopupMenu":"BoardCameraMenu");
+        cameraItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenCameraBesideAsync();};menu.Items.Add(cameraItem);
+        menu.Items.Add(new MenuFlyoutSeparator());
         foreach(var choice in new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
             var item=new MenuFlyoutItem {Text=Texts.Get(choice.Item1)};
@@ -116,6 +131,7 @@ public sealed partial class MainWindow
         menu.Opening+=(_,_)=>
         {
             fullscreen.IsEnabled=overlay is null;
+            timerItem.IsEnabled=overlay is null;
             interact.IsEnabled=overlay is not null;
             interact.Text=Texts.Get(overlay?.PassThrough==true?"BackToDrawing":"Interact");
         };
@@ -136,6 +152,12 @@ public sealed partial class MainWindow
         RefreshInkPalette();
         UpdatePaletteLayout();
         return card;
+    }
+
+    /// <summary>The tray starts (or shows) the camera as a small always-on-top window beside this board.</summary>
+    private async Task OpenCameraBesideAsync()
+    {
+        if (!await TrayCommands.SendAsync(TrayCommands.CameraBeside)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
     }
 
     private void ShowToolSettings(Button button,int tool,int slot)

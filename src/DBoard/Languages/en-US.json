@@ -211,5 +211,17 @@
   "Freeze": "Freeze",
   "CopyCapture": "Copy",
   "CaptureCopied": "Capture copied to the clipboard.",
-  "SendToBoard": "Send to board"
+  "SendToBoard": "Send to board",
+  "Timer": "Timer",
+  "TimerStart": "Start",
+  "TimerPause": "Pause",
+  "TimerReset": "Reset",
+  "TimerMinutes": "{0} min",
+  "TimerAddMinute": "Add 1 minute",
+  "TimerSubtractMinute": "Subtract 1 minute",
+  "TimerDone": "Time's up!",
+  "CloseTimer": "Close timer",
+  "CameraBeside": "Camera beside board",
+  "CameraExpand": "Full camera",
+  "CloseCamera": "Close camera"
 }

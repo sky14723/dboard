@@ -200,6 +200,33 @@ try {
     [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
     Wait-For { try { (Read-Board $projectFile).Pictures.Count -eq 2 } catch { $false } } 'The picture from the inbox was not placed on the board.'
     'Picture sent to the board through the inbox passed.'
+    # The class timer floats over the board: a preset, start, pause, close.
+    Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'
+    Invoke-BoardUi 'BoardTimerMenu' 'Invoke'
+    Invoke-BoardUi 'BoardTimer'
+    Invoke-BoardUi 'TimerPreset1' 'Invoke'
+    Invoke-BoardUi 'name:01:00'
+    Invoke-BoardUi 'TimerStart' 'Invoke'
+    Start-Sleep -Milliseconds 2500
+    Invoke-BoardUi 'TimerStart' 'Invoke'
+    Invoke-BoardUi 'name:01:00' 'Hidden'
+    Invoke-BoardUi 'TimerClose' 'Invoke'
+    Invoke-BoardUi 'BoardTimer' 'Hidden'
+    'Board timer: preset, countdown, pause and close passed.'
+    # The board's camera button shows the camera process as a small always-on-top window; the board stays open.
+    $cameraId = $modePids[3]
+    Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'
+    Invoke-BoardUi 'BoardCameraMenu' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3]) -ne [IntPtr]::Zero } 'The camera did not open beside the board.'
+    $cameraWindow = [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3])
+    if (-not [DBoardWindowProbe]::IsTopMost($cameraWindow)) { throw 'The camera beside the board is not always on top.' }
+    if ([DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -eq [IntPtr]::Zero) { throw 'Opening the camera beside the board hid the board.' }
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $cameraId -AutomationId 'CameraCompactClose' -Action Invoke
+    if ($LASTEXITCODE -ne 0) { throw 'Could not close the camera beside the board.' }
+    Wait-For { [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3]) -eq [IntPtr]::Zero } 'The small camera window did not close.'
+    if (-not (Get-Process -Id $cameraId -ErrorAction SilentlyContinue)) { throw 'Closing the small camera window ended the camera process.' }
+    if ([DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -eq [IntPtr]::Zero) { throw 'Closing the small camera hid the board.' }
+    'Camera beside the board: opened on top without hiding the board, and closed.'
     $document.Strokes = @(0..2 | ForEach-Object { @{ Points=@(@{X=30;Y=(130+15*$_)},@{X=200;Y=(130+15*$_)});Color=4278255360;Width=7;Style=0;Marker=$false;PenKind=$_ } })
     $document.Strokes[0].Style=1
     $document.Shapes = @(0..5 | ForEach-Object {
