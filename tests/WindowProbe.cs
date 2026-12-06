@@ -276,6 +276,11 @@ public static class DBoardWindowProbe
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc,int x,int y);
+    public static int[] WindowRect(IntPtr hwnd)
+    {
+        MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return new int[0];
+        return new[]{rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top};
+    }
     public static bool HasRedPicture(IntPtr hwnd)
     {
         MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return false;

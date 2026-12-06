@@ -6,7 +6,7 @@ using System.Security.Principal;
 
 namespace DBoard;
 
-internal enum BoardMode : byte { Keyboard = 1, Touch, Camera, Lesson }
+internal enum BoardMode : byte { Keyboard = 1, Touch, Camera, Lesson, Classroom }
 
 internal static class BoardModes
 {
@@ -19,6 +19,7 @@ internal static class BoardModes
         BoardMode.Touch => Texts.Get("Touch"),
         BoardMode.Camera => Texts.Get("Camera"),
         BoardMode.Lesson => Texts.Get("Lesson"),
+        BoardMode.Classroom => Texts.Get("Classroom"),
         _ => throw new ArgumentOutOfRangeException(nameof(mode))
     };
 

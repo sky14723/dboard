@@ -43,6 +43,17 @@ internal sealed partial class ClassTimer
     public Border Element { get; }
     public bool Expanded { get; private set; }
     public event Action? CloseRequested;
+    /// <summary>Raised whenever the time shown changes (each tick, a preset, start, pause).</summary>
+    public event Action? Updated;
+    /// <summary>"MM:SS" now.</summary>
+    public string TimeText { get; private set; } = "";
+    /// <summary>Time left as a share of the time set (1 = full, 0 = up).</summary>
+    public double Fraction => set <= TimeSpan.Zero ? 0 : Math.Clamp(CurrentRemaining() / set, 0, 1);
+    public bool Running => endsAt is not null;
+    public bool Done => done;
+
+    public void StartOrPause() { if (endsAt is null) Start(); else Pause(); }
+    public void Reset() { Pause(); SetRemaining(set); }
 
     /// <param name="floating">True over a board: a close button, a "large" button and dragging. False: it fills its window.</param>
     public ClassTimer(DispatcherQueue queue, bool floating)
@@ -273,6 +284,7 @@ internal sealed partial class ClassTimer
     {
         var left = CurrentRemaining();
         int total = left <= TimeSpan.Zero ? 0 : (int)Math.Ceiling(left.TotalSeconds);
+        TimeText = $"{total / 60:00}:{total % 60:00}";
         minutes.Text = $"{total / 60:00}";
         seconds.Text = $"{total % 60:00}";
         // The minutes carry the whole time for screen readers and tests.
@@ -283,6 +295,7 @@ internal sealed partial class ClassTimer
         string label = Texts.Get(running ? "TimerPause" : "TimerStart");
         AutomationProperties.SetName(start, label);
         ToolTipService.SetToolTip(start, label);
+        Updated?.Invoke();
     }
 
     [LibraryImport("user32.dll")]

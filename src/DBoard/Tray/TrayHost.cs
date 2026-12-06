@@ -42,6 +42,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Touch"), true, () => OpenMode(BoardMode.Touch)),
             (Texts.Get("Camera"), true, () => OpenMode(BoardMode.Camera)),
             (Texts.Get("Lesson"), true, () => OpenMode(BoardMode.Lesson)),
+            (Texts.Get("Classroom"), true, () => OpenMode(BoardMode.Classroom)),
             (Texts.Get("Timer"), true, TimerWindow.Open),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
