@@ -328,7 +328,7 @@ try {
     }
     if (-not $touch.WaitForExit(10000) -or [DBoardWindowProbe]::ExitCode($touchHandle) -ne 0) { throw 'Overlay close did not exit cleanly.' }
     'Transparent overlay, toolbar input exclusion, right-click/long-press menus, blackboard return and menu close passed.'
-    # Lesson viewer: a two-page PDF, a picture on page 1 only, saved together with the PDF.
+    # Lesson viewer: a two-page PDF, a text box on page 1 only, saved together with the PDF.
     $pdfFile = Join-Path $env:RUNNER_TEMP 'dboard-lesson.pdf'
     $lessonFile = Join-Path $env:RUNNER_TEMP 'dboard-lesson.dlesson'
     New-TestPdf $pdfFile
@@ -343,9 +343,8 @@ try {
     Wait-For { [DBoardWindowProbe]::EnterFile($lesson.Id,$pdfFile) } 'Lesson open picker could not be filled.'
     Invoke-AppUi $lesson.Id 'name:1 / 2'
     Invoke-AppUi $lesson.Id 'PenTool0'
-    [DBoardWindowProbe]::Key($lessonWindow,0x49,$true)
-    Wait-For { [DBoardWindowProbe]::EnterFile($lesson.Id,$pictureFile) } 'Lesson picture picker could not be filled.'
-    Wait-For { [DBoardWindowProbe]::FindClass($lesson.Id,'#32770') -eq [IntPtr]::Zero } 'Lesson picture picker did not close.'
+    Invoke-AppUi $lesson.Id 'InsertTextTool' 'Invoke'
+    Invoke-AppUi $lesson.Id 'FinishObjectEdit' 'Invoke'
     Invoke-AppUi $lesson.Id 'LessonNext' 'Invoke'
     Invoke-AppUi $lesson.Id 'name:2 / 2'
     Invoke-AppUi $lesson.Id 'LessonPrevious' 'Invoke'
@@ -356,7 +355,7 @@ try {
     $saved = Read-ZipText $lessonFile 'lesson.json' | ConvertFrom-Json
     if ($saved.Pages.Count -ne 2 -or -not $saved.Pages[0].Ink -or $saved.Pages[1].Ink) { $saved | ConvertTo-Json -Depth 5 | Out-Host; throw 'The lesson did not keep ink per page.' }
     if (-not (Read-ZipText $lessonFile $saved.Sources[0].Entry)) { throw 'The lesson file does not contain the PDF.' }
-    if (((Read-ZipText $lessonFile ($saved.Pages[0].Ink + 'board.json')) | ConvertFrom-Json).Pictures.Count -ne 1) { throw 'The picture on page 1 was not saved.' }
+    if (((Read-ZipText $lessonFile ($saved.Pages[0].Ink + 'board.json')) | ConvertFrom-Json).Shapes.Count -ne 1) { throw 'The text on page 1 was not saved.' }
     $null = [DBoardWindowProbe]::Close($lessonWindow)
     if (-not $lesson.WaitForExit(10000)) { throw 'The saved lesson viewer did not close.' }
     'Lesson viewer: PDF pages, page buttons, ink kept per page and saved with the PDF.'
