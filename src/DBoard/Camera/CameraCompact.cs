@@ -33,7 +33,6 @@ public sealed partial class MainWindow
             cameraCompactBar ??= CreateCameraCompactBar();
             cameraCompactBar.Visibility = Visibility.Visible;
             compactFreeze!.IsChecked = freezeButton?.IsChecked == true;
-            if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
             AppWindow.MoveAndResize(BesideBoardBounds());
         }
 
@@ -45,6 +44,8 @@ public sealed partial class MainWindow
             Activate();
         }
         else AppWindow.Show(false); // don't take the pen away from the board
+        // Set after showing: a hidden window can lose the topmost flag when it is shown again.
+        SetTopMost(true);
         if (!revealed)
         {
             revealed = true;
@@ -69,7 +70,7 @@ public sealed partial class MainWindow
         Toolbar.Visibility = Visibility.Visible;
         Body.Padding = new Thickness(16);
         if (cameraCompactBar is not null) cameraCompactBar.Visibility = Visibility.Collapsed;
-        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
+        SetTopMost(false);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         int width = Math.Min(1180, work.Width), height = Math.Min(760, work.Height);
         AppWindow.MoveAndResize(new RectInt32(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
@@ -128,6 +129,13 @@ public sealed partial class MainWindow
         Root.Children.Add(bar);
         return bar;
     }
+
+    private void SetTopMost(bool topMost) =>
+        SetWindowPos(WinRT.Interop.WindowNative.GetWindowHandle(this), topMost ? -1 : -2, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); // NOSIZE | NOMOVE | NOACTIVATE
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
     private async Task ExpandCameraAsync()
     {
