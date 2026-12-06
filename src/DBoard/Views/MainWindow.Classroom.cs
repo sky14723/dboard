@@ -270,23 +270,17 @@ public sealed partial class MainWindow
 
     private Grid BuildDashboard()
     {
-        var view = Layout(2, GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto);
+        // No page title: the class, subject and period sit at the goal card's top right, so the cards get the room.
+        var view = Layout(2, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto);
         view.Width = 1600;
         view.Height = 900;
         view.Padding = new Thickness(8);
 
-        var title = Label("", 20, true, classAccent);
         var lesson = Label("", 18, brush: classTextSecondary);
-        lesson.HorizontalAlignment = HorizontalAlignment.Right;
-        var header = new Grid { Margin = new Thickness(8, 0, 8, 0) };
-        header.Children.Add(title);
-        header.Children.Add(lesson);
-        Place(view, header, 0, 0, 2);
+        lesson.VerticalAlignment = VerticalAlignment.Center;
+        lesson.Margin = new Thickness(0, 0, 12, 0);
         classroomRefresh["header"] = () =>
-        {
-            title.Text = classroom.ClassName.Length > 0 ? $"{classroom.ClassName} · {Texts.Get("LessonDashboard")}" : Texts.Get("LessonDashboard");
-            lesson.Text = string.Join(" · ", new[] { classroom.Subject, classroom.Period }.Where(s => s.Length > 0));
-        };
+            lesson.Text = string.Join(" · ", new[] { classroom.ClassName, classroom.Subject, classroom.Period }.Where(s => s.Length > 0));
 
         var goal = Label("", 40, true);
         goal.MaxLines = 2;
@@ -300,21 +294,21 @@ public sealed partial class MainWindow
             panel.Children.Add(Field(Texts.Get("PeriodName"), classroom.Period, v => classroom.Period = v));
             panel.Children.Add(Field(Texts.Get("ClassName"), classroom.ClassName, v => classroom.ClassName = v));
             return panel;
-        }, "DashboardEditGoal"), 1, 0, 2);
+        }, "DashboardEditGoal", lesson), 0, 0, 2);
         classroomRefresh["goal"] = () =>
         {
             goal.Text = classroom.Goal.Length > 0 ? classroom.Goal : Texts.Get("LessonGoalHint");
             goal.Opacity = classroom.Goal.Length > 0 ? 1 : .5;
         };
 
-        Place(view, BuildRingTimer(), 2, 0);
-        Place(view, BuildSteps(), 2, 1);
-        Place(view, BuildScores(), 3, 0, 2);
+        Place(view, BuildRingTimer(), 1, 0);
+        Place(view, BuildSteps(), 1, 1);
+        Place(view, BuildScores(), 2, 0, 2);
 
         var notice = Label("", 22);
         notice.HorizontalAlignment = HorizontalAlignment.Center;
         notice.TextAlignment = TextAlignment.Center;
-        Place(view, Card(null, notice, () => Field(Texts.Get("NoticeText"), classroom.Notice, v => classroom.Notice = v, multiline: true), "DashboardEditNotice"), 4, 0, 2);
+        Place(view, Card(null, notice, () => Field(Texts.Get("NoticeText"), classroom.Notice, v => classroom.Notice = v, multiline: true), "DashboardEditNotice"), 3, 0, 2);
         classroomRefresh["notice"] = () =>
         {
             notice.Text = classroom.Notice.Length > 0 ? classroom.Notice : Texts.Get("NoticeHint");

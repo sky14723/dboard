@@ -76,6 +76,20 @@ function Read-ZipText([string]$Path,[string]$Entry) {
         try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
+# Saves a picture of a window for people to look at (uploaded as the "screens" CI artifact).
+function Save-WindowPicture([IntPtr]$Window,[string]$Name) {
+    Add-Type -AssemblyName System.Drawing
+    $r = [DBoardWindowProbe]::WindowRect($Window)
+    if ($r.Count -ne 4) { return }
+    $folder = Join-Path $env:RUNNER_TEMP 'screens'
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    $bitmap = [Drawing.Bitmap]::new($r[2],$r[3])
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try { $graphics.CopyFromScreen($r[0],$r[1],0,0,$bitmap.Size) } finally { $graphics.Dispose() }
+        $bitmap.Save((Join-Path $folder "$Name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
+}
 function Invoke-BoardUi([string]$Id,[string]$Action='Visible',[string]$Text='') {
     & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $touch.Id -AutomationId $Id -Action $Action -Text $Text
     if ($LASTEXITCODE -ne 0) { throw "Board UI action failed: $Action $Id" }
@@ -375,8 +389,13 @@ try {
     Wait-For {
         try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Current -eq 1 -and $c.Scores[0] -eq 2 } catch { $false }
     } 'The dashboard did not keep the lesson step and group score.'
+    $classroomWindow = [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5])
+    Start-Sleep -Milliseconds 500
+    Save-WindowPicture $classroomWindow 'classroom-dashboard'
     Invoke-AppUi $classroomApp.Id 'ClassroomWaiting' 'Invoke'
     Invoke-AppUi $classroomApp.Id 'WaitingClock'
+    Start-Sleep -Milliseconds 500
+    Save-WindowPicture $classroomWindow 'classroom-waiting'
     Wait-For { try { (Get-Content $classroomFile -Raw | ConvertFrom-Json).Waiting } catch { $false } } 'The waiting screen choice was not remembered.'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5]))
     if (-not $classroomApp.WaitForExit(10000)) { throw 'The classroom window did not close.' }
