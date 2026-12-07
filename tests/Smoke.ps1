@@ -178,7 +178,8 @@ try {
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Digital board did not start in full screen.'
     Invoke-BoardUi 'InsertPictureTool'
     Invoke-BoardUi 'InsertTextTool'
-    Invoke-BoardUi 'DirectShapeNote'
+    # On the 1024 px CI screen the erase-all button leaves room for four direct shapes (the note is in the shape menu).
+    Invoke-BoardUi 'DirectShapeLine'
     [DBoardWindowProbe]::Key($boardWindow,0x1b)
     Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
     [DBoardWindowProbe]::ResizeBoard($boardWindow,660,620)
@@ -194,7 +195,7 @@ try {
     if ([DBoardWindowProbe]::IsFullScreen($boardWindow)) { throw 'Switching modes discarded the windowed board preference.' }
     [DBoardWindowProbe]::Key($boardWindow,0x7a)
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'F11 did not restore full screen.'
-    Invoke-BoardUi 'DirectShapeNote'
+    Invoke-BoardUi 'DirectShapeLine'
     Invoke-BoardUi 'InsertTextTool' 'Invoke'
     Invoke-BoardUi 'BoardTextEditor' 'Text' 'Board note'
     Invoke-BoardUi 'FinishObjectEdit' 'Invoke'
