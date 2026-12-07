@@ -78,7 +78,7 @@ public sealed partial class MainWindow
     }
     private const double OverlayGripWidth=28;
     private const string OverlayBarName="OverlayBar";
-    private Border? overlayGrip;
+    private BoardCursorArea? overlayGrip;
     private Brush? normalRootBackground;
     private bool placingOverlayBar;
 
@@ -91,9 +91,11 @@ public sealed partial class MainWindow
         if(AppWindow.Presenter is OverlappedPresenter presenter) presenter.SetBorderAndTitleBar(true,!floating);
         if(floating && overlayGrip is null)
         {
-            overlayGrip=new Border {Width=OverlayGripWidth,HorizontalAlignment=HorizontalAlignment.Left,Background=new SolidColorBrush(Colors.Transparent),
-                Child=new FontIcon {Glyph="\uE784",FontSize=16,Opacity=.6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+            overlayGrip=new BoardCursorArea {Width=OverlayGripWidth,HorizontalAlignment=HorizontalAlignment.Left,Background=new SolidColorBrush(Colors.Transparent),
+                Cursor=Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeAll)};
+            overlayGrip.Children.Add(new FontIcon {Glyph="\uE784",FontSize=16,Opacity=.6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center});
             Grid.SetRow(overlayGrip,1);
+            HookToolbarDrag(overlayGrip);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(overlayGrip,"OverlayToolbarGrip");
             ToolTipService.SetToolTip(overlayGrip,Texts.Get("MoveToolbar"));
             Root.Children.Add(overlayGrip);
@@ -103,17 +105,15 @@ public sealed partial class MainWindow
         Root.RowDefinitions[0].Height=new GridLength(floating?0:40);
         Toolbar.Margin=new Thickness(floating?OverlayGripWidth:0,0,0,0);
         Toolbar.OverflowButtonVisibility=floating?CommandBarOverflowButtonVisibility.Collapsed:CommandBarOverflowButtonVisibility.Auto;
+        // Hide the caption buttons that a content-extended title bar still draws over the tools.
+        try { AppWindow.TitleBar.PreferredHeightOption=floating?TitleBarHeightOption.Collapsed:TitleBarHeightOption.Standard; }
+        catch (Exception error) when (error is ArgumentException or System.Runtime.InteropServices.COMException) { }
         if(floating)
         {
             normalRootBackground??=Root.Background;
-            SetTitleBar(overlayGrip);
             RefreshInkPalette();
         }
-        else
-        {
-            if(normalRootBackground is not null) Root.Background=normalRootBackground;
-            SetTitleBar(TitleBar);
-        }
+        else if(normalRootBackground is not null) Root.Background=normalRootBackground;
     }
 
     private void ResizeOverlayToolbar()
@@ -131,6 +131,43 @@ public sealed partial class MainWindow
         placingOverlayBar=true;
         try { AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x,y,width,height)); }
         finally { placingOverlayBar=false; }
+    }
+
+    private Windows.Graphics.PointInt32 dragCursor,dragWindow;
+    private bool draggingToolbar;
+
+    /// <summary>Drag the floating toolbar by its grip (mouse, pen or finger).</summary>
+    private void HookToolbarDrag(UIElement grip)
+    {
+        grip.PointerPressed+=(_,e)=>
+        {
+            if(!Native.GetCursorPos(out var cursor)) return;
+            draggingToolbar=grip.CapturePointer(e.Pointer);
+            dragCursor=new Windows.Graphics.PointInt32(cursor.X,cursor.Y);
+            dragWindow=AppWindow.Position;
+            e.Handled=true;
+        };
+        grip.PointerMoved+=(_,e)=>
+        {
+            if(!draggingToolbar || !Native.GetCursorPos(out var cursor)) return;
+            var work=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea;
+            int x=dragWindow.X+cursor.X-dragCursor.X, y=dragWindow.Y+cursor.Y-dragCursor.Y;
+            // Keep it on the board's monitor: the transparent board covers only that one.
+            x=Math.Clamp(x,work.X,Math.Max(work.X,work.X+work.Width-AppWindow.Size.Width));
+            y=Math.Clamp(y,work.Y,Math.Max(work.Y,work.Y+work.Height-AppWindow.Size.Height));
+            AppWindow.Move(new Windows.Graphics.PointInt32(x,y));
+            e.Handled=true;
+        };
+        void End(object sender,Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if(!draggingToolbar) return;
+            draggingToolbar=false;
+            grip.ReleasePointerCapture(e.Pointer);
+            SaveOverlayToolbarPlace();
+        }
+        grip.PointerReleased+=End;
+        grip.PointerCaptureLost+=(_,_)=>{ if(draggingToolbar){ draggingToolbar=false; SaveOverlayToolbarPlace(); } };
+        grip.PointerCanceled+=End;
     }
 
     /// <summary>Dragged by its grip: remember where, from the monitor's top-left.</summary>

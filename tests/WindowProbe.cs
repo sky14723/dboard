@@ -125,6 +125,22 @@ public static class DBoardWindowProbe
         MenuRect rect;
         return GetWindowRect(window,out rect) ? rect.Bottom-rect.Top : -1;
     }
+    /// <summary>Drags the floating toolbar by its grip (left edge) and returns how far it moved.</summary>
+    public static int DragByGrip(IntPtr window,int dx,int dy)
+    {
+        MenuRect before,after;
+        if(!GetWindowRect(window,out before)) return 0;
+        int x=before.Left+14,y=(before.Top+before.Bottom)/2;
+        SetForegroundWindow(window);
+        SetCursorPos(x,y);
+        System.Threading.Thread.Sleep(150);
+        mouse_event(2,0,0,0,UIntPtr.Zero);
+        for(int i=1;i<=10;i++) { SetCursorPos(x+dx*i/10,y+dy*i/10); mouse_event(1,0,0,0,UIntPtr.Zero); System.Threading.Thread.Sleep(30); }
+        mouse_event(4,0,0,0,UIntPtr.Zero);
+        System.Threading.Thread.Sleep(300);
+        GetWindowRect(window,out after);
+        return (after.Left-before.Left)+(after.Top-before.Top);
+    }
     public static bool ToolbarReceivesInput(IntPtr toolbar)
     {
         MenuRect rect;

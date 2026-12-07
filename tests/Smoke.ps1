@@ -328,7 +328,9 @@ try {
             # The transparent board's toolbar floats: no 40 px title bar above the tools (it was 150 px tall with one).
             $barHeight = [DBoardWindowProbe]::WindowHeight($boardWindow)
             if ($barHeight -le 0 -or $barHeight -gt 120) { throw "The transparent board's toolbar is $barHeight px tall: the title bar is still there." }
-            "Floating transparent-board toolbar passed ($barHeight px tall)."
+            $moved = [DBoardWindowProbe]::DragByGrip($boardWindow,120,60)
+            if ($moved -lt 100) { throw "Dragging the floating toolbar by its grip moved it only $moved px." }
+            "Floating transparent-board toolbar passed ($barHeight px tall, dragged $moved px)."
         }
         if ($closeOverlay) {
             [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
