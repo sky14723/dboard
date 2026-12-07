@@ -40,7 +40,6 @@ public sealed partial class MainWindow
         {
             if (!updatingCameraPicker && picker.SelectedItem is UsbCamera device) StartCamera(device);
         }, 220);
-        cameraPicker.DisplayMemberPath = "Name";
         formatPicker = AddPicker("Resolution", Array.Empty<CameraFormat>(), -1, picker =>
         {
             if (updatingFormatPicker || picker.SelectedItem is not CameraFormat format || cameraPicker.SelectedItem is not UsbCamera device) return;

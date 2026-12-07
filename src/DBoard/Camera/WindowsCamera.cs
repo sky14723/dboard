@@ -14,6 +14,8 @@ namespace DBoard;
 public sealed partial class MainWindow
 {
     private sealed class UseCpuFramesException : Exception { }
+    /// <summary>The picked size is MJPEG: decode it in software instead of on the graphics chip.</summary>
+    private sealed class DecodeMjpegOnCpuException : Exception { }
 
     private static bool cpuFramesOnly;
     private VideoDeviceController? cameraController;
@@ -25,16 +27,21 @@ public sealed partial class MainWindow
             await cameraGate.WaitAsync(token);
             try
             {
+                bool mjpegOnCpu = false;
                 while (true)
                 {
                     try
                     {
-                        await RunCameraAsync(device, token);
+                        await RunCameraAsync(device, mjpegOnCpu, token);
                         return;
                     }
                     catch (UseCpuFramesException) when (!cpuFramesOnly)
                     {
                         cpuFramesOnly = true;
+                    }
+                    catch (DecodeMjpegOnCpuException) when (!mjpegOnCpu)
+                    {
+                        mjpegOnCpu = true;
                     }
                 }
             }
@@ -56,15 +63,16 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task RunCameraAsync(UsbCamera device, CancellationToken token)
+    private async Task RunCameraAsync(UsbCamera device, bool mjpegOnCpu, CancellationToken token)
     {
+        bool cpuFrames = cpuFramesOnly || mjpegOnCpu;
         using var capture = new MediaCapture();
         await capture.InitializeAsync(new MediaCaptureInitializationSettings
         {
             VideoDeviceId = device.Path,
             StreamingCaptureMode = StreamingCaptureMode.Video,
             SharingMode = MediaCaptureSharingMode.ExclusiveControl,
-            MemoryPreference = cpuFramesOnly ? MediaCaptureMemoryPreference.Cpu : MediaCaptureMemoryPreference.Auto,
+            MemoryPreference = cpuFrames ? MediaCaptureMemoryPreference.Cpu : MediaCaptureMemoryPreference.Auto,
         });
         token.ThrowIfCancellationRequested();
         var source = capture.FrameSources.Values
@@ -77,6 +85,9 @@ public sealed partial class MainWindow
         var formats = CameraDevices.Formats(source);
         var format = CameraDevices.Choose(formats, cameraFormatKey);
         ShowCameraFormats(formats, format);
+        // Big sizes usually come only as MJPEG. Some graphics chips' MJPEG decoders leave grey stripes
+        // across the picture, so MJPEG is decoded in software (frames in main memory) instead.
+        if (format is not null && !cpuFrames && CameraDevices.IsMjpeg(format)) throw new DecodeMjpegOnCpuException();
         if (format is not null)
         {
             try { await source.SetFormatAsync(format.Format); }
@@ -108,7 +119,7 @@ public sealed partial class MainWindow
                 try
                 {
                     using var frame = reader.TryAcquireLatestFrame();
-                    if (frame?.VideoMediaFrame is not { } video || !ShowFrame(video)) return;
+                    if (frame?.VideoMediaFrame is not { } video || !ShowFrame(video, cpuFrames)) return;
                     lastFrameAt = Environment.TickCount64;
                     if (received) return;
                     received = true;
@@ -144,10 +155,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Hands a frame to the view. False when there was no picture in it.</summary>
-    private bool ShowFrame(VideoMediaFrame video)
+    private bool ShowFrame(VideoMediaFrame video, bool cpuFrames)
     {
         var device = CanvasDevice.GetSharedDevice();
-        if (video.Direct3DSurface is { } surface && !cpuFramesOnly)
+        if (video.Direct3DSurface is { } surface && !cpuFrames)
         {
             try
             {

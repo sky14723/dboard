@@ -4,7 +4,11 @@ using Windows.Media.MediaProperties;
 
 namespace DBoard;
 
-internal sealed record UsbCamera(string Path, string Name);
+internal sealed record UsbCamera(string Path, string Name)
+{
+    // The picker shows ToString: DisplayMemberPath needs reflection, which Native AOT leaves out (the box was empty).
+    public override string ToString() => Name;
+}
 
 /// <summary>One picture size and frame rate the camera offers.</summary>
 internal sealed record CameraFormat(uint Width, uint Height, double Fps, string Subtype, MediaFrameFormat Format)
@@ -76,5 +80,6 @@ internal static class CameraDevices
 
     internal static bool IsColorVideo(MediaFrameSource source) => source.Info.SourceKind == MediaFrameSourceKind.Color;
     internal static bool IsPreview(MediaFrameSource source) => source.Info.MediaStreamType == Windows.Media.Capture.MediaStreamType.VideoPreview;
+    internal static bool IsMjpeg(CameraFormat format) => format.Subtype.Equals("MJPG", StringComparison.OrdinalIgnoreCase);
     internal static string Bgra8 => MediaEncodingSubtypes.Bgra8;
 }
