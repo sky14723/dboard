@@ -67,12 +67,17 @@ public sealed partial class MainWindow
         keystoneButton = AddToggle("Keystone", "", on =>
         {
             // The corners are dragged on the picture: put the pen away meanwhile.
-            if (on && cameraDrawButton?.IsChecked == true) { cameraDrawButton.IsChecked = false; ShowCameraDrawing(false); }
+            if (on && cameraDrawButton?.IsChecked == true) cameraDrawButton.IsChecked = false;
             cameraView!.EditingCorners = on;
             cameraStatus!.Text = Texts.Get(on ? "KeystoneHint" : "CameraConnected");
         });
         Toolbar.PrimaryCommands.Add(new AppBarSeparator());
-        cameraDrawButton = AddToggle("CameraDraw", "\uE70F", ShowCameraDrawing);
+        // First on the bar, so a narrow window never hides it in the "more" menu.
+        cameraDrawButton = AddToggle("CameraDraw", "\uE70F", _ => { });
+        Toolbar.PrimaryCommands.Remove(cameraDrawButton);
+        Toolbar.PrimaryCommands.Insert(0, cameraDrawButton);
+        cameraDrawButton.Checked += (_, _) => ShowCameraDrawing(true);
+        cameraDrawButton.Unchecked += (_, _) => ShowCameraDrawing(false);
         AutomationProperties.SetAutomationId(cameraDrawButton, "CameraDraw");
         freezeButton = AddToggle("Freeze", "", on => cameraView!.Frozen = on);
         captureButton = AddButton("Capture", "", () => _ = CaptureCameraAsync());
