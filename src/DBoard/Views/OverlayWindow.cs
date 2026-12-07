@@ -166,6 +166,10 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     {
                         var point = new Vector2((info.Pixel.X-self.bounds.X)/self.scale,(info.Pixel.Y-self.bounds.Y)/self.scale);
                         if (self.IsProtected(info.Pixel.X,info.Pixel.Y)) { self.CancelInput(); return 0; }
+                        // A lost "up" (the pen lifted where the window did not hear it) must not leave a stroke
+                        // open: the next hover or touch would draw a long line from where it was left.
+                        if (message == 0x0246 && self.drawing && (!GetPointerInfo(self.activePointer,out var held) || (held.Flags & PointerInContact) == 0))
+                            self.CancelInput();
                         if (message == 0x0246 && !self.drawing)
                         {
                             self.activePointer = id;
@@ -182,6 +186,12 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                             }
                             if (self.pendingTouch) self.holdTimer!.Start();
                             else self.ink.Begin(point);
+                        }
+                        else if (self.drawing && self.activePointer == id && message == 0x0245 && (info.Flags & PointerInContact) == 0)
+                        {
+                            // Lifted (now only hovering) without an "up": finish the stroke here, draw nothing more.
+                            if (self.pendingTouch) { self.holdTimer!.Stop(); self.ink.Begin(self.touchStart); }
+                            self.CancelInput();
                         }
                         else if (self.drawing && self.activePointer == id)
                         {
@@ -294,6 +304,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         public uint Orientation, Pressure;
     }
     [LibraryImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static partial bool GetPointerTouchInfo(uint id,out PointerTouchInfo info);
+    private const uint PointerInContact = 0x4; // POINTER_FLAG_INCONTACT
     [StructLayout(LayoutKind.Sequential)] private struct PointerInfo
     {
         public uint Type,Id,FrameId,Flags;
