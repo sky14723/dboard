@@ -180,8 +180,50 @@ public sealed partial class MainWindow
 
         if (video.SoftwareBitmap is not { } bitmap) return false;
         using var premultiplied = SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        if (HasBrokenStripe(premultiplied))
+        {
+            // A damaged MJPEG frame: keep showing the last good one. If every frame looks damaged the
+            // picture itself is probably a flat grey scene, so it is shown after a few tries.
+            if (++brokenFrames <= 6) return true;
+        }
+        brokenFrames = 0;
         cameraView!.SetFrame(CanvasBitmap.CreateFromSoftwareBitmap(device, premultiplied));
         return true;
+    }
+
+    private int brokenFrames;
+    private byte[]? framePixels;
+
+    /// <summary>
+    /// True when the frame has a full-width band of flat mid-grey: what a decoder leaves where a
+    /// damaged MJPEG frame lost data (it fills missing 8 or 16 pixel tall block rows with grey).
+    /// </summary>
+    private bool HasBrokenStripe(SoftwareBitmap bitmap)
+    {
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight, length = width * height * 4;
+        if (width < 64 || height < 64) return false;
+        if (framePixels?.Length != length) framePixels = new byte[length];
+        bitmap.CopyToBuffer(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(framePixels));
+        const int samples = 24;
+        int run = 0;
+        for (int y = 0; y < height; y++)
+        {
+            // Most of the row (a damaged band can start part-way across) is one flat grey.
+            int row = y * width * 4, low = 255, high = 0, grey = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                int x = Math.Min(width * (2 + i * 96 / (samples - 1)) / 100, width - 1);
+                int at = row + x * 4;
+                int b = framePixels[at], g = framePixels[at + 1], r = framePixels[at + 2];
+                if (Math.Abs(b - g) > 3 || Math.Abs(r - g) > 3 || g is < 96 or > 160) continue;
+                grey++;
+                low = Math.Min(low, g);
+                high = Math.Max(high, g);
+            }
+            run = grey >= samples * 3 / 4 && high - low <= 3 ? run + 1 : 0;
+            if (run >= 4) return true;
+        }
+        return false;
     }
 
     private void RefreshLed(bool toggle)
