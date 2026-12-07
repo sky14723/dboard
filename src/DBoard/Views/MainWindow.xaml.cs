@@ -66,6 +66,7 @@ public sealed partial class MainWindow : Window
         if (mode == BoardMode.Keyboard) BuildKeyboard();
         else if (mode == BoardMode.Touch) BuildInk();
         else if (mode == BoardMode.Lesson) BuildLesson();
+        else if (mode == BoardMode.Classroom) BuildClassroom();
         else BuildCamera();
         ready = true;
         Root.ActualThemeChanged += (_,_) => { if (InkMode) RefreshInkPalette(); };
@@ -191,12 +192,12 @@ public sealed partial class MainWindow : Window
         windowActivated = true;
         revealed = true;
         keyboardBoard?.Focus(FocusState.Programmatic);
-        if (mode == BoardMode.Lesson)
+        if (mode is BoardMode.Lesson or BoardMode.Classroom)
         {
-            // Lessons are shown on the big screen: start maximized, the page as large as possible.
+            // Lessons and classroom screens are shown on the big screen: start maximized, the page as large as possible.
             if (!boardPresentationInitialized && AppWindow.Presenter is OverlappedPresenter lessonPresenter) lessonPresenter.Maximize();
             boardPresentationInitialized = true;
-            ApplyBackground();
+            if (mode == BoardMode.Lesson) ApplyBackground();
         }
         if (mode == BoardMode.Touch)
         {
@@ -236,8 +237,22 @@ public sealed partial class MainWindow : Window
         AutomationProperties.SetName(picker, Texts.Get(key));
         ToolTipService.SetToolTip(picker, Texts.Get(key));
         picker.SelectionChanged += (_, _) => { if (ready) change(picker); };
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = picker });
+        Toolbar.PrimaryCommands.Add(Centered(picker));
         return picker;
+    }
+
+    /// <summary>
+    /// A toolbar item that is not a button (a picker, a label), centred on the buttons' height.
+    /// The container alone puts its content at the top.
+    /// </summary>
+    private static AppBarElementContainer Centered(FrameworkElement content)
+    {
+        content.VerticalAlignment = VerticalAlignment.Center;
+        return new AppBarElementContainer
+        {
+            Content = content, VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
     }
 
     private void BuildKeyboard()
@@ -306,7 +321,7 @@ public sealed partial class MainWindow : Window
         Toolbar.Background=new SolidColorBrush(Colors.Transparent);
         Body.Children.Add(ink.View);
         inkPaletteHost = CreateInkPalette();
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = inkPaletteHost });
+        Toolbar.PrimaryCommands.Add(Centered(inkPaletteHost));
         ChangeInkTool();
     }
 

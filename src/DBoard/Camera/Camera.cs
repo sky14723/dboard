@@ -40,7 +40,6 @@ public sealed partial class MainWindow
         {
             if (!updatingCameraPicker && picker.SelectedItem is UsbCamera device) StartCamera(device);
         }, 220);
-        cameraPicker.DisplayMemberPath = "Name";
         formatPicker = AddPicker("Resolution", Array.Empty<CameraFormat>(), -1, picker =>
         {
             if (updatingFormatPicker || picker.SelectedItem is not CameraFormat format || cameraPicker.SelectedItem is not UsbCamera device) return;
@@ -52,7 +51,7 @@ public sealed partial class MainWindow
         AddButton("Reconnect", "", () => _ = RefreshCamerasAsync(true));
         zoomOut = AddButton("ZoomOut", "", () => ChangeZoom(-1));
         zoomLabel = new TextBlock { Text = "100%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = zoomLabel });
+        Toolbar.PrimaryCommands.Add(Centered(zoomLabel));
         zoomIn = AddButton("ZoomIn", "", () => ChangeZoom(1));
         rotateButton = AddButton("Rotate", "", () =>
         {
@@ -76,17 +75,41 @@ public sealed partial class MainWindow
         copyButton = AddButton("CopyCapture", "", () => _ = CopyCaptureAsync());
         sendButton = AddButton("SendToBoard", "", () => _ = SendCaptureToBoardAsync());
 
+        // Like the digital board: the picture fills the whole window under the title bar and the
+        // toolbar floats over it, centred, on a see-through panel.
+        Body.Padding = new Thickness(0);
+        Grid.SetRow(Body, 1);
+        Grid.SetRowSpan(Body, 2);
+        Root.Children.Remove(Body);
+        Root.Children.Insert(0, Body);
+        Toolbar.HorizontalAlignment = HorizontalAlignment.Center;
+        Toolbar.VerticalAlignment = VerticalAlignment.Top;
+        Toolbar.Margin = new Thickness(12, 8, 12, 0);
+        Toolbar.CornerRadius = new CornerRadius(10);
+        Toolbar.Background = floatingBarBrush;
+        ApplyFloatingBarTheme();
+        Root.ActualThemeChanged += (_, _) => ApplyFloatingBarTheme();
+
         var panel = new Grid();
-        panel.RowDefinitions.Add(new RowDefinition());
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         cameraView = new CameraView();
         panel.Children.Add(cameraView.View);
-        cameraStatus = new TextBlock { Text = Texts.Get("NoCameras"), Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
-        Grid.SetRow(cameraStatus, 1);
-        panel.Children.Add(cameraStatus);
+        cameraStatus = new TextBlock { Text = Texts.Get("NoCameras"), TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
+        panel.Children.Add(new Border
+        {
+            Child = cameraStatus, Background = floatingBarBrush, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12),
+            IsHitTestVisible = false,
+        });
         Body.Children.Add(panel);
         SetCameraControls(false);
     }
+
+    private readonly Microsoft.UI.Xaml.Media.SolidColorBrush floatingBarBrush = new();
+
+    /// <summary>See-through panel colour for the floating toolbar and status, readable over any picture.</summary>
+    private void ApplyFloatingBarTheme() => floatingBarBrush.Color = Root.ActualTheme == ElementTheme.Dark
+        ? Windows.UI.Color.FromArgb(214, 32, 32, 32)
+        : Windows.UI.Color.FromArgb(224, 249, 249, 249);
 
     private AppBarToggleButton AddToggle(string key, string glyph, Action<bool> changed)
     {
@@ -176,6 +199,7 @@ public sealed partial class MainWindow
         Add("CameraContrast", controller.Contrast);
         Add("CameraExposure", controller.Exposure);
         Add("CameraFocus", controller.Focus);
+        Add("CameraLensZoom", controller.Zoom);
         if (cameraAdjustments.Children.Count == 0)
             cameraAdjustments.Children.Add(new TextBlock { Text = Texts.Get("NoCameraAdjust"), TextWrapping = TextWrapping.Wrap, Opacity = .7 });
     }
@@ -293,17 +317,62 @@ public sealed partial class MainWindow
         foreach (var button in new Control?[] { focusButton, rotateButton, captureButton, copyButton, sendButton, adjustButton, freezeButton, keystoneButton })
             if (button is not null) button.IsEnabled = enabled;
         int zoom = cameraView?.Zoom ?? 100;
-        zoomIn!.IsEnabled = enabled && zoom < 400;
-        zoomOut!.IsEnabled = enabled && zoom > 100;
+        var lens = LensZoom();
+        zoomIn!.IsEnabled = enabled && (zoom < 400 || lens is { Level: < 1 });
+        zoomOut!.IsEnabled = enabled && (zoom > 100 || lens is { Level: > 0 });
+        if (zoomLabel is not null)
+            zoomLabel.Text = lens is { Level: > 0 } l ? Texts.Format("LensZoomLabel", Math.Round(l.Level * 10), zoom) : zoom + "%";
     }
 
+    /// <summary>
+    /// Zoom in: the camera's own (optical) zoom first, if it has one, then the picture is enlarged.
+    /// Zoom out: the enlargement goes first, then the lens.
+    /// </summary>
     private void ChangeZoom(int direction)
     {
         if (cameraView is null) return;
-        cameraView.Zoom = Math.Clamp(cameraView.Zoom + 25 * direction, 100, 400);
-        zoomLabel!.Text = cameraView.Zoom + "%";
+        bool lensMoved = false;
+        if (direction > 0) lensMoved = StepLensZoom(1);
+        else if (cameraView.Zoom <= 100) lensMoved = StepLensZoom(-1);
+        if (!lensMoved) cameraView.Zoom = Math.Clamp(cameraView.Zoom + 25 * direction, 100, 400);
         cameraView.Invalidate();
         SetCameraControls(cameraView.HasFrame);
+    }
+
+    /// <summary>The camera's zoom position from 0 (widest) to 1, or null when it has no zoom of its own.</summary>
+    private (MediaDeviceControl Control, double Level)? LensZoom()
+    {
+        if (cameraController?.Zoom is not { } control) return null;
+        try
+        {
+            var caps = control.Capabilities;
+            if (!caps.Supported || caps.Max <= caps.Min) return null;
+            double value = control.TryGetValue(out double current) ? current : caps.Min;
+            return (control, Math.Clamp((value - caps.Min) / (caps.Max - caps.Min), 0, 1));
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Moves the camera's own zoom a tenth of its range. False when it has none or is at the end.</summary>
+    private bool StepLensZoom(int direction)
+    {
+        if (LensZoom() is not { } lens || (direction > 0 ? lens.Level >= 1 : lens.Level <= 0)) return false;
+        try
+        {
+            var caps = lens.Control.Capabilities;
+            double step = Math.Max((caps.Max - caps.Min) / 10, caps.Step > 0 ? caps.Step : 1);
+            if (caps.Step > 0) step = Math.Ceiling(step / caps.Step) * caps.Step;
+            double current = caps.Min + lens.Level * (caps.Max - caps.Min);
+            if (caps.AutoModeSupported) lens.Control.TrySetAuto(false);
+            return lens.Control.TrySetValue(Math.Clamp(current + direction * step, caps.Min, caps.Max));
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private void UpdateLedButton(bool? enabled)

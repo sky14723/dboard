@@ -49,6 +49,8 @@ public static class DBoardWindowProbe
         },IntPtr.Zero);
         return windows.ToArray();
     }
+    /// <summary>Presses a message box button: 6 = Yes, 7 = No.</summary>
+    public static bool Answer(IntPtr hwnd,int button) => PostMessage(hwnd,0x0111,new IntPtr(button),IntPtr.Zero);
     public static bool Close(IntPtr hwnd) => PostMessage(hwnd,0x0010,IntPtr.Zero,IntPtr.Zero);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,StringBuilder name,int size);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
@@ -276,6 +278,11 @@ public static class DBoardWindowProbe
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
     [DllImport("gdi32.dll")] private static extern uint GetPixel(IntPtr dc,int x,int y);
+    public static int[] WindowRect(IntPtr hwnd)
+    {
+        MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return new int[0];
+        return new[]{rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top};
+    }
     public static bool HasRedPicture(IntPtr hwnd)
     {
         MenuRect rect;if(!GetWindowRect(hwnd,out rect)) return false;

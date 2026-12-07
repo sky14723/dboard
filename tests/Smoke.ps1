@@ -6,7 +6,7 @@ $baseline = @(Get-Process DBoard -ErrorAction SilentlyContinue | Select-Object -
 $started = [Collections.Generic.List[int]]::new()
 $english = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/en-US.json') -Raw | ConvertFrom-Json
 $korean = Get-Content -LiteralPath (Join-Path $AppDirectory 'Languages/ko-KR.json') -Raw | ConvertFrom-Json
-$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera); 4=@($english.Lesson,$korean.Lesson)}
+$names = @{1=@($english.Keyboard,$korean.Keyboard); 2=@($english.Touch,$korean.Touch); 3=@($english.Camera,$korean.Camera); 4=@($english.Lesson,$korean.Lesson); 5=@($english.Classroom,$korean.Classroom)}
 # The crash watchdog (DBoard.exe --watchdog) is a DBoard process too; mode counts leave it out.
 function Get-WatchdogIds {
     @(Get-CimInstance Win32_Process -Filter "Name='DBoard.exe'" | Where-Object { $_.CommandLine -like '*--watchdog*' } | ForEach-Object { [int]$_.ProcessId })
@@ -76,6 +76,20 @@ function Read-ZipText([string]$Path,[string]$Entry) {
         try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
     } finally { $zip.Dispose() }
 }
+# Saves a picture of a window for people to look at (uploaded as the "screens" CI artifact).
+function Save-WindowPicture([IntPtr]$Window,[string]$Name) {
+    Add-Type -AssemblyName System.Drawing
+    $r = [DBoardWindowProbe]::WindowRect($Window)
+    if ($r.Count -ne 4) { return }
+    $folder = Join-Path $env:RUNNER_TEMP 'screens'
+    New-Item -ItemType Directory -Force $folder | Out-Null
+    $bitmap = [Drawing.Bitmap]::new($r[2],$r[3])
+    try {
+        $graphics = [Drawing.Graphics]::FromImage($bitmap)
+        try { $graphics.CopyFromScreen($r[0],$r[1],0,0,$bitmap.Size) } finally { $graphics.Dispose() }
+        $bitmap.Save((Join-Path $folder "$Name.png"),[Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
+}
 function Invoke-BoardUi([string]$Id,[string]$Action='Visible',[string]$Text='') {
     & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $touch.Id -AutomationId $Id -Action $Action -Text $Text
     if ($LASTEXITCODE -ne 0) { throw "Board UI action failed: $Action $Id" }
@@ -97,6 +111,18 @@ try {
     $modePids = @{}
     foreach ($mode in 1,2,3) {
         Send-Mode $mode
+        if ($mode -eq 3) {
+            # No USB camera on the CI machine: the tray asks first. "No" opens nothing, "Yes" opens the camera anyway.
+            Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -ne [IntPtr]::Zero } 'The no-camera message box did not appear.'
+            $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),7)
+            Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -eq [IntPtr]::Zero } 'The no-camera message box did not close.'
+            Start-Sleep -Milliseconds 1000
+            if (@(Get-AppProcesses | Where-Object { $_.Id -ne $tray.Id }).Count -ne 2) { throw 'Answering No still opened the camera.' }
+            Send-Mode 3
+            Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -ne [IntPtr]::Zero } 'The no-camera message box did not appear again.'
+            $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),6)
+            'No-camera message box: No opened nothing, Yes opened the camera.'
+        }
         Wait-For {
             $children = @(Get-AppProcesses | Where-Object { $_.Id -ne $tray.Id })
             $children.Count -eq $mode
@@ -131,6 +157,7 @@ try {
     'Keyboard exit code: 0x{0:X8}' -f $exitCode
     if ($exitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Tray exited with its child.' }
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'The start window did not come back after the keyboard board closed.'
     Send-Mode 2
     $touch = Get-Process -Id $modePids[2]
     $touchHandle = $touch.Handle
@@ -359,6 +386,35 @@ try {
     $null = [DBoardWindowProbe]::Close($lessonWindow)
     if (-not $lesson.WaitForExit(10000)) { throw 'The saved lesson viewer did not close.' }
     'Lesson viewer: PDF pages, page buttons, ink kept per page and saved with the PDF.'
+    # Classroom screens: lesson dashboard (steps, group scores) and the waiting screen, remembered in classroom.json.
+    $classroomFile = Join-Path $env:LOCALAPPDATA 'DBoard/classroom.json'
+    Remove-Item $classroomFile -ErrorAction SilentlyContinue
+    $known = @($started)
+    Send-Mode 5
+    Wait-For { @(Get-AppProcesses | Where-Object { $_.Id -notin $known }).Count -eq 1 } 'The classroom screens did not start.'
+    $classroomApp = @(Get-AppProcesses | Where-Object { $_.Id -notin $known })[0]
+    $started.Add($classroomApp.Id)
+    Wait-For { [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5]) -ne [IntPtr]::Zero } 'The classroom window did not appear.'
+    Invoke-AppUi $classroomApp.Id 'DashboardTime'
+    Invoke-AppUi $classroomApp.Id 'DashboardNextStep' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupAdd1' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupAdd1' 'Invoke'
+    foreach ($n in 1..8) { Invoke-AppUi $classroomApp.Id 'GroupMore' 'Invoke' }
+    Invoke-AppUi $classroomApp.Id 'GroupAdd12'
+    Wait-For {
+        try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Current -eq 1 -and $c.Scores[0] -eq 2 -and $c.Scores.Count -eq 12 } catch { $false }
+    } 'The dashboard did not keep the lesson step and group score.'
+    $classroomWindow = [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5])
+    Start-Sleep -Milliseconds 500
+    Save-WindowPicture $classroomWindow 'classroom-dashboard'
+    Invoke-AppUi $classroomApp.Id 'ClassroomWaiting' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'WaitingClock'
+    Start-Sleep -Milliseconds 500
+    Save-WindowPicture $classroomWindow 'classroom-waiting'
+    Wait-For { try { (Get-Content $classroomFile -Raw | ConvertFrom-Json).Waiting } catch { $false } } 'The waiting screen choice was not remembered.'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5]))
+    if (-not $classroomApp.WaitForExit(10000)) { throw 'The classroom window did not close.' }
+    'Classroom screens: dashboard step and group score saved, waiting screen shown.'
     # The timer also opens in its own window from the start window.
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the timer.'

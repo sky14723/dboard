@@ -69,7 +69,6 @@ public sealed partial class MainWindow
         if (!cameraCompact) return;
         cameraCompact = false;
         Toolbar.Visibility = Visibility.Visible;
-        Body.Padding = new Thickness(16);
         if (cameraCompactBar is not null) cameraCompactBar.Visibility = Visibility.Collapsed;
         SetTopMost(false);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;

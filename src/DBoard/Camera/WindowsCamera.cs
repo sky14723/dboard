@@ -14,6 +14,8 @@ namespace DBoard;
 public sealed partial class MainWindow
 {
     private sealed class UseCpuFramesException : Exception { }
+    /// <summary>The picked size is MJPEG: decode it in software instead of on the graphics chip.</summary>
+    private sealed class DecodeMjpegOnCpuException : Exception { }
 
     private static bool cpuFramesOnly;
     private VideoDeviceController? cameraController;
@@ -25,16 +27,21 @@ public sealed partial class MainWindow
             await cameraGate.WaitAsync(token);
             try
             {
+                bool mjpegOnCpu = false;
                 while (true)
                 {
                     try
                     {
-                        await RunCameraAsync(device, token);
+                        await RunCameraAsync(device, mjpegOnCpu, token);
                         return;
                     }
                     catch (UseCpuFramesException) when (!cpuFramesOnly)
                     {
                         cpuFramesOnly = true;
+                    }
+                    catch (DecodeMjpegOnCpuException) when (!mjpegOnCpu)
+                    {
+                        mjpegOnCpu = true;
                     }
                 }
             }
@@ -56,15 +63,16 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task RunCameraAsync(UsbCamera device, CancellationToken token)
+    private async Task RunCameraAsync(UsbCamera device, bool mjpegOnCpu, CancellationToken token)
     {
+        bool cpuFrames = cpuFramesOnly || mjpegOnCpu;
         using var capture = new MediaCapture();
         await capture.InitializeAsync(new MediaCaptureInitializationSettings
         {
             VideoDeviceId = device.Path,
             StreamingCaptureMode = StreamingCaptureMode.Video,
             SharingMode = MediaCaptureSharingMode.ExclusiveControl,
-            MemoryPreference = cpuFramesOnly ? MediaCaptureMemoryPreference.Cpu : MediaCaptureMemoryPreference.Auto,
+            MemoryPreference = cpuFrames ? MediaCaptureMemoryPreference.Cpu : MediaCaptureMemoryPreference.Auto,
         });
         token.ThrowIfCancellationRequested();
         var source = capture.FrameSources.Values
@@ -77,6 +85,9 @@ public sealed partial class MainWindow
         var formats = CameraDevices.Formats(source);
         var format = CameraDevices.Choose(formats, cameraFormatKey);
         ShowCameraFormats(formats, format);
+        // Big sizes usually come only as MJPEG. Some graphics chips' MJPEG decoders leave grey stripes
+        // across the picture, so MJPEG is decoded in software (frames in main memory) instead.
+        if (format is not null && !cpuFrames && CameraDevices.IsMjpeg(format)) throw new DecodeMjpegOnCpuException();
         if (format is not null)
         {
             try { await source.SetFormatAsync(format.Format); }
@@ -108,7 +119,7 @@ public sealed partial class MainWindow
                 try
                 {
                     using var frame = reader.TryAcquireLatestFrame();
-                    if (frame?.VideoMediaFrame is not { } video || !ShowFrame(video)) return;
+                    if (frame?.VideoMediaFrame is not { } video || !ShowFrame(video, cpuFrames)) return;
                     lastFrameAt = Environment.TickCount64;
                     if (received) return;
                     received = true;
@@ -144,10 +155,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Hands a frame to the view. False when there was no picture in it.</summary>
-    private bool ShowFrame(VideoMediaFrame video)
+    private bool ShowFrame(VideoMediaFrame video, bool cpuFrames)
     {
         var device = CanvasDevice.GetSharedDevice();
-        if (video.Direct3DSurface is { } surface && !cpuFramesOnly)
+        if (video.Direct3DSurface is { } surface && !cpuFrames)
         {
             try
             {
@@ -169,8 +180,50 @@ public sealed partial class MainWindow
 
         if (video.SoftwareBitmap is not { } bitmap) return false;
         using var premultiplied = SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+        if (HasBrokenStripe(premultiplied))
+        {
+            // A damaged MJPEG frame: keep showing the last good one. If every frame looks damaged the
+            // picture itself is probably a flat grey scene, so it is shown after a few tries.
+            if (++brokenFrames <= 6) return true;
+        }
+        brokenFrames = 0;
         cameraView!.SetFrame(CanvasBitmap.CreateFromSoftwareBitmap(device, premultiplied));
         return true;
+    }
+
+    private int brokenFrames;
+    private byte[]? framePixels;
+
+    /// <summary>
+    /// True when the frame has a full-width band of flat mid-grey: what a decoder leaves where a
+    /// damaged MJPEG frame lost data (it fills missing 8 or 16 pixel tall block rows with grey).
+    /// </summary>
+    private bool HasBrokenStripe(SoftwareBitmap bitmap)
+    {
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight, length = width * height * 4;
+        if (width < 64 || height < 64) return false;
+        if (framePixels?.Length != length) framePixels = new byte[length];
+        bitmap.CopyToBuffer(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.AsBuffer(framePixels));
+        const int samples = 24;
+        int run = 0;
+        for (int y = 0; y < height; y++)
+        {
+            // Most of the row (a damaged band can start part-way across) is one flat grey.
+            int row = y * width * 4, low = 255, high = 0, grey = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                int x = Math.Min(width * (2 + i * 96 / (samples - 1)) / 100, width - 1);
+                int at = row + x * 4;
+                int b = framePixels[at], g = framePixels[at + 1], r = framePixels[at + 2];
+                if (Math.Abs(b - g) > 3 || Math.Abs(r - g) > 3 || g is < 96 or > 160) continue;
+                grey++;
+                low = Math.Min(low, g);
+                high = Math.Max(high, g);
+            }
+            run = grey >= samples * 3 / 4 && high - low <= 3 ? run + 1 : 0;
+            if (run >= 4) return true;
+        }
+        return false;
     }
 
     private void RefreshLed(bool toggle)
