@@ -309,6 +309,7 @@
   "QrCopied": "복사했어요. 한글·PPT 등에 붙여 넣을 수 있어요.",
   "QrSaved": "저장했어요.",
   "QrBigHint": "창을 최대화하면 크게 보여요.",
+  "QrCopyFailed": "복사하지 못했어요. 잠시 후 다시 눌러 주세요.",
   "MoveToolbar": "끌어서 도구 모음 옮기기",
   "PenButton": "펜 버튼",
   "PenButtonShow": "펜 버튼 띄우기",

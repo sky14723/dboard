@@ -309,6 +309,7 @@
   "QrCopied": "Copied. Paste it into a document or slides.",
   "QrSaved": "Saved.",
   "QrBigHint": "Maximize the window to show it big.",
+  "QrCopyFailed": "Couldn't copy. Please try again in a moment.",
   "MoveToolbar": "Drag to move the toolbar",
   "PenButton": "Pen button",
   "PenButtonShow": "Floating pen button",

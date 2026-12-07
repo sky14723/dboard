@@ -126,15 +126,26 @@ public sealed partial class QrWindow : Window
     private async Task CopyAsync()
     {
         if (code is null) return;
-        using var picture = Render(code);
-        var stream = new InMemoryRandomAccessStream();
-        await picture.SaveAsync(stream, CanvasBitmapFileFormat.Png);
-        stream.Seek(0);
-        var package = new DataPackage();
-        package.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
-        Clipboard.SetContent(package);
-        Clipboard.Flush();
-        note.Text = Texts.Get("QrCopied");
+        try
+        {
+            using var picture = Render(code);
+            var stream = new InMemoryRandomAccessStream();
+            await picture.SaveAsync(stream, CanvasBitmapFileFormat.Png);
+            stream.Seek(0);
+            var package = new DataPackage();
+            package.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
+            Clipboard.SetContent(package);
+            note.Text = Texts.Get("QrCopied");
+            // Keep it on the clipboard after DBoard closes; another app may hold the clipboard for a moment.
+            try { Clipboard.Flush(); }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or UnauthorizedAccessException) { }
+        }
+        catch (Exception error)
+        {
+            // The clipboard can be busy (another app has it open): say so instead of closing DBoard.
+            CrashLog.Append(Guid.Empty, "QR copy", error.ToString());
+            note.Text = Texts.Get("QrCopyFailed");
+        }
     }
 
     private async Task SaveAsync()
