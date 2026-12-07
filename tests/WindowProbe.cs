@@ -120,6 +120,11 @@ public static class DBoardWindowProbe
     [StructLayout(LayoutKind.Sequential)] private struct ScreenPoint {public int X,Y;}
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(ScreenPoint point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
+    public static int WindowHeight(IntPtr window)
+    {
+        MenuRect rect;
+        return GetWindowRect(window,out rect) ? rect.Bottom-rect.Top : -1;
+    }
     public static bool ToolbarReceivesInput(IntPtr toolbar)
     {
         MenuRect rect;

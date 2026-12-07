@@ -325,9 +325,10 @@ try {
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
         Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
         if ($backgroundIndex -eq 0) {
-            # The transparent board's toolbar floats: no title bar, a grip to drag it by.
-            Invoke-AppUi $touch.Id 'OverlayToolbarGrip'
-            'Floating transparent-board toolbar with its grip passed.'
+            # The transparent board's toolbar floats: no 40 px title bar above the tools (it was 150 px tall with one).
+            $barHeight = [DBoardWindowProbe]::WindowHeight($boardWindow)
+            if ($barHeight -le 0 -or $barHeight -gt 120) { throw "The transparent board's toolbar is $barHeight px tall: the title bar is still there." }
+            "Floating transparent-board toolbar passed ($barHeight px tall)."
         }
         if ($closeOverlay) {
             [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
