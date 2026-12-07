@@ -75,17 +75,41 @@ public sealed partial class MainWindow
         copyButton = AddButton("CopyCapture", "", () => _ = CopyCaptureAsync());
         sendButton = AddButton("SendToBoard", "", () => _ = SendCaptureToBoardAsync());
 
+        // Like the digital board: the picture fills the whole window under the title bar and the
+        // toolbar floats over it, centred, on a see-through panel.
+        Body.Padding = new Thickness(0);
+        Grid.SetRow(Body, 1);
+        Grid.SetRowSpan(Body, 2);
+        Root.Children.Remove(Body);
+        Root.Children.Insert(0, Body);
+        Toolbar.HorizontalAlignment = HorizontalAlignment.Center;
+        Toolbar.VerticalAlignment = VerticalAlignment.Top;
+        Toolbar.Margin = new Thickness(12, 8, 12, 0);
+        Toolbar.CornerRadius = new CornerRadius(10);
+        Toolbar.Background = floatingBarBrush;
+        ApplyFloatingBarTheme();
+        Root.ActualThemeChanged += (_, _) => ApplyFloatingBarTheme();
+
         var panel = new Grid();
-        panel.RowDefinitions.Add(new RowDefinition());
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         cameraView = new CameraView();
         panel.Children.Add(cameraView.View);
-        cameraStatus = new TextBlock { Text = Texts.Get("NoCameras"), Margin = new Thickness(0, 10, 0, 0), TextWrapping = TextWrapping.Wrap };
-        Grid.SetRow(cameraStatus, 1);
-        panel.Children.Add(cameraStatus);
+        cameraStatus = new TextBlock { Text = Texts.Get("NoCameras"), TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
+        panel.Children.Add(new Border
+        {
+            Child = cameraStatus, Background = floatingBarBrush, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12),
+            IsHitTestVisible = false,
+        });
         Body.Children.Add(panel);
         SetCameraControls(false);
     }
+
+    private readonly Microsoft.UI.Xaml.Media.SolidColorBrush floatingBarBrush = new();
+
+    /// <summary>See-through panel colour for the floating toolbar and status, readable over any picture.</summary>
+    private void ApplyFloatingBarTheme() => floatingBarBrush.Color = Root.ActualTheme == ElementTheme.Dark
+        ? Windows.UI.Color.FromArgb(214, 32, 32, 32)
+        : Windows.UI.Color.FromArgb(224, 249, 249, 249);
 
     private AppBarToggleButton AddToggle(string key, string glyph, Action<bool> changed)
     {
