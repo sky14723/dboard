@@ -480,6 +480,39 @@ try {
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$qrNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -eq [IntPtr]::Zero } 'The QR code window did not close.'
     'QR code window: opened from the start window, made and copied a code, closed.'
+    # The number magnet board: touch numbers on, take all off and undo, boys and girls apart; remembered after closing.
+    $numberNames = [string[]]@("DBoard · $($english.NumberBoard)","DBoard · $($korean.NumberBoard)")
+    $numberFile = Join-Path $env:LOCALAPPDATA 'DBoard/numberboard.json'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the number board.'
+    Invoke-AppUi $tray.Id 'LauncherNumberBoard' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open.'
+    Invoke-AppUi $tray.Id 'NumberBoard3' 'Invoke'
+    Invoke-AppUi $tray.Id 'NumberBoard5' 'Invoke'
+    Wait-For { try { $n = Get-Content $numberFile -Raw | ConvertFrom-Json; @($n.On).Count -eq 2 -and 3 -in $n.On -and 5 -in $n.On } catch { $false } } 'Touching numbers 3 and 5 did not put their magnets on.'
+    Invoke-AppUi $tray.Id 'NumberBoardCount' 'Read'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board'
+    Invoke-AppUi $tray.Id 'NumberBoardClear' 'Invoke'
+    Wait-For { try { @((Get-Content $numberFile -Raw | ConvertFrom-Json).On).Count -eq 0 } catch { $false } } 'Take all off did not clear the board.'
+    Invoke-AppUi $tray.Id 'NumberBoardClear' 'Invoke'
+    Wait-For { try { @((Get-Content $numberFile -Raw | ConvertFrom-Json).On).Count -eq 2 } catch { $false } } 'Undo did not put the magnets back.'
+    Invoke-AppUi $tray.Id 'NumberBoardSettings' 'Invoke'
+    Invoke-AppUi $tray.Id 'NumberBoardSplit' 'Invoke'
+    Wait-For { try { (Get-Content $numberFile -Raw | ConvertFrom-Json).SplitGender } catch { $false } } 'Boys and girls apart was not remembered.'
+    Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
+    $numberWindow = [DBoardWindowProbe]::Find($tray.Id,$numberNames)
+    $null = [DBoardWindowProbe]::Close($numberWindow)
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close.'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the number board.'
+    Invoke-AppUi $tray.Id 'LauncherNumberBoard' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open again.'
+    Invoke-AppUi $tray.Id 'NumberBoard3' 'Read'
+    Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board-split'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$numberNames))
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close again.'
+    'Number board: magnets on, all off and undo, boys and girls apart, remembered after closing.'
     # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
     $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
     Stop-Process -Id $tray.Id -Force
