@@ -121,6 +121,9 @@ public sealed partial class MainWindow
         var picture=new MenuFlyoutItem {Text=Texts.Get("InsertPicture"),Icon=new FontIcon {Glyph="\uEB9F"}};
         picture.Click+=(_,_)=>{palettePopup?.Hide();_=InsertPictureAsync();};
         menu.Items.Add(picture);
+        var qr=new MenuFlyoutItem {Text=Texts.Get("QrCode"),Icon=new FontIcon {Glyph="\uED14"}};
+        AutomationProperties.SetAutomationId(qr,popup?"QrCodePopupMenu":"QrCodeMenu");
+        qr.Click+=(_,_)=>ShowQrMaker(more);menu.Items.Add(qr);
         foreach(var option in new[]{("EnlargePicture",1.2),("ShrinkPicture",1/1.2),("DeletePicture",0.0)})
         {
             double factor=option.Item2;
