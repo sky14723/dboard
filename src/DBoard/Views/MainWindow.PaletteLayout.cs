@@ -14,7 +14,7 @@ public sealed partial class MainWindow
     private readonly List<PaletteLayout> paletteLayouts=[];
     // Always-visible buttons, including undo. Optional groups take the room left, in this order:
     // direct shape buttons, then redo, the move-board tool, the timer and the camera, then the ruler/protractor buttons.
-    private const double CompactPaletteWidth=664;
+    private const double CompactPaletteWidth=716;
 
     private List<Button> AddDirectShapes(StackPanel row)
     {
@@ -76,7 +76,7 @@ public sealed partial class MainWindow
             layout.Guides.Visibility=budget>=CompactPaletteWidth+count*52+(extras?extrasWidth:0)+104?Visibility.Visible:Visibility.Collapsed;
         }
     }
-    private const double OverlayGripWidth=28;
+    private const double OverlayGripWidth=28, OverlayBottomPadding=8;
     private const string OverlayBarName="OverlayBar";
     private BoardCursorArea? overlayGrip;
     private Brush? normalRootBackground;
@@ -103,7 +103,7 @@ public sealed partial class MainWindow
         if(overlayGrip is not null) overlayGrip.Visibility=floating?Visibility.Visible:Visibility.Collapsed;
         TitleBar.Visibility=floating?Visibility.Collapsed:Visibility.Visible;
         Root.RowDefinitions[0].Height=new GridLength(floating?0:40);
-        Toolbar.Margin=new Thickness(floating?OverlayGripWidth:0,0,0,0);
+        Toolbar.Margin=new Thickness(floating?OverlayGripWidth:0,0,0,floating?OverlayBottomPadding:0);
         Toolbar.OverflowButtonVisibility=floating?CommandBarOverflowButtonVisibility.Collapsed:CommandBarOverflowButtonVisibility.Auto;
         // Hide the caption buttons that a content-extended title bar still draws over the tools.
         try { AppWindow.TitleBar.PreferredHeightOption=floating?TitleBarHeightOption.Collapsed:TitleBarHeightOption.Standard; }
@@ -123,8 +123,9 @@ public sealed partial class MainWindow
         UpdatePaletteLayout();
         Toolbar.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
         var want=Toolbar.DesiredSize;
-        if(want.Width<200 || want.Height<40) want=new Windows.Foundation.Size(CompactPaletteWidth+16,80);
-        int width=(int)Math.Min(work.Width-16,Math.Ceiling((want.Width+OverlayGripWidth+2)*scale));
+        // The desired size already holds the toolbar's margins: the grip on the left, the padding below.
+        if(want.Width<200 || want.Height<40) want=new Windows.Foundation.Size(CompactPaletteWidth+16+OverlayGripWidth,80+OverlayBottomPadding);
+        int width=(int)Math.Min(work.Width-16,Math.Ceiling((want.Width+2)*scale));
         int height=(int)Math.Ceiling((want.Height+2)*scale);
         var offset=DisplayPlacement.Offset(OverlayBarName)??new Windows.Graphics.PointInt32((work.Width-width)/2,12);
         int x=Math.Clamp(work.X+offset.X,work.X,work.X+work.Width-width), y=Math.Clamp(work.Y+offset.Y,work.Y,work.Y+work.Height-height);

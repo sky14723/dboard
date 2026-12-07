@@ -67,6 +67,10 @@ public sealed partial class MainWindow
         var pan=CreatePanButton();row.Children.Add(pan);extras.Add(pan);
         var (undoButton,redoButton)=CreateHistoryButtons();
         row.Children.Add(undoButton);row.Children.Add(redoButton);extras.Add(redoButton);
+        // Erase the whole board in one tap (undo brings it back).
+        var clearAll=PaletteButton(Texts.Get("ClearInk"));clearAll.Content=new FontIcon {Glyph="\uE74D",FontSize=22};
+        AutomationProperties.SetAutomationId(clearAll,popup?"ClearBoardPopupTool":"ClearBoardTool");
+        clearAll.Click+=(_,_)=>ink?.ClearInk();row.Children.Add(clearAll);
         // Class tools beside the board: a timer over it and the document camera in a small window.
         var timer=PaletteButton(Texts.Get("Timer"));timer.Content=new FontIcon {Glyph="\uE916",FontSize=22};
         AutomationProperties.SetAutomationId(timer,"BoardTimerTool");

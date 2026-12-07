@@ -186,6 +186,7 @@ try {
     Invoke-BoardUi 'DirectShapeRectangle' 'Hidden'
     Invoke-BoardUi 'InsertPictureTool'
     Invoke-BoardUi 'InsertTextTool'
+    Invoke-BoardUi 'ClearBoardTool'
     if (-not [DBoardWindowProbe]::MoveAndResizeBoard($boardWindow)) { throw 'Windowed board did not resize or move by dragging its title bar.' }
     Send-Mode 3
     Send-Mode 2
