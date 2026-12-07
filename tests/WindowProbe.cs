@@ -126,6 +126,7 @@ public static class DBoardWindowProbe
         return GetWindowRect(window,out rect) ? rect.Bottom-rect.Top : -1;
     }
     /// <summary>Drags the floating toolbar by its grip (left edge) and returns how far it moved.</summary>
+    public static string LastDrag="";
     public static int DragByGrip(IntPtr window,int dx,int dy)
     {
         MenuRect before,after;
@@ -139,6 +140,7 @@ public static class DBoardWindowProbe
         mouse_event(4,0,0,0,UIntPtr.Zero);
         System.Threading.Thread.Sleep(300);
         GetWindowRect(window,out after);
+        LastDrag="before "+before.Left+","+before.Top+","+before.Right+","+before.Bottom+" after "+after.Left+","+after.Top+","+after.Right+","+after.Bottom+" grip "+x+","+y;
         return (after.Left-before.Left)+(after.Top-before.Top);
     }
     public static bool ToolbarReceivesInput(IntPtr toolbar)
