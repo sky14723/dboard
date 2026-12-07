@@ -144,7 +144,8 @@ internal sealed partial class BoardInk
             pendingPoint = ToWorld(screen);
             holdRecognized = false;
             // A palm (a wide touch, on panels that report its size) erases as wide as it is.
-            bool palm = args.Pointer.PointerDeviceType == PointerDeviceType.Touch && IsPalm(point.Properties.ContactRect, out float palmSize);
+            float palmSize = 0;
+            bool palm = args.Pointer.PointerDeviceType == PointerDeviceType.Touch && IsPalm(point.Properties.ContactRect, out palmSize);
             if (palm) StartPalm(palmSize);
             // Touch and mouse: a still hold opens the tool palette; a pen starts drawing at once.
             pendingHold = !palm && args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
