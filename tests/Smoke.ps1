@@ -157,6 +157,7 @@ try {
     'Keyboard exit code: 0x{0:X8}' -f $exitCode
     if ($exitCode -ne 0) { throw 'Keyboard worker did not close cleanly.' }
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Tray exited with its child.' }
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'The start window did not come back after the keyboard board closed.'
     Send-Mode 2
     $touch = Get-Process -Id $modePids[2]
     $touchHandle = $touch.Handle
