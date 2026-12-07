@@ -63,8 +63,8 @@ function New-TestPdf([string]$Path) {
     [void]$pdf.Append("trailer`n<< /Size $($objects.Count+1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
     [IO.File]::WriteAllText($Path, $pdf.ToString(), [Text.Encoding]::ASCII)
 }
-function Invoke-AppUi([int]$ProcessId,[string]$Id,[string]$Action='Visible') {
-    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $ProcessId -AutomationId $Id -Action $Action
+function Invoke-AppUi([int]$ProcessId,[string]$Id,[string]$Action='Visible',[string]$Text='') {
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $ProcessId -AutomationId $Id -Action $Action -Text $Text
     if ($LASTEXITCODE -ne 0) { throw "UI action failed: $Action $Id" }
 }
 function Read-ZipText([string]$Path,[string]$Entry) {
@@ -473,7 +473,10 @@ try {
     Invoke-AppUi $tray.Id 'LauncherQr' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -ne [IntPtr]::Zero } 'The QR code window did not open.'
     Invoke-AppUi $tray.Id 'QrWindowText' 'Text' 'https://example.com/class'
+    Invoke-AppUi $tray.Id 'QrWindowNote' 'Read'
+    Invoke-AppUi $tray.Id 'QrWindowCopy' 'Read'
     Invoke-AppUi $tray.Id 'QrWindowCopy' 'Invoke'
+    Invoke-AppUi $tray.Id 'QrWindowNote' 'Read'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$qrNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -eq [IntPtr]::Zero } 'The QR code window did not close.'
     'QR code window: opened from the start window, made and copied a code, closed.'

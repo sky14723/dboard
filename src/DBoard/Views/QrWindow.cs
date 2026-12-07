@@ -75,6 +75,7 @@ public sealed partial class QrWindow : Window
         bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         note = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = .75, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetAutomationId(note, "QrWindowNote");
         bottom.Children.Add(note);
         copy = new Button { Content = Texts.Get("QrCopy") };
         AutomationProperties.SetAutomationId(copy, "QrWindowCopy");
