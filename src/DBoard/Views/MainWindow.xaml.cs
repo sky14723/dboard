@@ -186,6 +186,12 @@ public sealed partial class MainWindow : Window
         if (message != ModeWindows.RevealMessage) return false;
         if (cameraCompact) { LeaveCameraCompact(); return true; }
         if (mode == BoardMode.Classroom) ApplyClassroomStartView();
+        // Opened from the floating pen button: draw over the screen (transparent mode).
+        if (mode == BoardMode.Touch && TakeTransparentStart())
+        {
+            if (revealed) { SetBoardBackground(2); return true; }
+            boardBackgroundMode = 2;
+        }
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
         if (!windowPlaced) { windowPlaced = true; PlaceWindow(); }
@@ -213,6 +219,32 @@ public sealed partial class MainWindow : Window
     }
 
     private bool windowPlaced;
+
+    private const string TransparentStartName = "StartTransparent";
+
+    /// <summary>Called in the tray process before it opens the board from the pen button.</summary>
+    internal static void RequestTransparentStart()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            key.SetValue(TransparentStartName, 1, Microsoft.Win32.RegistryValueKind.DWord);
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+    }
+
+    /// <summary>Reads and clears the pen button's one-time request.</summary>
+    private static bool TakeTransparentStart()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey, writable: true);
+            if (key?.GetValue(TransparentStartName) is not int value) return false;
+            key.DeleteValue(TransparentStartName, false);
+            return value == 1;
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+    }
 
     /// <summary>
     /// First showing: full-screen modes go to the monitor chosen in the start window (their last

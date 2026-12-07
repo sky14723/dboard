@@ -22,6 +22,9 @@ internal sealed class TrayHost : IDisposable
     private bool cameraBeside;
     private int cameraBesideAttempts;
     private readonly DispatcherQueueTimer cameraBesideTimer;
+    // The floating pen button, shown while the digital board is not.
+    private FloatingPen? pen;
+    private readonly DispatcherQueueTimer penTimer;
 
     public TrayHost(App app)
     {
@@ -32,6 +35,9 @@ internal sealed class TrayHost : IDisposable
         cameraBesideTimer = app.Queue.CreateTimer();
         cameraBesideTimer.Interval = TimeSpan.FromMilliseconds(70);
         cameraBesideTimer.Tick += (_, _) => ShowCameraBeside();
+        penTimer = app.Queue.CreateTimer();
+        penTimer.Interval = TimeSpan.FromSeconds(1);
+        penTimer.Tick += (_, _) => UpdatePen();
         icon = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"), "DBoard");
         icon.Activated += ShowLauncher;
         icon.MenuItems = () => new (string? Text, bool Enabled, Action? Action)[]
@@ -54,9 +60,40 @@ internal sealed class TrayHost : IDisposable
     {
         Update.UpdateService.PrepareForUpdateAsync = PrepareUpdateAsync;
         // The updater replaces this exe: take the icon out of the notification area before leaving.
-        Update.UpdateService.ExitingForUpdate = () => { closing = true; icon.Dispose(); };
+        Update.UpdateService.ExitingForUpdate = () => { closing = true; penTimer.Stop(); pen?.Dispose(); pen = null; icon.Dispose(); };
         Listen();
+        try
+        {
+            pen = new FloatingPen();
+            pen.Clicked += OpenBoardOverScreen;
+        }
+        catch (Exception error)
+        {
+            // A missing pen button must not stop DBoard.
+            CrashLog.Append(Guid.Empty, "Pen button", error.ToString());
+            pen = null;
+        }
+        UpdatePen();
+        penTimer.Start();
         ShowLauncher();
+    }
+
+    /// <summary>The pen button shows while the digital board is closed or hidden; it follows the chosen monitor.</summary>
+    private void UpdatePen()
+    {
+        if (pen is null) return;
+        bool show = !closing && !preparingUpdate && DisplayPlacement.PenButton && activeMode != BoardMode.Touch;
+        pen.SetVisible(show);
+        if (show) pen.Refresh();
+    }
+
+    /// <summary>The pen button: the digital board opens in its transparent mode, to draw over what is on screen.</summary>
+    private void OpenBoardOverScreen()
+    {
+        if (closing || showingCrash) return;
+        MainWindow.RequestTransparentStart();
+        OpenMode(BoardMode.Touch);
+        UpdatePen();
     }
 
     private bool preparingUpdate;
@@ -123,6 +160,7 @@ internal sealed class TrayHost : IDisposable
             launcher = new LauncherWindow();
             launcher.ModeSelected += OpenMode;
             launcher.ScoreboardSelected += OpenScoreboard;
+            launcher.PenButtonChanged += UpdatePen;
             launcher.Closed += (_, _) => launcher = null;
         }
         Appearance.ApplyCurrent(launcher);
@@ -323,6 +361,9 @@ internal sealed class TrayHost : IDisposable
         }
         closing = true;
         revealTimer.Stop();
+        penTimer.Stop();
+        pen?.Dispose();
+        pen = null;
         stop.Cancel();
         if (launcher is not null)
         {
@@ -336,6 +377,8 @@ internal sealed class TrayHost : IDisposable
     {
         stop.Cancel();
         revealTimer.Stop();
+        penTimer.Stop();
+        pen?.Dispose();
         icon.Dispose();
         foreach (var worker in workers.Values) worker.Process.Dispose();
         stop.Dispose();

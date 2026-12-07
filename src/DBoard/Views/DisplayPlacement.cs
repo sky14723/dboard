@@ -93,6 +93,27 @@ internal static class DisplayPlacement
         return cx >= w.X && cx < w.X + w.Width && cy >= w.Y && cy < w.Y + w.Height;
     }
 
+    /// <summary>Where the floating pen button was last put, from the top-left of its monitor's work area.</summary>
+    public static PointInt32? PenOffset()
+    {
+        if (Read("Pen") is not { } text) return null;
+        var parts = text.Split(',');
+        return parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+            && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)
+            ? new PointInt32(x, y) : null;
+    }
+
+    public static void SavePenOffset(PointInt32 offset) =>
+        Write("Pen", string.Create(CultureInfo.InvariantCulture, $"{offset.X},{offset.Y}"));
+
+    /// <summary>Whether the floating pen button is shown (on unless turned off in the start window).</summary>
+    public static bool PenButton
+    {
+        get => Read("PenButton") != "0";
+        set => Write("PenButton", value ? "1" : "0");
+    }
+
     /// <summary>A window of this size in the middle of the display's work area.</summary>
     public static RectInt32 Centered(DisplayArea display, int width, int height)
     {

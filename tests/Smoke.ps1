@@ -108,6 +108,7 @@ try {
     } 'Closing the launcher terminated the tray or failed to hide it.'
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Hidden launcher did not reopen.'
+    Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -ne [IntPtr]::Zero } 'The floating pen button did not appear.'
     $modePids = @{}
     foreach ($mode in 1,2,3) {
         Send-Mode $mode
@@ -136,6 +137,9 @@ try {
         } "Mode $mode did not reveal a native window."
         $p = Get-Process -Id $modePids[$mode]
         "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
+        # The pen button hides while the digital board is shown and comes back when another mode is.
+        if ($mode -eq 2) { Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -eq [IntPtr]::Zero } 'The pen button stayed over the digital board.' }
+        if ($mode -eq 3) { Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -ne [IntPtr]::Zero } 'The pen button did not come back after the board.'; 'Floating pen button: shown, hidden over the board, shown again.' }
     }
     # Reopen existing modes: no duplicate workers, and the tray remains alive.
     foreach ($mode in 1,2,3,1) {

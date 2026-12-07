@@ -24,6 +24,7 @@
     <ComboBox x:Name="ThemePicker" Width="180" SelectionChanged="SelectTheme"/>
     <TextBlock x:Name="MonitorLabel" VerticalAlignment="Center" Margin="12,0,0,0"/>
     <ComboBox x:Name="MonitorPicker" Width="260" SelectionChanged="SelectMonitor"/>
+    <CheckBox x:Name="PenButtonToggle" Margin="12,0,0,0" VerticalAlignment="Center" Click="TogglePenButton"/>
     <Button x:Name="UpdateButton" Click="OpenUpdate"/>
    </StackPanel>
   </StackPanel>

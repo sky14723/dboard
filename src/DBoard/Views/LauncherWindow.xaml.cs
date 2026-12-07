@@ -8,6 +8,7 @@ public sealed partial class LauncherWindow : Window
     internal bool AllowClose { get; set; }
     internal event Action<BoardMode>? ModeSelected;
     internal event Action? ScoreboardSelected;
+    internal event Action? PenButtonChanged;
     public LauncherWindow()
     {
         InitializeComponent();
@@ -48,6 +49,10 @@ public sealed partial class LauncherWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MonitorPicker, Texts.Get("Monitor"));
         ToolTipService.SetToolTip(MonitorPicker, Texts.Get("MonitorHelp"));
         RefreshMonitors();
+        PenButtonToggle.Content = Texts.Get("PenButtonShow");
+        PenButtonToggle.IsChecked = DisplayPlacement.PenButton;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(PenButtonToggle, "LauncherPenButton");
+        ToolTipService.SetToolTip(PenButtonToggle, Texts.Get("PenButtonHelp"));
         // Monitors come and go (a projector plugged in): list them again each time the window is shown.
         Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) RefreshMonitors(); };
         ready = true;
@@ -81,6 +86,11 @@ public sealed partial class LauncherWindow : Window
     private void SelectMonitor(object sender, SelectionChangedEventArgs args)
     {
         if (ready && MonitorPicker.SelectedItem is DisplayPlacement.Choice choice) DisplayPlacement.Preferred = choice.Id;
+    }
+    private void TogglePenButton(object sender, RoutedEventArgs args)
+    {
+        DisplayPlacement.PenButton = PenButtonToggle.IsChecked == true;
+        PenButtonChanged?.Invoke();
     }
     private void OpenScoreboard(object sender, RoutedEventArgs args) => ScoreboardSelected?.Invoke();
     private void OpenTimer(object sender, RoutedEventArgs args) => TimerWindow.Open();
