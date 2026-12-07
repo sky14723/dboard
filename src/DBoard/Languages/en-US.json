@@ -280,5 +280,7 @@
   "UntilPeriod": "Until {0}",
   "ClassesOver": "Classes are over for today",
   "NowActivity": "Now",
-  "NoCameraPrompt": "No USB camera is connected.\nPlug in a camera and try again.\n\nOpen the document camera anyway? It turns on by itself once a camera is plugged in."
+  "NoCameraPrompt": "No USB camera is connected.\nPlug in a camera and try again.\n\nOpen the document camera anyway? It turns on by itself once a camera is plugged in.",
+  "CameraLensZoom": "Lens zoom",
+  "LensZoomLabel": "Lens {0}/10 · {1}%"
 }

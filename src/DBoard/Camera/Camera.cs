@@ -51,7 +51,7 @@ public sealed partial class MainWindow
         AddButton("Reconnect", "", () => _ = RefreshCamerasAsync(true));
         zoomOut = AddButton("ZoomOut", "", () => ChangeZoom(-1));
         zoomLabel = new TextBlock { Text = "100%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = zoomLabel });
+        Toolbar.PrimaryCommands.Add(Centered(zoomLabel));
         zoomIn = AddButton("ZoomIn", "", () => ChangeZoom(1));
         rotateButton = AddButton("Rotate", "", () =>
         {
@@ -199,6 +199,7 @@ public sealed partial class MainWindow
         Add("CameraContrast", controller.Contrast);
         Add("CameraExposure", controller.Exposure);
         Add("CameraFocus", controller.Focus);
+        Add("CameraLensZoom", controller.Zoom);
         if (cameraAdjustments.Children.Count == 0)
             cameraAdjustments.Children.Add(new TextBlock { Text = Texts.Get("NoCameraAdjust"), TextWrapping = TextWrapping.Wrap, Opacity = .7 });
     }
@@ -316,17 +317,62 @@ public sealed partial class MainWindow
         foreach (var button in new Control?[] { focusButton, rotateButton, captureButton, copyButton, sendButton, adjustButton, freezeButton, keystoneButton })
             if (button is not null) button.IsEnabled = enabled;
         int zoom = cameraView?.Zoom ?? 100;
-        zoomIn!.IsEnabled = enabled && zoom < 400;
-        zoomOut!.IsEnabled = enabled && zoom > 100;
+        var lens = LensZoom();
+        zoomIn!.IsEnabled = enabled && (zoom < 400 || lens is { Level: < 1 });
+        zoomOut!.IsEnabled = enabled && (zoom > 100 || lens is { Level: > 0 });
+        if (zoomLabel is not null)
+            zoomLabel.Text = lens is { Level: > 0 } l ? Texts.Format("LensZoomLabel", Math.Round(l.Level * 10), zoom) : zoom + "%";
     }
 
+    /// <summary>
+    /// Zoom in: the camera's own (optical) zoom first, if it has one, then the picture is enlarged.
+    /// Zoom out: the enlargement goes first, then the lens.
+    /// </summary>
     private void ChangeZoom(int direction)
     {
         if (cameraView is null) return;
-        cameraView.Zoom = Math.Clamp(cameraView.Zoom + 25 * direction, 100, 400);
-        zoomLabel!.Text = cameraView.Zoom + "%";
+        bool lensMoved = false;
+        if (direction > 0) lensMoved = StepLensZoom(1);
+        else if (cameraView.Zoom <= 100) lensMoved = StepLensZoom(-1);
+        if (!lensMoved) cameraView.Zoom = Math.Clamp(cameraView.Zoom + 25 * direction, 100, 400);
         cameraView.Invalidate();
         SetCameraControls(cameraView.HasFrame);
+    }
+
+    /// <summary>The camera's zoom position from 0 (widest) to 1, or null when it has no zoom of its own.</summary>
+    private (MediaDeviceControl Control, double Level)? LensZoom()
+    {
+        if (cameraController?.Zoom is not { } control) return null;
+        try
+        {
+            var caps = control.Capabilities;
+            if (!caps.Supported || caps.Max <= caps.Min) return null;
+            double value = control.TryGetValue(out double current) ? current : caps.Min;
+            return (control, Math.Clamp((value - caps.Min) / (caps.Max - caps.Min), 0, 1));
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Moves the camera's own zoom a tenth of its range. False when it has none or is at the end.</summary>
+    private bool StepLensZoom(int direction)
+    {
+        if (LensZoom() is not { } lens || (direction > 0 ? lens.Level >= 1 : lens.Level <= 0)) return false;
+        try
+        {
+            var caps = lens.Control.Capabilities;
+            double step = Math.Max((caps.Max - caps.Min) / 10, caps.Step > 0 ? caps.Step : 1);
+            if (caps.Step > 0) step = Math.Ceiling(step / caps.Step) * caps.Step;
+            double current = caps.Min + lens.Level * (caps.Max - caps.Min);
+            if (caps.AutoModeSupported) lens.Control.TrySetAuto(false);
+            return lens.Control.TrySetValue(Math.Clamp(current + direction * step, caps.Min, caps.Max));
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private void UpdateLedButton(bool? enabled)

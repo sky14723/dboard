@@ -237,8 +237,22 @@ public sealed partial class MainWindow : Window
         AutomationProperties.SetName(picker, Texts.Get(key));
         ToolTipService.SetToolTip(picker, Texts.Get(key));
         picker.SelectionChanged += (_, _) => { if (ready) change(picker); };
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = picker });
+        Toolbar.PrimaryCommands.Add(Centered(picker));
         return picker;
+    }
+
+    /// <summary>
+    /// A toolbar item that is not a button (a picker, a label), centred on the buttons' height.
+    /// The container alone puts its content at the top.
+    /// </summary>
+    private static AppBarElementContainer Centered(FrameworkElement content)
+    {
+        content.VerticalAlignment = VerticalAlignment.Center;
+        return new AppBarElementContainer
+        {
+            Content = content, VerticalAlignment = VerticalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
     }
 
     private void BuildKeyboard()

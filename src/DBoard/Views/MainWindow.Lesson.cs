@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(AddButton("PreviousPage", "", () => GoToPage(lessonIndex - 1)), "LessonPrevious");
         lessonPageLabel = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0), MinWidth = 56, TextAlignment = TextAlignment.Center };
         AutomationProperties.SetAutomationId(lessonPageLabel, "LessonPage");
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = lessonPageLabel, VerticalContentAlignment = VerticalAlignment.Center });
+        Toolbar.PrimaryCommands.Add(Centered(lessonPageLabel));
         AutomationProperties.SetAutomationId(AddButton("NextPage", "", () => GoToPage(lessonIndex + 1)), "LessonNext");
         Toolbar.PrimaryCommands.Add(new AppBarSeparator());
         AddButton("BoardZoomIn", "", () => ink.ZoomBy(1.25f));
