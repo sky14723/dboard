@@ -84,9 +84,27 @@ public sealed partial class MainWindow
     {
         palettePopup?.Hide();
         if(overlay?.PassThrough==true) TogglePointer();
-        ink!.AddShape(kind,overlay?.Width??(float)ink.View.ActualWidth,overlay?.Height??(float)ink.View.ActualHeight);
-        selectedInkTool=3;ChangeInkTool();
-        if(kind is BoardShapeKind.Note or BoardShapeKind.Text) DispatcherQueue.TryEnqueue(()=>ShowObjectProperties(inkPaletteHost is not null?FindTextAnchor():anchor));
+        if(kind is BoardShapeKind.Note or BoardShapeKind.Text)
+        {
+            ink!.AddShape(kind,overlay?.Width??(float)ink.View.ActualWidth,overlay?.Height??(float)ink.View.ActualHeight);
+            selectedInkTool=3;ChangeInkTool();
+            DispatcherQueue.TryEnqueue(()=>ShowObjectProperties(inkPaletteHost is not null?FindTextAnchor():anchor));
+            return;
+        }
+        // Rectangle, ellipse, triangle, line: drag on the board to draw it at any size (a tap gives the usual size).
+        ink!.PendingShape=kind;
+        ink.Tool=BoardInk.ShapeTool;
+    }
+
+    /// <summary>After a shape is drawn the palette shows the select tool; the selection's ⋯ button opens its properties.</summary>
+    private void HookShapeEvents()
+    {
+        ink!.ShapeDrawn+=()=>{selectedInkTool=3;ChangeInkTool();};
+        rulerCorrection=ReadRulerCorrection();
+        Root.Loaded+=(_,_)=>UpdateRulerScale();
+        Root.SizeChanged+=(_,_)=>UpdateRulerScale();
+        AppWindow.Changed+=(_,e)=>{if(e.DidPositionChange||e.DidSizeChange) UpdateRulerScale();};
+        ink.PropertiesRequested+=at=>DispatcherQueue.TryEnqueue(()=>{if(overlay is null) ShowObjectProperties(ink.View,at); else ShowObjectProperties(FindTextAnchor());});
     }
     private Button FindTextAnchor() => textToolButtons.First();
     private readonly List<Button> textToolButtons=[];
@@ -96,14 +114,100 @@ public sealed partial class MainWindow
         if(ink!.Guide?.Kind==kind) {ShowGuideSettings(anchor);return;}
         ink.ToggleGuide(kind,overlay?.Width??(float)ink.View.ActualWidth,overlay?.Height??(float)ink.View.ActualHeight);
     }
+    /// <summary>The teacher's correction when the ruler doesn't match a real one (100 = as the monitor reports).</summary>
+    private double rulerCorrection=100;
+
+    /// <summary>
+    /// Real millimetres on this monitor: Windows knows its physical size (from the display's EDID).
+    /// Some projectors and TVs report none or a wrong one; then 96 DPI is assumed and the correction fixes it.
+    /// </summary>
+    private void UpdateRulerScale()
+    {
+        if(ink is null) return;
+        double scale=Root.XamlRoot?.RasterizationScale??1;
+        double dipPerMm=96/25.4;
+        try
+        {
+            var monitor=Native.MonitorFromWindow(WinRT.Interop.WindowNative.GetWindowHandle(this),2);
+            if(monitor!=0 && Native.GetDpiForMonitor(monitor,2,out uint dpi,out _)==0 && dpi is >=20 and <=1200) dipPerMm=dpi/25.4/scale;
+        }
+        catch(Exception error) when(error is DllNotFoundException or EntryPointNotFoundException) { }
+        float value=(float)(dipPerMm*rulerCorrection/100);
+        if(Math.Abs(ink.DipPerMm-value)<.0001f) return;
+        ink.DipPerMm=value;ink.Invalidate();
+    }
+
+    private double ReadRulerCorrection()
+    {
+        try
+        {
+            using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey);
+            if(key?.GetValue("RulerCorrection") is string text && double.TryParse(text,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var value))
+                return Math.Clamp(value,50,200);
+        }
+        catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        return 100;
+    }
+
+    private void SaveRulerCorrection()
+    {
+        try
+        {
+            using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            key.SetValue("RulerCorrection",rulerCorrection.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+    }
+
     private void ShowGuideSettings(Button anchor)
     {
         if(ink?.Guide is not {} guide) return;
         var panel=new StackPanel {Width=272,Spacing=10};
         var rotation=new NumberBox {Header=Texts.Get("GuideRotation"),Minimum=-360,Maximum=360,Value=guide.Rotation*180/Math.PI,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
         rotation.ValueChanged+=(_,_)=>{if(double.IsFinite(rotation.Value)) ink.ChangeGuide(g=>g.Rotation=(float)(rotation.Value*Math.PI/180));};panel.Children.Add(rotation);
-        var size=new NumberBox {Header=Texts.Get("ObjectWidth"),Minimum=160,Maximum=1200,Value=guide.Length,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
-        size.ValueChanged+=(_,_)=>{if(double.IsFinite(size.Value)) ink.ChangeGuide(g=>g.Length=(float)size.Value);};panel.Children.Add(size);
+        if(guide.Kind==BoardGuideKind.Ruler)
+        {
+            // Length in the unit shown on the ruler: 10–100 cm or 100–1000 mm.
+            var units=new RadioButtons {Header=Texts.Get("RulerUnit"),MaxColumns=2,ItemsSource=new[]{"cm","mm"},SelectedIndex=guide.Millimetres?1:0};
+            AutomationProperties.SetAutomationId(units,"RulerUnit");
+            var length=new NumberBox {SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline,SmallChange=1,LargeChange=10};
+            AutomationProperties.SetAutomationId(length,"RulerLength");
+            bool updating=false;
+            void ShowLength()
+            {
+                updating=true;
+                bool mm=guide.Millimetres;
+                length.Header=Texts.Get(mm?"RulerLengthMm":"RulerLengthCm");
+                length.Minimum=mm?100:10;length.Maximum=mm?1000:100;length.SmallChange=mm?10:1;
+                length.Value=mm?Math.Round(guide.LengthMm):Math.Round(guide.LengthMm/10,1);
+                updating=false;
+            }
+            units.SelectionChanged+=(_,_)=>{ink.ChangeGuide(g=>g.Millimetres=units.SelectedIndex==1);ShowLength();};
+            length.ValueChanged+=(_,_)=>
+            {
+                if(updating || !double.IsFinite(length.Value)) return;
+                double mm=guide.Millimetres?length.Value:length.Value*10;
+                ink.ChangeGuide(g=>g.LengthMm=(float)Math.Clamp(mm,100,1000));
+            };
+            ShowLength();
+            panel.Children.Add(units);panel.Children.Add(length);
+            var correction=new NumberBox {Header=Texts.Get("RulerCorrection"),Minimum=50,Maximum=200,Value=rulerCorrection,SmallChange=1,LargeChange=5,
+                SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
+            AutomationProperties.SetAutomationId(correction,"RulerCorrection");
+            correction.ValueChanged+=(_,_)=>
+            {
+                if(!double.IsFinite(correction.Value)) return;
+                rulerCorrection=Math.Clamp(correction.Value,50,200);
+                SaveRulerCorrection();UpdateRulerScale();
+            };
+            panel.Children.Add(correction);
+            panel.Children.Add(new TextBlock {Text=Texts.Get("RulerCorrectionHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.75});
+        }
+        else
+        {
+            var size=new NumberBox {Header=Texts.Get("ObjectWidth"),Minimum=160,Maximum=1200,Value=guide.Length,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
+            size.ValueChanged+=(_,_)=>{if(double.IsFinite(size.Value)) ink.ChangeGuide(g=>g.Length=(float)size.Value);};panel.Children.Add(size);
+        }
         if(guide.Kind==BoardGuideKind.Protractor)
         {
             var angle=new NumberBox {Header=Texts.Get("MeasuredAngle"),Minimum=0,Maximum=180,Value=guide.MeasuredAngle,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};

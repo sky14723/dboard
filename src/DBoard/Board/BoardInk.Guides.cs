@@ -14,6 +14,10 @@ internal sealed class BoardGuide
     public float Length { get; set; } = 400;
     public float Rotation { get; set; }
     public float MeasuredAngle { get; set; } = 45;
+    /// <summary>Ruler length in millimetres, shown at its real size on the screen (10 cm to 100 cm).</summary>
+    public float LengthMm { get; set; } = 300;
+    /// <summary>Ruler numbers: false = centimetres (0, 1, 2 …), true = millimetres (0, 10, 20 …).</summary>
+    public bool Millimetres { get; set; }
 }
 internal sealed partial class BoardInk
 {
@@ -21,6 +25,15 @@ internal sealed partial class BoardInk
     private int guideDrag;
     private Vector2 guideDragStart,guideOriginalCenter;
     private float? rulerEdge;
+
+    /// <summary>Screen DIPs in one real millimetre on the board's monitor (from its physical size, then the teacher's correction).</summary>
+    public float DipPerMm { get; set; } = 96 / 25.4f;
+    /// <summary>World units in one real millimetre at the current zoom: the ruler stays real size while the board zooms.</summary>
+    private float WorldPerMm => DipPerMm / Zoom;
+    /// <summary>Half the guide's length in world units.</summary>
+    private float GuideHalf(BoardGuide guide) => guide.Kind == BoardGuideKind.Ruler ? guide.LengthMm * WorldPerMm / 2 : guide.Length / 2;
+    /// <summary>Half the ruler's width (from its middle line to an edge), constant on screen.</summary>
+    private float RulerEdge => 36 / Zoom;
 
     public void ToggleGuide(BoardGuideKind kind,float width,float height)
     {
@@ -34,12 +47,12 @@ internal sealed partial class BoardInk
     {
         guideDrag=0;
         if(Guide is not {} guide) return false;
-        var local=GuideLocal(point);float half=guide.Length/2;
+        var local=GuideLocal(point);float half=GuideHalf(guide);
         if(Vector2.Distance(local,new Vector2(-half-24,0))<18) {HideGuide();return true;}
         if(Vector2.Distance(local,new Vector2(half+24,0))<20) guideDrag=2;
         else if(guide.Kind==BoardGuideKind.Protractor &&
             Vector2.Distance(local,new Vector2(MathF.Cos(-guide.MeasuredAngle*MathF.PI/180),MathF.Sin(-guide.MeasuredAngle*MathF.PI/180))*half*.8f)<20) guideDrag=3;
-        else if(guide.Kind==BoardGuideKind.Ruler && Math.Abs(local.X)<=half && Math.Abs(local.Y)<24 ||
+        else if(guide.Kind==BoardGuideKind.Ruler && Math.Abs(local.X)<=half && Math.Abs(local.Y)<RulerEdge*.75f ||
             guide.Kind==BoardGuideKind.Protractor && (local.Length()<28 || Tool==3 && local.Y<=0 && local.Length()<=half)) guideDrag=1;
         if(guideDrag==0) return false;
         guideDragStart=point;guideOriginalCenter=guide.Center;return true;
@@ -62,7 +75,7 @@ internal sealed partial class BoardInk
         if(Guide?.Kind==BoardGuideKind.Ruler)
         {
             var p=GuideLocal(point);
-            if(Math.Abs(p.X)<=Guide.Length/2+20 && Math.Abs(Math.Abs(p.Y)-32)<=20) rulerEdge=p.Y<0?-32:32;
+            if(Math.Abs(p.X)<=GuideHalf(Guide)+20/Zoom && Math.Abs(Math.Abs(p.Y)-RulerEdge)<=20/Zoom) rulerEdge=p.Y<0?-RulerEdge:RulerEdge;
         }
         return SnapRulerPoint(point);
     }
@@ -70,10 +83,45 @@ internal sealed partial class BoardInk
     {
         if(rulerEdge is not {} edge || Guide is not {} guide) return point;
         var local=GuideLocal(point);
-        local=new Vector2(Math.Clamp(local.X,-guide.Length/2,guide.Length/2),edge);
+        local=new Vector2(Math.Clamp(local.X,-GuideHalf(guide),GuideHalf(guide)),edge);
         return Vector2.Transform(local,Matrix3x2.CreateRotation(guide.Rotation))+guide.Center;
     }
     private void EndGuideInteraction() {guideDrag=0;rulerEdge=null;}
+
+    /// <summary>
+    /// A real-size ruler: millimetre ticks along the top edge, numbered in centimetres or millimetres.
+    /// Sizes are divided by the zoom so it looks the same however the board is zoomed.
+    /// </summary>
+    private void DrawRuler(CanvasDrawingSession drawing,BoardGuide guide,float half,Windows.UI.Color line,Windows.UI.Color fill)
+    {
+        float edge=RulerEdge,mm=WorldPerMm,px=1/Zoom;
+        var body=new Rect(-half,-edge,half*2,edge*2);
+        drawing.FillRectangle(body,fill);
+        drawing.DrawRectangle(body,line,px);
+        using var format=new CanvasTextFormat {FontFamily="Segoe UI",FontSize=13*px};
+        // Thin out ticks and numbers when millimetres are too close together on the screen.
+        float onScreen=DipPerMm;
+        int tickStep=onScreen>=3?1:onScreen>=1?5:10;
+        float labelWidth=(guide.Millimetres?30:20)/onScreen;          // mm one number needs
+        int labelStep=new[]{10,20,50,100,200}.First(s=>s>=labelWidth || s==200);
+        int length=(int)MathF.Round(guide.LengthMm);
+        for(int value=0;value<=length;value+=tickStep)
+        {
+            float x=-half+value*mm;
+            float size=(value%10==0?18:value%5==0?12:7)*px;
+            drawing.DrawLine(x,-edge,x,-edge+size,line,px);
+            drawing.DrawLine(x,edge,x,edge-size*.6f,line,px);
+            if(value%labelStep==0)
+            {
+                string text=guide.Millimetres?value.ToString():(value/10).ToString();
+                drawing.DrawText(text,x-(text.Length*3.5f*px),-edge+19*px,line,format);
+            }
+        }
+        string unit=guide.Millimetres?"mm":"cm";
+        string total=guide.Millimetres?length+" mm":(length/10f).ToString("0.#")+" cm";
+        drawing.DrawText($"{total} · {MathF.Round(guide.Rotation*180/MathF.PI)}°",-half+6*px,edge-18*px,line,format);
+        drawing.DrawText(unit,half-26*px,edge-18*px,line,format);
+    }
 
     private void DrawGuide(CanvasDrawingSession drawing)
     {
@@ -82,22 +130,13 @@ internal sealed partial class BoardInk
         drawing.Transform=Matrix3x2.CreateRotation(guide.Rotation)*Matrix3x2.CreateTranslation(guide.Center)*transform;
         try
         {
-            float half=guide.Length/2;
+            float half=GuideHalf(guide);
             var line=Colors.DarkSlateGray;
             var fill=Windows.UI.Color.FromArgb(165,218,243,248);
             using var format=new CanvasTextFormat {FontFamily="Segoe UI",FontSize=12};
             if(guide.Kind==BoardGuideKind.Ruler)
             {
-                drawing.FillRectangle(new Rect(-half,-32,guide.Length,64),fill);
-                drawing.DrawRectangle(new Rect(-half,-32,guide.Length,64),line,1);
-                for(float x=-half;x<=half;x+=10)
-                {
-                    int value=(int)MathF.Round(x+half);
-                    float size=value%50==0?16:value%10==0?8:4;
-                    drawing.DrawLine(x,-32,x,-32+size,line,1);
-                    if(value%50==0) drawing.DrawText(value.ToString(),x+2,-12,line,format);
-                }
-                drawing.DrawText(MathF.Round(guide.Rotation*180/MathF.PI)+"°",-20,12,line,format);
+                DrawRuler(drawing,guide,half,line,fill);
             }
             else
             {

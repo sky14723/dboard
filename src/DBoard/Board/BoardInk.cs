@@ -18,7 +18,7 @@ namespace DBoard;
 /// </summary>
 internal sealed partial class BoardInk : IDisposable
 {
-    public const int PenTool = 0, MarkerTool = 1, EraserTool = 2, SelectTool = 3, PanTool = 4;
+    public const int PenTool = 0, MarkerTool = 1, EraserTool = 2, SelectTool = 3, PanTool = 4, ShapeTool = 5;
 
     internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker, int PenKind = 0);
 
@@ -70,6 +70,7 @@ internal sealed partial class BoardInk : IDisposable
         if (BeginGuideInteraction(point)) return;
         if (Tool == SelectTool) { BeginSelection(point); return; }
         if (Tool == PanTool || OutsidePage(point)) return;
+        if (Tool == ShapeTool) { BeginShapeDraw(point); return; }
         if (Tool == EraserTool)
         {
             eraseCheckpointPending = true;
@@ -88,6 +89,7 @@ internal sealed partial class BoardInk : IDisposable
     {
         if (MoveGuideInteraction(point)) return;
         if (Tool == SelectTool) { MoveSelection(point); return; }
+        if (Tool == ShapeTool) { MoveShapeDraw(point); return; }
         if (Tool == EraserTool) { Erase(point); return; }
         if (current is null) return;
         point = SnapRulerPoint(point);
@@ -101,6 +103,7 @@ internal sealed partial class BoardInk : IDisposable
         if (current is not null) FinishStroke(current);
         current = null;
         eraseCheckpointPending = false;
+        EndShapeDraw();
         EndSelection();
         EndGuideInteraction();
     }

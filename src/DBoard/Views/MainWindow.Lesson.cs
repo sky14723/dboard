@@ -75,6 +75,7 @@ public sealed partial class MainWindow
         LoadInkPreferences();
         boardBackgroundMode = 1; // light: pens start dark
         ink.ToolsRequested += ShowInkPalette;
+        HookShapeEvents();
         ink.HistoryChanged += RefreshHistoryButtons;
         Root.SizeChanged += (_, _) => UpdatePaletteLayout();
         ink.View.SizeChanged += (_, _) => { if (lessonIndex >= 0) ink.FitPage(); };

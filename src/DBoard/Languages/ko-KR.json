@@ -163,7 +163,7 @@
   "GuideRotation": "회전 각도",
   "MeasuredAngle": "측정 각도",
   "HideGuide": "측정 도구 숨기기",
-  "GuideHelp": "가운데를 끌어 이동하고 오른쪽 손잡이로 회전합니다. 자의 가장자리를 따라 직선을 그립니다. 각도기의 빨간 손잡이로 각도를 조절합니다. 눈금은 화면 좌표 기준입니다.",
+  "GuideHelp": "가운데를 끌어 이동하고 오른쪽 손잡이로 회전합니다. 자의 가장자리를 따라 직선을 그립니다. 자는 실제 크기로 보이며, 판서를 확대해도 크기가 그대로입니다. 각도기의 빨간 손잡이로 각도를 조절합니다.",
   "Done": "확인",
   "ExitUnknown": "예기치 않게 종료되었습니다.",
   "ExitAccessViolation": "메모리 접근 오류(0xC0000005)로 종료되었습니다.",
@@ -282,5 +282,10 @@
   "NowActivity": "지금 활동",
   "NoCameraPrompt": "연결된 USB 카메라가 없습니다.\n카메라를 연결한 뒤 다시 실행해 주세요.\n\n그래도 실물화상기를 열까요? 연 뒤에 카메라를 꽂으면 자동으로 켜집니다.",
   "CameraLensZoom": "렌즈 줌",
-  "LensZoomLabel": "렌즈 {0}/10 · {1}%"
+  "LensZoomLabel": "렌즈 {0}/10 · {1}%",
+  "RulerUnit": "눈금 단위",
+  "RulerLengthCm": "자 길이 (cm)",
+  "RulerLengthMm": "자 길이 (mm)",
+  "RulerCorrection": "실제 크기 보정 (%)",
+  "RulerCorrectionHelp": "모니터가 알려 준 화면 크기로 실제 길이를 맞춥니다. 진짜 자를 화면에 대 보고 다르면 이 값을 조정하세요. 예: 화면의 10cm가 실제로 9cm면 111%."
 }

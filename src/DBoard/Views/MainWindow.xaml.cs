@@ -309,6 +309,7 @@ public sealed partial class MainWindow : Window
         Root.SizeChanged+=(_,_)=>UpdatePaletteLayout();
         Root.Loaded+=(_,_)=>{UpdatePaletteLayout();if(Root.XamlRoot is {} root) root.Changed+=(_,_)=>UpdatePaletteLayout();};
         ink.ToolsRequested += ShowInkPalette;
+        HookShapeEvents();
         ink.HistoryChanged += RefreshHistoryButtons;
         Body.Padding = new Thickness(0);
         Grid.SetRow(Body,1);

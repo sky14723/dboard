@@ -28,6 +28,7 @@ internal sealed partial class BoardInk
     private static Vector2 AsVector(Point point) => new((float)point.X, (float)point.Y);
     private Matrix3x2 ViewMatrix => Matrix3x2.CreateScale(Zoom) * Matrix3x2.CreateTranslation(offset);
     public Vector2 ToWorld(Vector2 screen) => (screen - offset) / Zoom;
+    public Vector2 ToScreen(Vector2 world) => world * Zoom + offset;
     private Vector2 ViewCenter(float width, float height) => ToWorld(new Vector2(width / 2, height / 2));
 
     // Single-pointer drawing state.

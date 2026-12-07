@@ -163,7 +163,7 @@
   "GuideRotation": "Rotation",
   "MeasuredAngle": "Measured angle",
   "HideGuide": "Hide guide",
-  "GuideHelp": "Drag the center to move and the right handle to rotate. Draw along the ruler edge for straight lines. Drag the red protractor handle to measure an angle. Ticks use screen coordinates.",
+  "GuideHelp": "Drag the middle to move and the right handle to rotate. Draw straight lines along the ruler's edge. The ruler shows real size and stays that size when the board is zoomed. Use the protractor's red handle to set an angle.",
   "Done": "Done",
   "ExitUnknown": "It closed unexpectedly.",
   "ExitAccessViolation": "It closed because of a memory access error (0xC0000005).",
@@ -282,5 +282,10 @@
   "NowActivity": "Now",
   "NoCameraPrompt": "No USB camera is connected.\nPlug in a camera and try again.\n\nOpen the document camera anyway? It turns on by itself once a camera is plugged in.",
   "CameraLensZoom": "Lens zoom",
-  "LensZoomLabel": "Lens {0}/10 · {1}%"
+  "LensZoomLabel": "Lens {0}/10 · {1}%",
+  "RulerUnit": "Ruler unit",
+  "RulerLengthCm": "Ruler length (cm)",
+  "RulerLengthMm": "Ruler length (mm)",
+  "RulerCorrection": "Real size correction (%)",
+  "RulerCorrectionHelp": "The ruler uses the screen size your monitor reports. Hold a real ruler to the screen; if they differ, adjust this. Example: if 10 cm on screen is really 9 cm, use 111%."
 }
