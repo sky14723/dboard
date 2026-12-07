@@ -119,7 +119,7 @@ internal sealed unsafe partial class FloatingPen : IDisposable
         using var target = new CanvasRenderTarget(device, _size, _size, 96);
         using (var drawing = target.CreateDrawingSession())
         {
-            drawing.Clear(Colors.Transparent);
+            drawing.Clear(Color.FromArgb(0, 0, 0, 0));
             float s = _size, c = s / 2, k = s / 64f;
             drawing.FillCircle(c, c, c - 1, Color.FromArgb(235, 32, 38, 46));
             drawing.DrawCircle(c, c, c - 1.5f, Color.FromArgb(90, 255, 255, 255), 1.5f * k);
@@ -148,7 +148,7 @@ internal sealed unsafe partial class FloatingPen : IDisposable
                 path.AddLine(cone - side);
                 path.EndFigure(CanvasFigureLoop.Closed);
                 using var body = CanvasGeometry.CreatePath(path);
-                drawing.FillGeometry(body, Colors.White);
+                drawing.FillGeometry(body, Color.FromArgb(255, 255, 255, 255));
             }
             using (var path = new CanvasPathBuilder(drawing))
             {
