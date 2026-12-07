@@ -14,6 +14,7 @@ internal sealed unsafe partial class OverlayWindow
         drawing = pendingTouch = longPressReady = false;
         holdTimer?.Stop();
         ink.End();
+        ink.StopPalm();
     }
 
     private bool IsProtected(int x,int y) =>

@@ -174,6 +174,12 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                             // rather than legacy WM_LBUTTONDOWN messages.
                             self.pendingTouch = info.Type is 2 or 4;
                             self.touchStart = point;
+                            // A palm (a wide touch, where the panel reports its size) erases as wide as it is.
+                            if (info.Type == 2 && self.PalmSize(id) is float palm)
+                            {
+                                self.ink.StartPalm(palm);
+                                self.pendingTouch = false;
+                            }
                             if (self.pendingTouch) self.holdTimer!.Start();
                             else self.ink.Begin(point);
                         }
@@ -185,8 +191,9 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                                 self.holdTimer!.Stop();
                                 self.ink.Begin(self.touchStart);
                             }
+                            if (self.ink.PalmActive && self.PalmSize(id) is float wider && wider > self.ink.EraserSize) self.ink.EraserSize = Math.Min(wider, BoardInk.MaxPalm);
                             if (!self.pendingTouch) self.ink.Move(point);
-                            if (message == 0x0247) { self.ink.End(); self.drawing = false; }
+                            if (message == 0x0247) { self.ink.End(); self.ink.StopPalm(); self.drawing = false; }
                         }
                         return 0;
                     }
@@ -271,6 +278,22 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         public char* Name;
         public nint SmallIcon;
     }
+    /// <summary>The touch's contact size in DIPs if it is a palm, else null.</summary>
+    private float? PalmSize(uint id)
+    {
+        if (!GetPointerTouchInfo(id, out var touch) || (touch.TouchMask & 1) == 0) return null; // TOUCH_MASK_CONTACTAREA
+        var contact = new Windows.Foundation.Rect(0, 0, (touch.Contact.Right - touch.Contact.Left) / scale, (touch.Contact.Bottom - touch.Contact.Top) / scale);
+        return ink.IsPalm(contact, out float size) ? size : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct PointerTouchInfo
+    {
+        public PointerInfo Info;
+        public uint TouchFlags, TouchMask;
+        public WindowRect Contact, ContactRaw;
+        public uint Orientation, Pressure;
+    }
+    [LibraryImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static partial bool GetPointerTouchInfo(uint id,out PointerTouchInfo info);
     [StructLayout(LayoutKind.Sequential)] private struct PointerInfo
     {
         public uint Type,Id,FrameId,Flags;

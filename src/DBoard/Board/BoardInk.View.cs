@@ -143,8 +143,11 @@ internal sealed partial class BoardInk
             pendingScreen = screen;
             pendingPoint = ToWorld(screen);
             holdRecognized = false;
+            // A palm (a wide touch, on panels that report its size) erases as wide as it is.
+            bool palm = args.Pointer.PointerDeviceType == PointerDeviceType.Touch && IsPalm(point.Properties.ContactRect, out float palmSize);
+            if (palm) StartPalm(palmSize);
             // Touch and mouse: a still hold opens the tool palette; a pen starts drawing at once.
-            pendingHold = args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
+            pendingHold = !palm && args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
             if (pendingHold) holdTimer.Start();
             else Begin(pendingPoint);
             args.Handled = true;
@@ -174,6 +177,7 @@ internal sealed partial class BoardInk
             }
 
             if (pointer != id) return;
+            if (palmActive && IsPalm(args.GetCurrentPoint(View).Properties.ContactRect, out float wider) && wider > EraserSize) EraserSize = Math.Min(wider, MaxPalm);
             foreach (var point in args.GetIntermediatePoints(View).Reverse())
             {
                 var screen = AsVector(point.Position);
@@ -209,6 +213,7 @@ internal sealed partial class BoardInk
             if (pendingHold) Begin(pendingPoint);
             pendingHold = holdRecognized = false;
             End();
+            StopPalm();
             View.ReleasePointerCapture(args.Pointer);
             pointer = null;
             if (showTools) ToolsRequested?.Invoke();
@@ -279,8 +284,44 @@ internal sealed partial class BoardInk
         holdTimer.Stop();
         pendingHold = holdRecognized = false;
         End();
+        StopPalm();
         pointer = null;
     }
+
+    // ---- palm erase ---------------------------------------------------------------------------
+
+    /// <summary>Wider than this (in DIPs) a touch is a palm, not a finger.</summary>
+    public const float PalmSize = 40, MaxPalm = 320;
+    /// <summary>On: a palm erases. Off: every touch draws.</summary>
+    public bool PalmErase { get; set; } = true;
+    private bool palmActive;
+    private int palmTool;
+    private float palmEraser;
+
+    /// <summary>Is this contact (as the touch panel reports it) a palm? Panels that report no size never are.</summary>
+    public bool IsPalm(Rect contact, out float size)
+    {
+        size = (float)Math.Max(contact.Width, contact.Height);
+        return PalmErase && size >= PalmSize && size < 2000;
+    }
+
+    /// <summary>Erases with a square the size of the palm until <see cref="StopPalm"/>; the chosen tool comes back after.</summary>
+    public void StartPalm(float size)
+    {
+        if (!palmActive) { palmTool = Tool; palmEraser = EraserSize; palmActive = true; }
+        Tool = EraserTool;
+        EraserSize = Math.Clamp(size, PalmSize, MaxPalm);
+    }
+
+    public void StopPalm()
+    {
+        if (!palmActive) return;
+        palmActive = false;
+        Tool = palmTool;
+        EraserSize = palmEraser;
+    }
+
+    public bool PalmActive => palmActive;
 
     /// <summary>Grid, lines or dots in world space, so they move and zoom with the board.</summary>
     private void DrawPattern(CanvasDrawingSession drawing)
