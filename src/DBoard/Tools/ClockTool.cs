@@ -52,7 +52,9 @@ internal sealed class ClockTool : ClassTool
     {
         var now = DateTime.Now;
         var culture = System.Globalization.CultureInfo.CurrentCulture;
-        string hours = twentyFour ? now.ToString("HH:mm", culture) : $"{now.ToString("tt", culture)} {now.ToString("h:mm", culture)}".Trim();
+        // 12-hour: "오전 7:11" in Korean, "7:11 AM" in English.
+        string hours = twentyFour ? now.ToString("HH:mm", culture)
+            : (culture.TwoLetterISOLanguageName is "ko" or "ja" or "zh" ? $"{now.ToString("tt", culture)} {now.ToString("h:mm", culture)}" : $"{now.ToString("h:mm", culture)} {now.ToString("tt", culture)}").Trim();
         if (time is not null && time.Text != hours) time.Text = hours;
         if (seconds is not null) seconds.Text = now.ToString("ss", culture);
         if (date is not null) date.Text = now.ToString(Texts.Get("ClockDateFormat"), culture);
