@@ -189,7 +189,13 @@ public sealed partial class MainWindow : Window
         // Opened from the floating pen button: draw over the screen (transparent mode).
         if (mode == BoardMode.Touch && TakeTransparentStart())
         {
-            if (revealed) { SetBoardBackground(2); return true; }
+            if (revealed)
+            {
+                bool wasTransparent = overlay is not null;
+                SetBoardBackground(2);
+                if (wasTransparent) ResizeOverlayToolbar(); // already open: still move beside the pen button
+                return true;
+            }
             boardBackgroundMode = 2;
         }
         if (revealed) return true;
@@ -220,27 +226,42 @@ public sealed partial class MainWindow : Window
 
     private bool windowPlaced;
 
-    private const string TransparentStartName = "StartTransparent";
+    private const string TransparentStartName = "StartTransparent", TransparentNearName = "StartTransparentNear";
+    // Where the pen button was when it opened the board: the floating toolbar opens beside it.
+    private RectInt32? overlayAnchor;
 
-    /// <summary>Called in the tray process before it opens the board from the pen button.</summary>
-    internal static void RequestTransparentStart()
+    /// <summary>Called in the tray process before it opens the board from the pen button at <paramref name="near"/>.</summary>
+    internal static void RequestTransparentStart(RectInt32? near = null)
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
             key.SetValue(TransparentStartName, 1, Microsoft.Win32.RegistryValueKind.DWord);
+            if (near is { } r) key.SetValue(TransparentNearName, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.X},{r.Y},{r.Width},{r.Height}"));
+            else key.DeleteValue(TransparentNearName, false);
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
     }
 
-    /// <summary>Reads and clears the pen button's one-time request.</summary>
-    private static bool TakeTransparentStart()
+    /// <summary>Reads and clears the pen button's one-time request (and where the button was).</summary>
+    private bool TakeTransparentStart()
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey, writable: true);
             if (key?.GetValue(TransparentStartName) is not int value) return false;
             key.DeleteValue(TransparentStartName, false);
+            overlayAnchor = null;
+            if (key.GetValue(TransparentNearName) is string near)
+            {
+                key.DeleteValue(TransparentNearName, false);
+                var parts = near.Split(',');
+                if (parts.Length == 4 && parts.All(p => int.TryParse(p, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _)))
+                {
+                    int[] v = [.. parts.Select(p => int.Parse(p, System.Globalization.CultureInfo.InvariantCulture))];
+                    overlayAnchor = new RectInt32(v[0], v[1], v[2], v[3]);
+                }
+            }
             return value == 1;
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }

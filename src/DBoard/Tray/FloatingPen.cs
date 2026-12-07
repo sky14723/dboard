@@ -73,6 +73,9 @@ internal sealed unsafe partial class FloatingPen : IDisposable
         else ShowWindow(_hwnd, 0);
     }
 
+    /// <summary>Where the button is on the screen, in physical pixels.</summary>
+    public RectInt32? Bounds => _hwnd != 0 && GetWindowRect(_hwnd, out var r) ? new RectInt32(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
+
     /// <summary>The chosen monitor changed or was plugged in: move there.</summary>
     public void Refresh()
     {

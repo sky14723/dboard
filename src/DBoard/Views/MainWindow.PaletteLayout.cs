@@ -127,8 +127,21 @@ public sealed partial class MainWindow
         if(want.Width<200 || want.Height<40) want=new Windows.Foundation.Size(CompactPaletteWidth+16+OverlayGripWidth,80+OverlayBottomPadding);
         int width=(int)Math.Min(work.Width-16,Math.Ceiling((want.Width+2)*scale));
         int height=(int)Math.Ceiling((want.Height+2)*scale);
-        var offset=DisplayPlacement.Offset(OverlayBarName)??new Windows.Graphics.PointInt32((work.Width-width)/2,12);
-        int x=Math.Clamp(work.X+offset.X,work.X,work.X+work.Width-width), y=Math.Clamp(work.Y+offset.Y,work.Y,work.Y+work.Height-height);
+        int x,y;
+        if(overlayAnchor is { } pen)
+        {
+            // Opened from the pen button: unfold beside it, towards the middle of the screen.
+            overlayAnchor=null;
+            bool leftHalf=pen.X+pen.Width/2<work.X+work.Width/2;
+            x=leftHalf?pen.X+pen.Width+(int)(8*scale):pen.X-width-(int)(8*scale);
+            y=pen.Y+pen.Height/2-height/2;
+        }
+        else
+        {
+            var offset=DisplayPlacement.Offset(OverlayBarName)??new Windows.Graphics.PointInt32((work.Width-width)/2,12);
+            x=work.X+offset.X;y=work.Y+offset.Y;
+        }
+        x=Math.Clamp(x,work.X,Math.Max(work.X,work.X+work.Width-width));y=Math.Clamp(y,work.Y,Math.Max(work.Y,work.Y+work.Height-height));
         placingOverlayBar=true;
         try { AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x,y,width,height)); }
         finally { placingOverlayBar=false; }

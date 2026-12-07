@@ -91,7 +91,7 @@ internal sealed class TrayHost : IDisposable
     private void OpenBoardOverScreen()
     {
         if (closing || showingCrash) return;
-        MainWindow.RequestTransparentStart();
+        MainWindow.RequestTransparentStart(pen?.Bounds);
         OpenMode(BoardMode.Touch);
         UpdatePen();
     }
