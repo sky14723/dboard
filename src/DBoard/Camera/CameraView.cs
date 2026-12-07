@@ -209,7 +209,7 @@ internal sealed class CameraView : IDisposable
     /// Renders what a capture should contain at the camera's resolution: keystone and correction,
     /// rotation and mirroring, and the zoomed-in middle part.
     /// </summary>
-    public CanvasRenderTarget? RenderCapture()
+    public CanvasRenderTarget? RenderCapture(Action<CanvasDrawingSession>? overlay = null)
     {
         if (frame is null) return null;
         float w = frame.SizeInPixels.Width, h = frame.SizeInPixels.Height;
@@ -225,6 +225,16 @@ internal sealed class CameraView : IDisposable
         var effects = new List<IDisposable>();
         try { drawing.DrawImage(Corrected(frame, keystone: true, effects), new Rect(0, 0, w, h), new Rect(0, 0, w, h)); }
         finally { foreach (var effect in effects) effect.Dispose(); }
+        if (overlay is not null && View.ActualWidth > 0 && View.ActualHeight > 0)
+        {
+            // Drawing made on the screen: the screen's picture is the capture, scaled by the fit and zoom.
+            var size = View.Size;
+            float fit = (float)Math.Min(size.Width / (sideways ? h : w), size.Height / (sideways ? w : h)) * Zoom / 100f;
+            drawing.Transform = Matrix3x2.CreateTranslation(-(float)size.Width / 2, -(float)size.Height / 2)
+                * Matrix3x2.CreateScale(1 / fit)
+                * Matrix3x2.CreateTranslation(outW / 2, outH / 2);
+            overlay(drawing);
+        }
         return target;
     }
 

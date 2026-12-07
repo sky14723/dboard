@@ -277,6 +277,36 @@ internal sealed partial class BoardInk : IDisposable
         }
     }
 
+    /// <summary>Only the ink (pictures, shapes, strokes) through the pan/zoom view, without clearing: drawn over a camera capture.</summary>
+    public void DrawInk(CanvasDrawingSession drawing)
+    {
+        var outer = drawing.Transform;
+        drawing.Transform = ViewMatrix * outer;
+        try
+        {
+            foreach (var picture in pictures) drawing.DrawImage(picture.Bitmap, picture.Bounds);
+            DrawShapes(drawing);
+            foreach (var stroke in strokes) DrawStroke(drawing, stroke);
+        }
+        finally { drawing.Transform = outer; }
+    }
+
+    public bool HasInk => strokes.Count > 0 || shapes.Count > 0 || pictures.Count > 0;
+
+    /// <summary>Erases everything (undoable).</summary>
+    public void ClearInk()
+    {
+        if (!HasInk) return;
+        End();
+        Checkpoint();
+        ClearSelection();
+        strokes.Clear();
+        shapes.Clear();
+        pictures.Clear();
+        Dirty = true;
+        Invalidate();
+    }
+
     private static void DrawStroke(CanvasDrawingSession drawing, Stroke stroke)
     {
         if (!stroke.Marker && stroke.PenKind != 0 && stroke.Style != 1)

@@ -139,6 +139,15 @@ try {
         "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
         # The pen button hides while the digital board is shown and comes back when another mode is.
         if ($mode -eq 2) { Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -eq [IntPtr]::Zero } 'The pen button stayed over the digital board.' }
+        if ($mode -eq 3) {
+            # Drawing on the document camera: the pen bar opens, a pen and erase-all work, and it puts away.
+            Invoke-AppUi $p.Id 'CameraDraw' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraPen1' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraInkClear' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraDraw' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraPen1' 'Hidden'
+            'Camera drawing: pen bar shown, pen chosen, erased, put away.'
+        }
         if ($mode -eq 3) { Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -ne [IntPtr]::Zero } 'The pen button did not come back after the board.'; 'Floating pen button: shown, hidden over the board, shown again.' }
     }
     # Reopen existing modes: no duplicate workers, and the tray remains alive.
