@@ -148,6 +148,11 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     return 0;
                 }
                 if (message == 0x0084) return self.passThrough ? -1 : 1; // WM_NCHITTEST
+                if (message == 0x0020 && (lParam & 0xffff) == 1 && !self.passThrough) // WM_SETCURSOR over the board
+                {
+                    nint cursor = BoardCursors.Handle(self.ink, self.scale);
+                    if (cursor != 0) { SetCursor(cursor); return 1; }
+                }
                 if (message is 0x0246 or 0x0245 or 0x0247) // WM_POINTERDOWN / UPDATE / UP
                 {
                     if (message == 0x0247 && self.longPressReady)
@@ -161,16 +166,32 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     {
                         var point = new Vector2((info.Pixel.X-self.bounds.X)/self.scale,(info.Pixel.Y-self.bounds.Y)/self.scale);
                         if (self.IsProtected(info.Pixel.X,info.Pixel.Y)) { self.CancelInput(); return 0; }
+                        // A lost "up" (the pen lifted where the window did not hear it) must not leave a stroke
+                        // open: the next hover or touch would draw a long line from where it was left.
+                        if (message == 0x0246 && self.drawing && (!GetPointerInfo(self.activePointer,out var held) || (held.Flags & PointerInContact) == 0))
+                            self.CancelInput();
                         if (message == 0x0246 && !self.drawing)
                         {
                             self.activePointer = id;
                             self.drawing = true;
                             // WinUI enables mouse-in-pointer: mice can arrive as PT_MOUSE,
                             // rather than legacy WM_LBUTTONDOWN messages.
-                            self.pendingTouch = info.Type is 2 or 4;
+                            self.pendingTouch = self.ink.TouchHold && info.Type is 2 or 4;
                             self.touchStart = point;
+                            // A palm (a wide touch, where the panel reports its size) erases as wide as it is.
+                            if (info.Type == 2 && self.PalmSize(id) is float palm)
+                            {
+                                self.ink.StartPalm(palm);
+                                self.pendingTouch = false;
+                            }
                             if (self.pendingTouch) self.holdTimer!.Start();
                             else self.ink.Begin(point);
+                        }
+                        else if (self.drawing && self.activePointer == id && message == 0x0245 && (info.Flags & PointerInContact) == 0)
+                        {
+                            // Lifted (now only hovering) without an "up": finish the stroke here, draw nothing more.
+                            if (self.pendingTouch) { self.holdTimer!.Stop(); self.ink.Begin(self.touchStart); }
+                            self.CancelInput();
                         }
                         else if (self.drawing && self.activePointer == id)
                         {
@@ -180,8 +201,9 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                                 self.holdTimer!.Stop();
                                 self.ink.Begin(self.touchStart);
                             }
+                            if (self.ink.PalmActive && self.PalmSize(id) is float wider && wider > self.ink.EraserSize) self.ink.EraserSize = Math.Min(wider, BoardInk.MaxPalm);
                             if (!self.pendingTouch) self.ink.Move(point);
-                            if (message == 0x0247) { self.ink.End(); self.drawing = false; }
+                            if (message == 0x0247) { self.ink.End(); self.ink.StopPalm(); self.drawing = false; }
                         }
                         return 0;
                     }
@@ -246,6 +268,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         if (ReferenceEquals(instance,this)) instance = null;
     }
 
+    [LibraryImport("user32.dll")] private static partial nint SetCursor(nint cursor);
     [StructLayout(LayoutKind.Sequential)] private struct Point {public int X,Y;}
     [StructLayout(LayoutKind.Sequential)] private struct Size {public int Width,Height;}
     [StructLayout(LayoutKind.Sequential,Pack=1)] private struct Blend {public byte BlendOp,BlendFlags,SourceConstantAlpha,AlphaFormat;}
@@ -265,6 +288,23 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         public char* Name;
         public nint SmallIcon;
     }
+    /// <summary>The touch's contact size in DIPs if it is a palm, else null.</summary>
+    private float? PalmSize(uint id)
+    {
+        if (!GetPointerTouchInfo(id, out var touch) || (touch.TouchMask & 1) == 0) return null; // TOUCH_MASK_CONTACTAREA
+        var contact = new Windows.Foundation.Rect(0, 0, (touch.Contact.Right - touch.Contact.Left) / scale, (touch.Contact.Bottom - touch.Contact.Top) / scale);
+        return ink.IsPalm(contact, out float size) ? size : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct PointerTouchInfo
+    {
+        public PointerInfo Info;
+        public uint TouchFlags, TouchMask;
+        public WindowRect Contact, ContactRaw;
+        public uint Orientation, Pressure;
+    }
+    [LibraryImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static partial bool GetPointerTouchInfo(uint id,out PointerTouchInfo info);
+    private const uint PointerInContact = 0x4; // POINTER_FLAG_INCONTACT
     [StructLayout(LayoutKind.Sequential)] private struct PointerInfo
     {
         public uint Type,Id,FrameId,Flags;

@@ -66,10 +66,19 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(adjustButton, "CameraAdjust");
         keystoneButton = AddToggle("Keystone", "", on =>
         {
+            // The corners are dragged on the picture: put the pen away meanwhile.
+            if (on && cameraDrawButton?.IsChecked == true) cameraDrawButton.IsChecked = false;
             cameraView!.EditingCorners = on;
             cameraStatus!.Text = Texts.Get(on ? "KeystoneHint" : "CameraConnected");
         });
         Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        // First on the bar, so a narrow window never hides it in the "more" menu.
+        cameraDrawButton = AddToggle("CameraDraw", "\uE70F", _ => { });
+        Toolbar.PrimaryCommands.Remove(cameraDrawButton);
+        Toolbar.PrimaryCommands.Insert(0, cameraDrawButton);
+        cameraDrawButton.Checked += (_, _) => ShowCameraDrawing(true);
+        cameraDrawButton.Unchecked += (_, _) => ShowCameraDrawing(false);
+        AutomationProperties.SetAutomationId(cameraDrawButton, "CameraDraw");
         freezeButton = AddToggle("Freeze", "", on => cameraView!.Frozen = on);
         captureButton = AddButton("Capture", "", () => _ = CaptureCameraAsync());
         copyButton = AddButton("CopyCapture", "", () => _ = CopyCaptureAsync());
@@ -93,6 +102,7 @@ public sealed partial class MainWindow
         var panel = new Grid();
         cameraView = new CameraView();
         panel.Children.Add(cameraView.View);
+        panel.Children.Add(BuildCameraDrawing());
         cameraStatus = new TextBlock { Text = Texts.Get("NoCameras"), TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
         panel.Children.Add(new Border
         {
@@ -386,7 +396,7 @@ public sealed partial class MainWindow
     private async Task CaptureCameraAsync()
     {
         // Render right away: the camera keeps streaming while the picker is open.
-        using var image = cameraView?.RenderCapture();
+        using var image = RenderCameraCapture();
         if (image is null) return;
         try
         {
@@ -408,7 +418,7 @@ public sealed partial class MainWindow
 
     private async Task CopyCaptureAsync()
     {
-        using var image = cameraView?.RenderCapture();
+        using var image = RenderCameraCapture();
         if (image is null) return;
         try
         {
@@ -429,7 +439,7 @@ public sealed partial class MainWindow
     /// <summary>Puts the capture on the digital board (opening it if needed) as a picture.</summary>
     private async Task SendCaptureToBoardAsync()
     {
-        using var image = cameraView?.RenderCapture();
+        using var image = RenderCameraCapture();
         if (image is null) return;
         try
         {

@@ -18,6 +18,11 @@ internal static partial class Native
     [StructLayout(LayoutKind.Sequential)]
     internal struct Point { public int X, Y; }
     [LibraryImport("user32.dll")]
+    internal static partial nint MonitorFromWindow(nint window, uint flags);
+    /// <summary>type 2 = MDT_RAW_DPI: pixels per real inch, from the monitor's reported physical size.</summary>
+    [LibraryImport("shcore.dll")]
+    internal static partial int GetDpiForMonitor(nint monitor, int type, out uint dpiX, out uint dpiY);
+    [LibraryImport("user32.dll")]
     internal static partial int GetWindowLongW(nint window, int index);
     [LibraryImport("user32.dll")]
     internal static partial int SetWindowLongW(nint window, int index, int value);

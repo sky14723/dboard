@@ -73,6 +73,41 @@ public sealed partial class MainWindow
         };
         menu.Items.Add(straighten);
 
+        // Ink tuning for touch boards: draw at once on touch, palm erase, steadier lines, and Windows' own touch calibration.
+        var tuning = new MenuFlyoutSubItem { Text = Texts.Get("InkTuning"), Icon = new FontIcon { Glyph = "\uE70F" } };
+        AutomationProperties.SetAutomationId(tuning, "InkTuningMenu");
+        var drawAtOnce = new ToggleMenuFlyoutItem { Text = Texts.Get("TouchDrawsAtOnce") };
+        AutomationProperties.SetAutomationId(drawAtOnce, "TouchDrawsAtOnce");
+        drawAtOnce.Click += (_, _) => { touchHold = !drawAtOnce.IsChecked; ChangeInkTool(); SaveInkPreferences(); };
+        var palm = new ToggleMenuFlyoutItem { Text = Texts.Get("PalmEraseOption") };
+        AutomationProperties.SetAutomationId(palm, "PalmEraseOption");
+        palm.Click += (_, _) => { palmErase = palm.IsChecked; ChangeInkTool(); SaveInkPreferences(); };
+        tuning.Items.Add(drawAtOnce);
+        tuning.Items.Add(palm);
+        tuning.Items.Add(new MenuFlyoutSeparator());
+        var smoothingItems = new List<RadioMenuFlyoutItem>();
+        foreach (var (key, value) in new[] { ("SmoothingOff", 0), ("SmoothingLow", 1), ("SmoothingHigh", 2) })
+        {
+            var item = new RadioMenuFlyoutItem { Text = Texts.Get(key), GroupName = "InkSmoothing" };
+            AutomationProperties.SetAutomationId(item, "InkSmoothing" + value);
+            item.Click += (_, _) => { inkSmoothing = value; ChangeInkTool(); SaveInkPreferences(); };
+            tuning.Items.Add(item);
+            smoothingItems.Add(item);
+        }
+        tuning.Items.Add(new MenuFlyoutSeparator());
+        var calibrate = new MenuFlyoutItem { Text = Texts.Get("WindowsTouchCalibration") };
+        calibrate.Click += async (_, _) =>
+        {
+            palettePopup?.Hide();
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("tabcal.exe") { UseShellExecute = true }); }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                await ShowErrorAsync(Texts.Get("TouchCalibrationMissing"));
+            }
+        };
+        tuning.Items.Add(calibrate);
+        menu.Items.Add(tuning);
+
         var pattern = new MenuFlyoutSubItem { Text = Texts.Get("BackgroundPattern") };
         var patternItems = new List<RadioMenuFlyoutItem>();
         foreach (var (key, value) in new[] { ("PatternNone", BoardInk.PatternNone), ("PatternGrid", BoardInk.PatternGrid), ("PatternLines", BoardInk.PatternLines), ("PatternDots", BoardInk.PatternDots) })
@@ -111,6 +146,9 @@ public sealed partial class MainWindow
             undo.IsEnabled = ink?.CanUndo == true;
             redo.IsEnabled = ink?.CanRedo == true;
             straighten.IsChecked = shapeRecognition;
+            drawAtOnce.IsChecked = !touchHold;
+            palm.IsChecked = palmErase;
+            for (int i = 0; i < smoothingItems.Count; i++) smoothingItems[i].IsChecked = inkSmoothing == i;
             for (int i = 0; i < patternItems.Count; i++) patternItems[i].IsChecked = ink?.Pattern == i;
             // The transparent board sits on the desktop: no pattern, no moving or zooming.
             pattern.IsEnabled = view.IsEnabled = overlay is null;

@@ -21,7 +21,24 @@ internal sealed partial class BoardInk
     private SelectionDrag drag;
     private Vector2 dragLast, scaleAnchor;
     private Rect scaleStart;
-    private float scaleCurrent = 1;
+    /// <summary>The handle being dragged: 0..7 clockwise from the top-left corner (odd ones are edge middles).</summary>
+    private int scaleHandle;
+    private Rect scaleNow;
+
+    /// <summary>The selection's properties button was tapped (screen point in the board view).</summary>
+    public event Action<Point>? PropertiesRequested;
+
+    private static Vector2[] Handles(Rect r)
+    {
+        float l = (float)r.Left, t = (float)r.Top, rt = (float)r.Right, b = (float)r.Bottom, cx = (l + rt) / 2, cy = (t + b) / 2;
+        return [new(l, t), new(cx, t), new(rt, t), new(rt, cy), new(rt, b), new(cx, b), new(l, b), new(l, cy)];
+    }
+
+    /// <summary>The round properties button just outside the selection's top-right corner.</summary>
+    private Vector2 PropertiesHandle(Rect r) => new((float)r.Right + HandleRadius * 2.2f, (float)r.Top - HandleRadius * 2.2f);
+
+    /// <summary>Only shapes selected: every handle stretches freely. Otherwise corners keep the proportions.</summary>
+    private bool FreeResize => selectedStrokes.Count == 0 && selectedPictures.Count == 0;
     private bool dragCheckpointed;
 
     public event Action? SelectionChanged;
@@ -87,13 +104,22 @@ internal sealed partial class BoardInk
         dragCheckpointed = false;
         if (SelectedBounds is { } bounds)
         {
-            var corner = new Vector2((float)bounds.Right, (float)bounds.Bottom);
-            if (Vector2.Distance(point, corner) <= HandleRadius * 1.5f)
+            if (Vector2.Distance(point, PropertiesHandle(bounds)) <= HandleRadius * 1.5f)
             {
+                drag = SelectionDrag.None;
+                var screen = ToScreen(PropertiesHandle(bounds));
+                PropertiesRequested?.Invoke(new Point(screen.X, screen.Y));
+                return;
+            }
+
+            var handles = Handles(bounds);
+            for (int i = 0; i < handles.Length; i++)
+            {
+                if (Vector2.Distance(point, handles[i]) > HandleRadius * 1.5f) continue;
                 drag = SelectionDrag.Scale;
-                scaleAnchor = new Vector2((float)bounds.Left, (float)bounds.Top);
-                scaleStart = bounds;
-                scaleCurrent = 1;
+                scaleHandle = i;
+                scaleAnchor = handles[(i + 4) % 8];
+                scaleStart = scaleNow = bounds;
                 return;
             }
 
@@ -124,7 +150,7 @@ internal sealed partial class BoardInk
     {
         float tolerance = 10 / Zoom;
         var shape = shapes.LastOrDefault(shape => shape.Kind == BoardShapeKind.Line
-            ? DistanceToSegment(point, new Vector2((float)shape.Bounds.Left, (float)shape.Bounds.Top), new Vector2((float)shape.Bounds.Right, (float)shape.Bounds.Bottom)) <= Math.Max(tolerance, shape.StrokeWidth)
+            ? DistanceToSegment(point, shape.LineStart, shape.LineEnd) <= Math.Max(tolerance, shape.StrokeWidth)
             : shape.Bounds.Contains(new Point(point.X, point.Y)));
         if (shape is not null) { SelectOnly(shape); return true; }
 
@@ -167,16 +193,31 @@ internal sealed partial class BoardInk
                 dragLast = point;
                 break;
             case SelectionDrag.Scale:
-                float minimum = 16 / Zoom;
-                float factor = Math.Max((point.X - scaleAnchor.X) / (float)Math.Max(1e-3, scaleStart.Width),
-                    (point.Y - scaleAnchor.Y) / (float)Math.Max(1e-3, scaleStart.Height));
-                factor = Math.Max(factor, minimum / (float)Math.Max(1e-3, Math.Max(scaleStart.Width, scaleStart.Height)));
-                float step = factor / scaleCurrent;
-                if (Math.Abs(step - 1) < .002f) return;
-                TransformSelection(Matrix3x2.CreateScale(step, scaleAnchor), step);
-                scaleCurrent = factor;
+                ScaleByHandle(point);
                 break;
         }
+    }
+
+    /// <summary>Drags a handle: the opposite handle stays put; edge handles change one side only.</summary>
+    private void ScaleByHandle(Vector2 point)
+    {
+        float minimum = 16 / Zoom;
+        bool horizontal = scaleHandle != 1 && scaleHandle != 5, vertical = scaleHandle != 3 && scaleHandle != 7;
+        // Which way the dragged handle lies from the anchor (+1 right/down, -1 left/up).
+        float dirX = scaleHandle is 2 or 3 or 4 ? 1 : -1, dirY = scaleHandle is 4 or 5 or 6 ? 1 : -1;
+        float width = horizontal ? Math.Max(minimum, (point.X - scaleAnchor.X) * dirX) : (float)scaleStart.Width;
+        float height = vertical ? Math.Max(minimum, (point.Y - scaleAnchor.Y) * dirY) : (float)scaleStart.Height;
+        if (horizontal && vertical && !FreeResize)
+        {
+            float factor = Math.Max(width / (float)Math.Max(1e-3, scaleStart.Width), height / (float)Math.Max(1e-3, scaleStart.Height));
+            width = (float)scaleStart.Width * factor;
+            height = (float)scaleStart.Height * factor;
+        }
+
+        float sx = width / (float)Math.Max(1e-3, scaleNow.Width), sy = height / (float)Math.Max(1e-3, scaleNow.Height);
+        if (Math.Abs(sx - 1) < .002f && Math.Abs(sy - 1) < .002f) return;
+        TransformSelection(Matrix3x2.CreateScale(sx, sy, scaleAnchor), MathF.Sqrt(sx * sy));
+        scaleNow = new Rect(scaleNow.X, scaleNow.Y, width, height);
     }
 
     private void EndSelection()
@@ -308,8 +349,15 @@ internal sealed partial class BoardInk
         if (Tool != SelectTool || SelectedBounds is not { } bounds) return;
         using (var dashed = new CanvasStrokeStyle { DashStyle = CanvasDashStyle.Dash })
             drawing.DrawRectangle(bounds, Colors.DodgerBlue, line * 1.4f, dashed);
-        var corner = new Vector2((float)bounds.Right, (float)bounds.Bottom);
-        drawing.FillCircle(corner, HandleRadius * .6f, Colors.White);
-        drawing.DrawCircle(corner, HandleRadius * .6f, Colors.DodgerBlue, line * 1.4f);
+        foreach (var handle in Handles(bounds))
+        {
+            drawing.FillCircle(handle, HandleRadius * .6f, Colors.White);
+            drawing.DrawCircle(handle, HandleRadius * .6f, Colors.DodgerBlue, line * 1.4f);
+        }
+
+        // Properties (fill, outline, size): a blue round button with three dots.
+        var properties = PropertiesHandle(bounds);
+        drawing.FillCircle(properties, HandleRadius * 1.1f, Colors.DodgerBlue);
+        for (int i = -1; i <= 1; i++) drawing.FillCircle(properties + new Vector2(i * HandleRadius * .42f, 0), HandleRadius * .14f, Colors.White);
     }
 }

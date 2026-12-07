@@ -26,6 +26,11 @@ internal sealed class BoardShape
     public string Text { get; set; } = "";
     public float FontSize { get; set; } = 28;
     public Color TextColor { get; set; } = Colors.Black;
+    /// <summary>A line goes from the top-left to the bottom-right corner; flipped, from the top-right to the bottom-left.</summary>
+    public bool LineFlipped { get; set; }
+
+    public Vector2 LineStart => LineFlipped ? new((float)Bounds.Right, (float)Bounds.Top) : new((float)Bounds.Left, (float)Bounds.Top);
+    public Vector2 LineEnd => LineFlipped ? new((float)Bounds.Left, (float)Bounds.Bottom) : new((float)Bounds.Right, (float)Bounds.Bottom);
 
     public BoardShape Clone() => (BoardShape)MemberwiseClone();
 }
@@ -41,7 +46,8 @@ internal sealed partial class BoardInk
         // Same size on screen at any zoom, in the middle of what is visible.
         w/=Zoom;h/=Zoom;
         var center=ViewCenter(width,height);
-        var shape=new BoardShape {Kind=kind,Bounds=new Rect(center.X-w/2,center.Y-h/2,w,h)};
+        var shape=kind is BoardShapeKind.Note or BoardShapeKind.Text?new BoardShape {Kind=kind,Bounds=new Rect(center.X-w/2,center.Y-h/2,w,h)}
+            :NewShape(kind,new Rect(center.X-w/2,center.Y-h/2,w,h));
         if(kind is BoardShapeKind.Note or BoardShapeKind.Text)
         {
             shape.FillStart=Colors.Gold;shape.StrokeWidth=0;
@@ -55,11 +61,71 @@ internal sealed partial class BoardInk
         Touch();
     }
 
+    /// <summary>The shape the shape tool draws next: drag on the board to give it any size, tap for the usual size.</summary>
+    public BoardShapeKind PendingShape { get; set; }
+    /// <summary>A shape was drawn with the shape tool; the board is back on the select tool.</summary>
+    public event Action? ShapeDrawn;
+    /// <summary>Remembered fill and outline for the next shape drawn, so a class can keep one look.</summary>
+    public BoardShape ShapeStyle { get; } = new();
+    private BoardShape? drawingShape;
+    private Vector2 shapeStart;
+
+    private BoardShape NewShape(BoardShapeKind kind, Rect bounds)
+    {
+        var shape = ShapeStyle.Clone();
+        shape.Kind = kind;
+        shape.Bounds = bounds;
+        shape.LineFlipped = false;
+        shape.Text = "";
+        return shape;
+    }
+
+    private void BeginShapeDraw(Vector2 point)
+    {
+        Checkpoint();
+        shapeStart = point;
+        drawingShape = NewShape(PendingShape, new Rect(point.X, point.Y, 0, 0));
+        shapes.Add(drawingShape);
+        Touch();
+    }
+
+    private void MoveShapeDraw(Vector2 point)
+    {
+        if (drawingShape is null) return;
+        var a = shapeStart;
+        drawingShape.Bounds = new Rect(Math.Min(a.X, point.X), Math.Min(a.Y, point.Y), Math.Abs(point.X - a.X), Math.Abs(point.Y - a.Y));
+        // A line keeps the direction it was drawn in.
+        drawingShape.LineFlipped = (point.X - a.X) * (point.Y - a.Y) < 0;
+        Touch();
+    }
+
+    private void EndShapeDraw()
+    {
+        if (drawingShape is not { } shape) return;
+        drawingShape = null;
+        var r = shape.Bounds;
+        if (Math.Max(r.Width, r.Height) * Zoom < 12)
+        {
+            // A tap: the usual size, centred where it was tapped.
+            double w = (shape.Kind == BoardShapeKind.Ellipse ? 180 : 240) / Zoom, h = (shape.Kind == BoardShapeKind.Line ? 80 : 160) / Zoom;
+            shape.Bounds = new Rect(shapeStart.X - w / 2, shapeStart.Y - h / 2, w, h);
+            shape.LineFlipped = false;
+        }
+        else shape.Bounds = new Rect(r.X, r.Y, Math.Max(r.Width, 1), Math.Max(r.Height, 1));
+        SelectOnly(shape);
+        Tool = SelectTool;
+        Touch();
+        ShapeDrawn?.Invoke();
+    }
+
     public void UpdateSelectedShape(Action<BoardShape> update)
     {
         if(SelectedShape is not {} shape) return;
         Checkpoint(shape);
-        update(shape);Touch();
+        update(shape);
+        // The next shape drawn looks the same.
+        update(ShapeStyle);
+        Touch();
     }
 
     private static ICanvasBrush Paint(CanvasDrawingSession drawing,Rect bounds,Color start,Color end,bool gradient,bool vertical)
@@ -81,7 +147,7 @@ internal sealed partial class BoardInk
             using var stroke=Paint(drawing,r,shape.StrokeStart,shape.StrokeEnd,shape.StrokeGradient,shape.GradientVertical);
             if(shape.Kind==BoardShapeKind.Line)
             {
-                if(shape.StrokeWidth>0) drawing.DrawLine(new Vector2((float)r.Left,(float)r.Top),new Vector2((float)r.Right,(float)r.Bottom),stroke,shape.StrokeWidth);
+                if(shape.StrokeWidth>0) drawing.DrawLine(shape.LineStart,shape.LineEnd,stroke,shape.StrokeWidth);
             }
             else if(shape.Kind==BoardShapeKind.Ellipse)
             {

@@ -28,12 +28,14 @@ internal sealed partial class BoardInk
     private static Vector2 AsVector(Point point) => new((float)point.X, (float)point.Y);
     private Matrix3x2 ViewMatrix => Matrix3x2.CreateScale(Zoom) * Matrix3x2.CreateTranslation(offset);
     public Vector2 ToWorld(Vector2 screen) => (screen - offset) / Zoom;
+    public Vector2 ToScreen(Vector2 world) => world * Zoom + offset;
     private Vector2 ViewCenter(float width, float height) => ToWorld(new Vector2(width / 2, height / 2));
 
     // Single-pointer drawing state.
     private uint? pointer;
     private Vector2 pendingPoint, pendingScreen;
     private bool pendingHold, holdRecognized;
+    private ulong pressTime;
 
     // Board moves: two-finger gestures and drag panning.
     private readonly Dictionary<uint, Vector2> touches = [];
@@ -113,6 +115,10 @@ internal sealed partial class BoardInk
         {
             var point = args.GetCurrentPoint(View);
             var screen = AsVector(point.Position);
+            // Fingers or a pen whose "released" never came (it happens on some panels) are forgotten here,
+            // or a new single touch would count as a two-finger move and draw nothing.
+            foreach (uint old in touches.Keys.Where(id => id != args.Pointer.PointerId && !NativePointer.InContact(id)).ToList()) ReleaseTouch(old);
+            if (pointer is uint held && held != args.Pointer.PointerId && !NativePointer.InContact(held)) FinishPointer(null);
             if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
             {
                 touches[args.Pointer.PointerId] = screen;
@@ -141,9 +147,14 @@ internal sealed partial class BoardInk
             View.CapturePointer(args.Pointer);
             pendingScreen = screen;
             pendingPoint = ToWorld(screen);
+            pressTime = point.Timestamp;
             holdRecognized = false;
+            // A palm (a wide touch, on panels that report its size) erases as wide as it is.
+            float palmSize = 0;
+            bool palm = args.Pointer.PointerDeviceType == PointerDeviceType.Touch && IsPalm(point.Properties.ContactRect, out palmSize);
+            if (palm) StartPalm(palmSize);
             // Touch and mouse: a still hold opens the tool palette; a pen starts drawing at once.
-            pendingHold = args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
+            pendingHold = TouchHold && !palm && args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
             if (pendingHold) holdTimer.Start();
             else Begin(pendingPoint);
             args.Handled = true;
@@ -173,8 +184,19 @@ internal sealed partial class BoardInk
             }
 
             if (pointer != id) return;
+            var now = args.GetCurrentPoint(View);
+            if (!now.IsInContact)
+            {
+                // Lifted (a pen now only hovering) without a "released": end the stroke, draw nothing more.
+                FinishPointer(args.Pointer);
+                args.Handled = true;
+                return;
+            }
+            if (palmActive && IsPalm(now.Properties.ContactRect, out float wider) && wider > EraserSize) EraserSize = Math.Min(wider, MaxPalm);
             foreach (var point in args.GetIntermediatePoints(View).Reverse())
             {
+                // Only points of this touch-down: a pen's hover path from before it touched is not ink.
+                if (point.Timestamp < pressTime || !point.IsInContact) continue;
                 var screen = AsVector(point.Position);
                 if (pendingHold && Vector2.Distance(screen, pendingScreen) > 10)
                 {
@@ -203,14 +225,7 @@ internal sealed partial class BoardInk
             }
 
             if (wasGesture || pointer != id) return;
-            holdTimer.Stop();
-            bool showTools = holdRecognized;
-            if (pendingHold) Begin(pendingPoint);
-            pendingHold = holdRecognized = false;
-            End();
-            View.ReleasePointerCapture(args.Pointer);
-            pointer = null;
-            if (showTools) ToolsRequested?.Invoke();
+            FinishPointer(args.Pointer);
             args.Handled = true;
         };
 
@@ -229,6 +244,20 @@ internal sealed partial class BoardInk
             else PanBy(new Vector2(0, delta));
             args.Handled = true;
         };
+    }
+
+    private void FinishPointer(Pointer? released)
+    {
+        holdTimer.Stop();
+        bool showTools = holdRecognized;
+        if (pendingHold) Begin(pendingPoint);
+        pendingHold = holdRecognized = false;
+        End();
+        StopPalm();
+        if (released is null) View.ReleasePointerCaptures();
+        else View.ReleasePointerCapture(released);
+        pointer = null;
+        if (showTools) ToolsRequested?.Invoke();
     }
 
     private void BeginGesture()
@@ -278,8 +307,46 @@ internal sealed partial class BoardInk
         holdTimer.Stop();
         pendingHold = holdRecognized = false;
         End();
+        StopPalm();
         pointer = null;
     }
+
+    // ---- palm erase ---------------------------------------------------------------------------
+
+    /// <summary>Wider than this (in DIPs) a touch is a palm, not a finger.</summary>
+    public const float PalmSize = 40, MaxPalm = 320;
+    /// <summary>On: a still touch (or mouse) hold opens the tools, so a touch draws once it moves. Off: a touch draws at once.</summary>
+    public bool TouchHold { get; set; } = true;
+    /// <summary>On: a palm erases. Off: every touch draws.</summary>
+    public bool PalmErase { get; set; } = true;
+    private bool palmActive;
+    private int palmTool;
+    private float palmEraser;
+
+    /// <summary>Is this contact (as the touch panel reports it) a palm? Panels that report no size never are.</summary>
+    public bool IsPalm(Rect contact, out float size)
+    {
+        size = (float)Math.Max(contact.Width, contact.Height);
+        return PalmErase && size >= PalmSize && size < 2000;
+    }
+
+    /// <summary>Erases with a square the size of the palm until <see cref="StopPalm"/>; the chosen tool comes back after.</summary>
+    public void StartPalm(float size)
+    {
+        if (!palmActive) { palmTool = Tool; palmEraser = EraserSize; palmActive = true; }
+        Tool = EraserTool;
+        EraserSize = Math.Clamp(size, PalmSize, MaxPalm);
+    }
+
+    public void StopPalm()
+    {
+        if (!palmActive) return;
+        palmActive = false;
+        Tool = palmTool;
+        EraserSize = palmEraser;
+    }
+
+    public bool PalmActive => palmActive;
 
     /// <summary>Grid, lines or dots in world space, so they move and zoom with the board.</summary>
     private void DrawPattern(CanvasDrawingSession drawing)
@@ -310,4 +377,27 @@ internal sealed partial class BoardInk
                 drawing.DrawLine(x, topLeft.Y, x, bottomRight.Y, color, width);
         }
     }
+}
+
+/// <summary>Asks Windows whether a pointer (finger, pen or pressed mouse) is still down.</summary>
+internal static partial class NativePointer
+{
+    public static bool InContact(uint id) => GetPointerInfo(id, out var info) && (info.Flags & 0x4) != 0; // POINTER_FLAG_INCONTACT
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct PointerInfo
+    {
+        public uint Type, Id, FrameId, Flags;
+        public nint Source, Target;
+        public long Pixel, Himetric, RawPixel, RawHimetric;
+        public uint Time, HistoryCount;
+        public int InputData;
+        public uint Keys;
+        public ulong PerformanceCount;
+        public uint ButtonChange;
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool GetPointerInfo(uint id, out PointerInfo info);
 }

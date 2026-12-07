@@ -63,8 +63,8 @@ function New-TestPdf([string]$Path) {
     [void]$pdf.Append("trailer`n<< /Size $($objects.Count+1) /Root 1 0 R >>`nstartxref`n$xref`n%%EOF`n")
     [IO.File]::WriteAllText($Path, $pdf.ToString(), [Text.Encoding]::ASCII)
 }
-function Invoke-AppUi([int]$ProcessId,[string]$Id,[string]$Action='Visible') {
-    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $ProcessId -AutomationId $Id -Action $Action
+function Invoke-AppUi([int]$ProcessId,[string]$Id,[string]$Action='Visible',[string]$Text='') {
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $ProcessId -AutomationId $Id -Action $Action -Text $Text
     if ($LASTEXITCODE -ne 0) { throw "UI action failed: $Action $Id" }
 }
 function Read-ZipText([string]$Path,[string]$Entry) {
@@ -108,6 +108,7 @@ try {
     } 'Closing the launcher terminated the tray or failed to hide it.'
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Hidden launcher did not reopen.'
+    Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -ne [IntPtr]::Zero } 'The floating pen button did not appear.'
     $modePids = @{}
     foreach ($mode in 1,2,3) {
         Send-Mode $mode
@@ -136,6 +137,18 @@ try {
         } "Mode $mode did not reveal a native window."
         $p = Get-Process -Id $modePids[$mode]
         "Mode $mode opened: PID $($p.Id), working set $([math]::Round($p.WorkingSet64/1MB,1)) MB"
+        # The pen button hides while the digital board is shown and comes back when another mode is.
+        if ($mode -eq 2) { Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -eq [IntPtr]::Zero } 'The pen button stayed over the digital board.' }
+        if ($mode -eq 3) {
+            # Drawing on the document camera: the pen bar opens, a pen and erase-all work, and it puts away.
+            Invoke-AppUi $p.Id 'CameraDraw' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraPen1' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraInkClear' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraDraw' 'Invoke'
+            Invoke-AppUi $p.Id 'CameraPen1' 'Hidden'
+            'Camera drawing: pen bar shown, pen chosen, erased, put away.'
+        }
+        if ($mode -eq 3) { Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -ne [IntPtr]::Zero } 'The pen button did not come back after the board.'; 'Floating pen button: shown, hidden over the board, shown again.' }
     }
     # Reopen existing modes: no duplicate workers, and the tray remains alive.
     foreach ($mode in 1,2,3,1) {
@@ -165,7 +178,9 @@ try {
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Digital board did not start in full screen.'
     Invoke-BoardUi 'InsertPictureTool'
     Invoke-BoardUi 'InsertTextTool'
-    Invoke-BoardUi 'DirectShapeNote'
+    # On the 1024 px CI screen the erase-all button leaves room for four direct shapes (the note is in the shape menu).
+    Invoke-BoardUi 'DirectShapeLine'
+    Invoke-BoardUi 'ClearBoardTool'
     [DBoardWindowProbe]::Key($boardWindow,0x1b)
     Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
     [DBoardWindowProbe]::ResizeBoard($boardWindow,660,620)
@@ -173,6 +188,7 @@ try {
     Invoke-BoardUi 'DirectShapeRectangle' 'Hidden'
     Invoke-BoardUi 'InsertPictureTool'
     Invoke-BoardUi 'InsertTextTool'
+    Invoke-BoardUi 'ClearBoardTool' 'Hidden'
     if (-not [DBoardWindowProbe]::MoveAndResizeBoard($boardWindow)) { throw 'Windowed board did not resize or move by dragging its title bar.' }
     Send-Mode 3
     Send-Mode 2
@@ -180,7 +196,7 @@ try {
     if ([DBoardWindowProbe]::IsFullScreen($boardWindow)) { throw 'Switching modes discarded the windowed board preference.' }
     [DBoardWindowProbe]::Key($boardWindow,0x7a)
     Wait-For { [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'F11 did not restore full screen.'
-    Invoke-BoardUi 'DirectShapeNote'
+    Invoke-BoardUi 'DirectShapeLine'
     Invoke-BoardUi 'InsertTextTool' 'Invoke'
     Invoke-BoardUi 'BoardTextEditor' 'Text' 'Board note'
     Invoke-BoardUi 'FinishObjectEdit' 'Invoke'
@@ -320,6 +336,14 @@ try {
         [DBoardWindowProbe]::ToggleTransparent($boardWindow)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
         Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
+        if ($backgroundIndex -eq 0) {
+            # The transparent board's toolbar floats: no 40 px title bar above the tools (it was 150 px tall with one).
+            $barHeight = [DBoardWindowProbe]::WindowHeight($boardWindow)
+            if ($barHeight -le 0 -or $barHeight -gt 120) { throw "The transparent board's toolbar is $barHeight px tall: the title bar is still there." }
+            $moved = [DBoardWindowProbe]::DragByGrip($boardWindow,120,60)
+            if ($moved -lt 100) { throw "Dragging the floating toolbar by its grip moved it only $moved px ($([DBoardWindowProbe]::LastDrag))." }
+            "Floating transparent-board toolbar passed ($barHeight px tall, dragged $moved px)."
+        }
         if ($closeOverlay) {
             [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
             Wait-For { try { (Read-Board $roundtripFile).Background -eq 2 } catch { $false } } 'Transparent board did not save before closing.'
@@ -407,6 +431,22 @@ try {
     $classroomWindow = [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5])
     Start-Sleep -Milliseconds 500
     Save-WindowPicture $classroomWindow 'classroom-dashboard'
+    # Grouping: a class list, random groups, and the scoreboard showing them.
+    Invoke-AppUi $classroomApp.Id 'ClassroomGrouping' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupingEditNames' 'Invoke'
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $classroomApp.Id -AutomationId 'GroupingNames' -Action Text -Text "Ann`nBen`nCho`nDan`nEve"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not type the class list.' }
+    [DBoardWindowProbe]::Key($classroomWindow,0x1b)
+    Invoke-AppUi $classroomApp.Id 'GroupingFewer' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupingShuffle' 'Invoke'
+    Wait-For {
+        try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Students.Count -eq 5 -and $c.Groups.Count -eq 11 -and $c.Scores.Count -eq 11 -and (@($c.Groups | ForEach-Object { $_ }) | Measure-Object).Count -eq 5 } catch { $false }
+    } 'Random grouping did not put the 5 students into the 11 groups.'
+    Save-WindowPicture $classroomWindow 'classroom-grouping'
+    Invoke-AppUi $classroomApp.Id 'ClassroomScoreboard' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'ScoreboardAdd11'
+    Save-WindowPicture $classroomWindow 'classroom-scoreboard'
+    'Grouping: class list, random groups of the same number as the scoreboard, scoreboard shown.'
     Invoke-AppUi $classroomApp.Id 'ClassroomWaiting' 'Invoke'
     Invoke-AppUi $classroomApp.Id 'WaitingClock'
     Start-Sleep -Milliseconds 500
@@ -427,6 +467,108 @@ try {
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -eq [IntPtr]::Zero } 'The timer window did not close.'
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the timer window ended the tray.' }
     'Timer window: opened from the start window, preset, closed.'
+    $qrNames = [string[]]@("DBoard · $($english.QrCode)","DBoard · $($korean.QrCode)")
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the QR code.'
+    Invoke-AppUi $tray.Id 'LauncherQr' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -ne [IntPtr]::Zero } 'The QR code window did not open.'
+    Invoke-AppUi $tray.Id 'QrWindowText' 'Text' 'https://example.com/class'
+    Invoke-AppUi $tray.Id 'QrWindowNote' 'Read'
+    Invoke-AppUi $tray.Id 'QrWindowCopy' 'Read'
+    Invoke-AppUi $tray.Id 'QrWindowCopy' 'Invoke'
+    Invoke-AppUi $tray.Id 'QrWindowNote' 'Read'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$qrNames))
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -eq [IntPtr]::Zero } 'The QR code window did not close.'
+    'QR code window: opened from the start window, made and copied a code, closed.'
+    # The number magnet board: touch numbers on, take all off and undo, boys and girls apart; remembered after closing.
+    $numberNames = [string[]]@("DBoard · $($english.NumberBoard)","DBoard · $($korean.NumberBoard)")
+    $numberFile = Join-Path $env:LOCALAPPDATA 'DBoard/numberboard.json'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the number board.'
+    Invoke-AppUi $tray.Id 'LauncherNumberBoard' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open.'
+    Invoke-AppUi $tray.Id 'NumberBoard3' 'Invoke'
+    Invoke-AppUi $tray.Id 'NumberBoard5' 'Invoke'
+    Wait-For { try { $n = Get-Content $numberFile -Raw | ConvertFrom-Json; @($n.On).Count -eq 2 -and 3 -in $n.On -and 5 -in $n.On } catch { $false } } 'Touching numbers 3 and 5 did not put their magnets on.'
+    Invoke-AppUi $tray.Id 'NumberBoardCount' 'Read'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board'
+    Invoke-AppUi $tray.Id 'NumberBoardClear' 'Invoke'
+    Wait-For { try { @((Get-Content $numberFile -Raw | ConvertFrom-Json).On).Count -eq 0 } catch { $false } } 'Take all off did not clear the board.'
+    Invoke-AppUi $tray.Id 'NumberBoardClear' 'Invoke'
+    Wait-For { try { @((Get-Content $numberFile -Raw | ConvertFrom-Json).On).Count -eq 2 } catch { $false } } 'Undo did not put the magnets back.'
+    Invoke-AppUi $tray.Id 'NumberBoardSettings' 'Invoke'
+    Invoke-AppUi $tray.Id 'NumberBoardSplit' 'Invoke'
+    Wait-For { try { (Get-Content $numberFile -Raw | ConvertFrom-Json).SplitGender } catch { $false } } 'Boys and girls apart was not remembered.'
+    Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
+    $numberWindow = [DBoardWindowProbe]::Find($tray.Id,$numberNames)
+    $null = [DBoardWindowProbe]::Close($numberWindow)
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close.'
+    # Opened again the way the classroom screens and the board ask for it (the tray's "number board" command).
+    Send-Mode 252
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open again from the board command.'
+    Invoke-AppUi $tray.Id 'NumberBoard3' 'Read'
+    Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board-split'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$numberNames))
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close again.'
+    'Number board: magnets on, all off and undo, boys and girls apart, remembered after closing, opened by the board command.'
+    # Class tools in their own card windows: roulette (opened the way the board asks), lots, dice, clock, magnifier.
+    function Close-Tool([string[]]$Names) {
+        $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$Names))
+        Wait-For { [DBoardWindowProbe]::Find($tray.Id,$Names) -eq [IntPtr]::Zero } "The tool window $($Names[0]) did not close."
+    }
+    function Tool-Names([string]$Key) { [string[]]@("DBoard · $($english.$Key)","DBoard · $($korean.$Key)") }
+    $rouletteNames = Tool-Names 'Roulette'
+    Send-Mode 226
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$rouletteNames) -ne [IntPtr]::Zero } 'The roulette did not open from the board command.'
+    Invoke-AppUi $tray.Id 'RouletteSpin' 'Invoke'
+    Start-Sleep -Seconds 5
+    $spun = Invoke-AppUi $tray.Id 'RouletteResult' 'Read'
+    $spun
+    if (-not ($spun -match 'name=\[[1-6]\]')) { throw "The roulette did not stop on an item: $spun" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$rouletteNames)) 'tool-roulette'
+    Close-Tool $rouletteNames
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the class tools.'
+    $lotteryNames = Tool-Names 'Lottery'
+    Invoke-AppUi $tray.Id 'LauncherLottery' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$lotteryNames) -ne [IntPtr]::Zero } 'Draw lots did not open.'
+    Invoke-AppUi $tray.Id 'LotteryDraw' 'Invoke'
+    Start-Sleep -Seconds 2
+    $lot = Invoke-AppUi $tray.Id 'LotteryCard' 'Read'
+    $lot
+    if (-not ($lot -match 'name=\[\d+\]')) { throw "Draw lots did not show a number: $lot" }
+    Invoke-AppUi $tray.Id 'LotteryLeft' 'Read'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$lotteryNames)) 'tool-lottery'
+    Close-Tool $lotteryNames
+    $diceNames = Tool-Names 'Dice'
+    Invoke-AppUi $tray.Id 'LauncherDice' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$diceNames) -ne [IntPtr]::Zero } 'The dice did not open.'
+    Invoke-AppUi $tray.Id 'DiceRoll' 'Invoke'
+    Start-Sleep -Seconds 2
+    $rolled = Invoke-AppUi $tray.Id 'DiceTotal' 'Read'
+    $rolled
+    if (-not ($rolled -match '\d')) { throw "The dice did not show a total: $rolled" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$diceNames)) 'tool-dice'
+    Close-Tool $diceNames
+    $clockNames = Tool-Names 'DigitalClock'
+    Invoke-AppUi $tray.Id 'LauncherClock' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$clockNames) -ne [IntPtr]::Zero } 'The clock did not open.'
+    $clock = Invoke-AppUi $tray.Id 'ClockTime' 'Read'
+    $clock
+    if (-not ($clock -match '\d:\d\d')) { throw "The clock did not show the time: $clock" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) 'tool-clock'
+    Close-Tool $clockNames
+    $magnifierNames = Tool-Names 'Magnifier'
+    Invoke-AppUi $tray.Id 'LauncherMagnifier' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$magnifierNames) -ne [IntPtr]::Zero } 'The magnifier did not open.'
+    Invoke-AppUi $tray.Id 'MagnifierZoom3' 'Invoke'
+    Invoke-AppUi $tray.Id 'MagnifierHold' 'Invoke'
+    Start-Sleep -Seconds 1
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$magnifierNames)) 'tool-magnifier'
+    Close-Tool $magnifierNames
+    if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the class tools ended the tray.' }
+    'Class tools: roulette from the board command, lots, dice, clock and magnifier from the start window.'
     # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
     $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
     Stop-Process -Id $tray.Id -Force

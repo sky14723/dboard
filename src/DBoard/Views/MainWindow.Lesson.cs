@@ -75,6 +75,7 @@ public sealed partial class MainWindow
         LoadInkPreferences();
         boardBackgroundMode = 1; // light: pens start dark
         ink.ToolsRequested += ShowInkPalette;
+        HookShapeEvents();
         ink.HistoryChanged += RefreshHistoryButtons;
         Root.SizeChanged += (_, _) => UpdatePaletteLayout();
         ink.View.SizeChanged += (_, _) => { if (lessonIndex >= 0) ink.FitPage(); };
@@ -92,6 +93,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(AddButton("FitPage", "", () => ink.FitPage()), "LessonFit");
         Toolbar.PrimaryCommands.Add(new AppBarSeparator());
         AddButton("SaveBoard", "", () => _ = SaveLessonAsync(false));
+        AddClassToolsButton("LessonTool");
         AddButton("FullScreen", "", () => SetBoardFullScreen(!boardFullScreen));
 
         lessonThumbs = new ListView { Width = ThumbnailWidth + 40, SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0, 8, 0, 8) };
@@ -99,7 +101,7 @@ public sealed partial class MainWindow
         lessonThumbs.SelectionChanged += (_, _) => { if (!selectingThumb && lessonThumbs.SelectedIndex >= 0) GoToPage(lessonThumbs.SelectedIndex); };
 
         var stage = new Grid();
-        stage.Children.Add(ink.View);
+        stage.Children.Add(InkHost());
         lessonEmpty = new TextBlock { Text = Texts.Get("LessonEmpty"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Opacity = .7, FontSize = 18, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false };
         stage.Children.Add(lessonEmpty);

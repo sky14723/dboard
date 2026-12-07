@@ -26,7 +26,7 @@ internal sealed record InkStrokeData(List<InkPointData> Points,uint Color,float 
 internal sealed record BoardBoundsData(double X,double Y,double Width,double Height);
 internal sealed record BoardPictureData(string Entry,BoardBoundsData Bounds);
 internal sealed record BoardShapeData(int Kind,BoardBoundsData Bounds,bool FillEnabled,bool FillGradient,uint FillStart,uint FillEnd,
-    bool StrokeGradient,uint StrokeStart,uint StrokeEnd,float StrokeWidth,bool GradientVertical,string Text="",float FontSize=28,uint TextColor=4278190080);
+    bool StrokeGradient,uint StrokeStart,uint StrokeEnd,float StrokeWidth,bool GradientVertical,string Text="",float FontSize=28,uint TextColor=4278190080,bool LineFlipped=false);
 
 [JsonSerializable(typeof(BoardDocumentData))]
 [JsonSourceGenerationOptions(WriteIndented=true)]
@@ -69,7 +69,7 @@ internal sealed partial class BoardInk
             Background=background,Pattern=pattern,CanvasWidth=Math.Max(1,width),CanvasHeight=Math.Max(1,height),
             Strokes=content.Strokes.Select(s=>new InkStrokeData(s.Points.Select(p=>new InkPointData(p.X,p.Y)).ToList(),Pack(s.Color),s.Width,s.Style,s.Marker,s.PenKind)).ToList(),
             Shapes=content.Shapes.Select(s=>new BoardShapeData((int)s.Kind,BoundsData(s.Bounds),s.FillEnabled,s.FillGradient,Pack(s.FillStart),Pack(s.FillEnd),
-                s.StrokeGradient,Pack(s.StrokeStart),Pack(s.StrokeEnd),s.StrokeWidth,s.GradientVertical,s.Text,s.FontSize,Pack(s.TextColor))).ToList()
+                s.StrokeGradient,Pack(s.StrokeStart),Pack(s.StrokeEnd),s.StrokeWidth,s.GradientVertical,s.Text,s.FontSize,Pack(s.TextColor),s.LineFlipped)).ToList()
         };
         for(int i=0;i<content.Pictures.Length;i++)
         {
@@ -135,7 +135,7 @@ internal sealed partial class BoardInk
                 throw new InvalidDataException(Texts.Get("InvalidBoard"));
             loadedShapes.Add(new BoardShape {Kind=(BoardShapeKind)s.Kind,Bounds=ReadBounds(s.Bounds),FillEnabled=s.FillEnabled,FillGradient=s.FillGradient,
                 FillStart=Unpack(s.FillStart),FillEnd=Unpack(s.FillEnd),StrokeGradient=s.StrokeGradient,StrokeStart=Unpack(s.StrokeStart),
-                StrokeEnd=Unpack(s.StrokeEnd),StrokeWidth=s.StrokeWidth,GradientVertical=s.GradientVertical,Text=s.Text??"",FontSize=s.FontSize,TextColor=Unpack(s.TextColor)});
+                StrokeEnd=Unpack(s.StrokeEnd),StrokeWidth=s.StrokeWidth,GradientVertical=s.GradientVertical,Text=s.Text??"",FontSize=s.FontSize,TextColor=Unpack(s.TextColor),LineFlipped=s.LineFlipped});
         }
         var loadedPictures=new List<Picture>();
         try

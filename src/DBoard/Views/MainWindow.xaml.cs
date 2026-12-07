@@ -23,7 +23,11 @@ public sealed partial class MainWindow : Window
     ];
     private int boardBackgroundMode;
     private int selectedInkTool;
-    private int selectedPenStyle;
+    /// <summary>Line style of each pen (solid, dotted, thick, rounded): each pen keeps its own.</summary>
+    private readonly int[] penStyles = [0, 0, 0];
+    private int selectedPenStyle { get => penStyles[activePen]; set => penStyles[activePen] = value; }
+    private bool touchHold = true, palmErase = true;
+    private int inkSmoothing;
     private int selectedPenColor;
     private int selectedMarkerColor;
     private int selectedEraserSize = 1;
@@ -93,6 +97,7 @@ public sealed partial class MainWindow : Window
                     closeConfirmed = true;
                     LeaveCameraMode();
                     ExitOverlay();
+                    SaveWindowBounds();
                     DispatcherQueue.TryEnqueue(Close);
                 }
             }
@@ -184,8 +189,22 @@ public sealed partial class MainWindow : Window
         }
         if (message != ModeWindows.RevealMessage) return false;
         if (cameraCompact) { LeaveCameraCompact(); return true; }
+        if (mode == BoardMode.Classroom) ApplyClassroomStartView();
+        // Opened from the floating pen button: draw over the screen (transparent mode).
+        if (mode == BoardMode.Touch && TakeTransparentStart())
+        {
+            if (revealed)
+            {
+                bool wasTransparent = overlay is not null;
+                SetBoardBackground(2);
+                if (wasTransparent) ResizeOverlayToolbar(); // already open: still move beside the pen button
+                return true;
+            }
+            boardBackgroundMode = 2;
+        }
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
+        if (!windowPlaced) { windowPlaced = true; PlaceWindow(); }
         AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
         Activate();
@@ -207,6 +226,84 @@ public sealed partial class MainWindow : Window
         if (mode == BoardMode.Camera) StartCameraMode();
         if (mode == BoardMode.Touch) { WatchInbox(); _ = ImportInboxAsync(); }
         return true;
+    }
+
+    private bool windowPlaced;
+
+    private const string TransparentStartName = "StartTransparent", TransparentNearName = "StartTransparentNear";
+    // Where the pen button was when it opened the board: the floating toolbar opens beside it.
+    private RectInt32? overlayAnchor;
+
+    /// <summary>Called in the tray process before it opens the board from the pen button at <paramref name="near"/>.</summary>
+    internal static void RequestTransparentStart(RectInt32? near = null)
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            key.SetValue(TransparentStartName, 1, Microsoft.Win32.RegistryValueKind.DWord);
+            if (near is { } r) key.SetValue(TransparentNearName, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.X},{r.Y},{r.Width},{r.Height}"));
+            else key.DeleteValue(TransparentNearName, false);
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+    }
+
+    /// <summary>Reads and clears the pen button's one-time request (and where the button was).</summary>
+    private bool TakeTransparentStart()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey, writable: true);
+            if (key?.GetValue(TransparentStartName) is not int value) return false;
+            key.DeleteValue(TransparentStartName, false);
+            overlayAnchor = null;
+            if (key.GetValue(TransparentNearName) is string near)
+            {
+                key.DeleteValue(TransparentNearName, false);
+                var parts = near.Split(',');
+                if (parts.Length == 4 && parts.All(p => int.TryParse(p, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _)))
+                {
+                    int[] v = [.. parts.Select(p => int.Parse(p, System.Globalization.CultureInfo.InvariantCulture))];
+                    overlayAnchor = new RectInt32(v[0], v[1], v[2], v[3]);
+                }
+            }
+            return value == 1;
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+    }
+
+    /// <summary>
+    /// First showing: full-screen modes go to the monitor chosen in the start window (their last
+    /// windowed place if it is on that monitor); windowed modes open where they were last closed.
+    /// </summary>
+    private void PlaceWindow()
+    {
+        try
+        {
+            var saved = DisplayPlacement.LastBounds(mode);
+            var size = AppWindow.Size;
+            if (mode is BoardMode.Touch or BoardMode.Lesson or BoardMode.Classroom)
+            {
+                var target = DisplayPlacement.Target(saved);
+                AppWindow.MoveAndResize(saved is { } last && DisplayPlacement.IsOn(last, target) ? last : DisplayPlacement.Centered(target, size.Width, size.Height));
+            }
+            else AppWindow.MoveAndResize(saved ?? DisplayPlacement.Centered(DisplayPlacement.Target(), size.Width, size.Height));
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            ((App)Application.Current).LogOperation("Place window", error.Message);
+        }
+    }
+
+    /// <summary>Remembers the window's place for next time: its windowed size, not full screen or maximized.</summary>
+    private void SaveWindowBounds()
+    {
+        if (cameraCompact || !windowPlaced) return;
+        RectInt32 bounds;
+        if (boardFullScreen) bounds = windowedBoardBounds;
+        else if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
+            bounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        else return;
+        DisplayPlacement.SaveBounds(mode, bounds);
     }
 
     private void BuildModeMenu()
@@ -309,6 +406,7 @@ public sealed partial class MainWindow : Window
         Root.SizeChanged+=(_,_)=>UpdatePaletteLayout();
         Root.Loaded+=(_,_)=>{UpdatePaletteLayout();if(Root.XamlRoot is {} root) root.Changed+=(_,_)=>UpdatePaletteLayout();};
         ink.ToolsRequested += ShowInkPalette;
+        HookShapeEvents();
         ink.HistoryChanged += RefreshHistoryButtons;
         Body.Padding = new Thickness(0);
         Grid.SetRow(Body,1);
@@ -319,10 +417,29 @@ public sealed partial class MainWindow : Window
         Toolbar.HorizontalAlignment=HorizontalAlignment.Center;
         Toolbar.IsDynamicOverflowEnabled=false;
         Toolbar.Background=new SolidColorBrush(Colors.Transparent);
-        Body.Children.Add(ink.View);
+        Body.Children.Add(InkHost());
         inkPaletteHost = CreateInkPalette();
         Toolbar.PrimaryCommands.Add(Centered(inkPaletteHost));
         ChangeInkTool();
+    }
+
+    private BoardCursorArea? inkCursorArea;
+
+    /// <summary>The canvas inside an area whose pointer shows the pen's ring or the eraser's square.</summary>
+    private BoardCursorArea InkHost()
+    {
+        inkCursorArea = new BoardCursorArea();
+        inkCursorArea.Children.Add(ink!.View);
+        ink.View.PointerEntered += (_, _) => RefreshBoardCursor();
+        ink.View.PointerMoved += (_, _) => RefreshBoardCursor();
+        return inkCursorArea;
+    }
+
+    private void RefreshBoardCursor()
+    {
+        if (ink is null || inkCursorArea is null) return;
+        var cursor = BoardCursors.Xaml(ink, Root.XamlRoot?.RasterizationScale ?? 1);
+        if (!ReferenceEquals(cursor, inkCursorArea.Cursor)) inkCursorArea.Cursor = cursor;
     }
 
     private void ChangeInkTool()
@@ -334,11 +451,16 @@ public sealed partial class MainWindow : Window
         ink.PenKind=activePen;
         ink.Tool = selectedInkTool;
         ink.PenStyle = marker ? 0 : selectedPenStyle;
-        ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? 12 : penWidths[activePen];
+        // "Thick" is the pen's own width made bolder, so the width slider still works with it.
+        ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? Math.Max(8, penWidths[activePen] * 2.5f) : penWidths[activePen];
+        ink.TouchHold = touchHold;
+        ink.PalmErase = palmErase;
+        ink.Smoothing = inkSmoothing;
         ink.EraserSize = selectedEraserSize switch { 0 => 14, 2 => 58, _ => 30 };
         ink.EraseWholeStrokes = eraseWholeStrokes;
         ink.ShapeRecognition = shapeRecognition;
         RefreshInkPalette();
+        RefreshBoardCursor();
     }
 
     private void SetBoardBackground(int value)
@@ -353,7 +475,17 @@ public sealed partial class MainWindow : Window
         if (ink is null) return;
         bool white = boardBackgroundMode == 1;
         ink.Background = mode == BoardMode.Lesson ? Color.FromArgb(255,232,234,237) : white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
-        if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
+        // A white pen on a light board (whiteboard, transparent over the screen) turns black, and a black pen
+        // on a dark board (blackboard, green board) turns white, so the ink never disappears.
+        bool light = mode == BoardMode.Lesson || boardBackgroundMode is 1 or 2;
+        for (int slot = 0; slot < penColors.Length; slot++)
+        {
+            var color = PenColor(slot);
+            bool isWhite = color.R > 225 && color.G > 225 && color.B > 225, isBlack = color.R < 30 && color.G < 30 && color.B < 30;
+            if (light && isWhite) penColors[slot] = 1;
+            else if (!light && isBlack) penColors[slot] = 0;
+        }
+        selectedPenColor = penColors[activePen];
         if (boardBackgroundMode == 2) EnterOverlay();
         else ExitOverlay();
         ChangeInkTool();
@@ -380,6 +512,7 @@ public sealed partial class MainWindow : Window
         SyncTimerWithOverlay();
         RefreshInkPalette();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        ShowFloatingToolbar(true);
         ResizeOverlayToolbar();
         Activate();
     }
@@ -395,6 +528,7 @@ public sealed partial class MainWindow : Window
         RefreshInkPalette();
 
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
+        ShowFloatingToolbar(false);
         AppWindow.MoveAndResize(normalBounds);
         if(restoreBoardFullScreen) {restoreBoardFullScreen=false;SetBoardFullScreen(true);}
     }

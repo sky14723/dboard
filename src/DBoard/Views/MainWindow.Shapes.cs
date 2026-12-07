@@ -39,7 +39,7 @@ public sealed partial class MainWindow
         return button;
     }
 
-    private void ShowObjectProperties(Button anchor)
+    private void ShowObjectProperties(FrameworkElement anchor,Windows.Foundation.Point? at=null)
     {
         if(ink?.SelectedBounds is not {} bounds) return;
         var panel=new StackPanel {Spacing=12,Width=300};
@@ -92,7 +92,8 @@ public sealed partial class MainWindow
         flyout.Closed+=(_,_)=>{overlay?.Show();};
         delete.Click+=(_,_)=>{ink.DeleteSelectedPicture();flyout.Hide();};panel.Children.Add(delete);
         overlay?.Hide();
-        flyout.ShowAt(anchor);
+        if(at is {} point) flyout.ShowAt(anchor,new FlyoutShowOptions {Position=point,Placement=FlyoutPlacementMode.RightEdgeAlignedTop});
+        else flyout.ShowAt(anchor);
     }
 
     private void ShowTouchKeyboard(TextBox editor)
@@ -111,8 +112,20 @@ public sealed partial class MainWindow
     {
         var panel=new StackPanel {Spacing=6};
         panel.Children.Add(new TextBlock {Text=Texts.Get(label),FontWeight=Microsoft.UI.Text.FontWeights.SemiBold});
+        // One tap colours: the common ones, then the full picker below.
+        var quick=new VariableSizedWrapGrid {Orientation=Orientation.Horizontal,MaximumRowsOrColumns=8,ItemWidth=34,ItemHeight=34};
+        var firstButton=ColorButton(first,Texts.Get("StartColor"),setFirst);
+        foreach(var color in QuickColors)
+        {
+            var swatch=new Button {Width=30,Height=30,Padding=new Thickness(0),Background=new SolidColorBrush(color),
+                BorderBrush=new SolidColorBrush(Colors.Gray),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(15)};
+            AutomationProperties.SetName(swatch,Texts.Get(label)+" "+ColorName(color));
+            swatch.Click+=(_,_)=>{setFirst(color);((Border)((StackPanel)firstButton.Content).Children[0]).Background=new SolidColorBrush(color);};
+            quick.Children.Add(swatch);
+        }
+        panel.Children.Add(quick);
         var row=new StackPanel {Orientation=Orientation.Horizontal,Spacing=8};
-        row.Children.Add(ColorButton(first,Texts.Get("StartColor"),setFirst));
+        row.Children.Add(firstButton);
         var end=ColorButton(second,Texts.Get("EndColor"),setSecond);end.IsEnabled=gradient;row.Children.Add(end);
         panel.Children.Add(row);
         var toggle=new CheckBox {Content=Texts.Get("Gradient"),IsChecked=gradient};
@@ -121,6 +134,13 @@ public sealed partial class MainWindow
         panel.Children.Add(toggle);
         return panel;
     }
+
+    private static readonly Color[] QuickColors=
+    [
+        Colors.Black,Colors.White,Color.FromArgb(255,229,57,53),Color.FromArgb(255,251,140,0),Color.FromArgb(255,253,216,53),
+        Color.FromArgb(255,67,160,71),Color.FromArgb(255,30,136,229),Color.FromArgb(255,142,36,170),
+    ];
+    private static string ColorName(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
 
     private static Button ColorButton(Color color,string name,Action<Color> changed)
     {

@@ -67,6 +67,10 @@ public sealed partial class MainWindow
         var pan=CreatePanButton();row.Children.Add(pan);extras.Add(pan);
         var (undoButton,redoButton)=CreateHistoryButtons();
         row.Children.Add(undoButton);row.Children.Add(redoButton);extras.Add(redoButton);
+        // Erase the whole board in one tap (undo brings it back).
+        var clearAll=PaletteButton(Texts.Get("ClearInk"));clearAll.Content=new FontIcon {Glyph="\uE74D",FontSize=22};
+        AutomationProperties.SetAutomationId(clearAll,popup?"ClearBoardPopupTool":"ClearBoardTool");
+        clearAll.Click+=(_,_)=>ink?.ClearInk();row.Children.Add(clearAll);var first=new List<Button>{clearAll};
         // Class tools beside the board: a timer over it and the document camera in a small window.
         var timer=PaletteButton(Texts.Get("Timer"));timer.Content=new FontIcon {Glyph="\uE916",FontSize=22};
         AutomationProperties.SetAutomationId(timer,"BoardTimerTool");
@@ -93,6 +97,10 @@ public sealed partial class MainWindow
         var cameraItem=new MenuFlyoutItem {Text=Texts.Get("CameraBeside"),Icon=new FontIcon {Glyph="\uE722"}};
         AutomationProperties.SetAutomationId(cameraItem,popup?"BoardCameraPopupMenu":"BoardCameraMenu");
         cameraItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenCameraBesideAsync();};menu.Items.Add(cameraItem);
+        var toolsItem=new MenuFlyoutSubItem {Text=Texts.Get("ClassTools"),Icon=new FontIcon {Glyph="\uE90F"}};
+        AutomationProperties.SetAutomationId(toolsItem,popup?"BoardToolsPopupMenu":"BoardToolsMenu");
+        foreach(var item in ClassToolItems(popup?"BoardPopupTool":"BoardTool")) toolsItem.Items.Add(item);
+        menu.Items.Add(toolsItem);
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach(var choice in mode==BoardMode.Lesson?[]:new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
@@ -117,6 +125,9 @@ public sealed partial class MainWindow
         var picture=new MenuFlyoutItem {Text=Texts.Get("InsertPicture"),Icon=new FontIcon {Glyph="\uEB9F"}};
         picture.Click+=(_,_)=>{palettePopup?.Hide();_=InsertPictureAsync();};
         menu.Items.Add(picture);
+        // Also here for a narrow window, where the erase-all button doesn't fit on the bar.
+        var clearItem=new MenuFlyoutItem {Text=Texts.Get("ClearInk"),Icon=new FontIcon {Glyph="\uE74D"}};
+        clearItem.Click+=(_,_)=>{palettePopup?.Hide();ink?.ClearInk();};menu.Items.Add(clearItem);
         foreach(var option in new[]{("EnlargePicture",1.2),("ShrinkPicture",1/1.2),("DeletePicture",0.0)})
         {
             double factor=option.Item2;
@@ -147,7 +158,7 @@ public sealed partial class MainWindow
         var card=new Border {Child=contents,Padding=new Thickness(8,4,8,4),CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(1),
             Margin=new Thickness(6,4,6,4)};
         paletteCards.Add(card);
-        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,extras,popup));
+        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,extras,popup,first));
         AutomationProperties.SetName(card,Texts.Get("InkTools"));
         RefreshInkPalette();
         UpdatePaletteLayout();
@@ -155,6 +166,39 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The tray starts (or shows) the camera as a small always-on-top window beside this board.</summary>
+    /// <summary>Class tools open in the tray's own windows, on top of this screen.</summary>
+    private async Task OpenClassToolAsync(int index)
+    {
+        if (!await TrayCommands.SendAsync((byte)(ClassTools.FirstCommand + index))) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+    }
+
+    /// <summary>"Class tools": timer, number board, roulette, lots, dice, clock, magnifier, QR. Ids are prefix + tool id.</summary>
+    private List<MenuFlyoutItem> ClassToolItems(string idPrefix)
+    {
+        var items = new List<MenuFlyoutItem>();
+        for (int i = 0; i < ClassTools.All.Length; i++)
+        {
+            int index = i;
+            var (key, glyph, id, _) = ClassTools.All[i];
+            var item = new MenuFlyoutItem { Text = Texts.Get(key), Icon = new FontIcon { Glyph = glyph } };
+            AutomationProperties.SetAutomationId(item, idPrefix + id);
+            item.Click += (_, _) => { palettePopup?.Hide(); _ = OpenClassToolAsync(index); };
+            items.Add(item);
+        }
+        return items;
+    }
+
+    private AppBarButton AddClassToolsButton(string idPrefix)
+    {
+        var button = new AppBarButton { Label = Texts.Get("ClassTools"), Icon = new FontIcon { Glyph = "\uE90F" }, };
+        var menu = new MenuFlyout();
+        foreach (var item in ClassToolItems(idPrefix)) menu.Items.Add(item);
+        button.Flyout = menu;
+        AutomationProperties.SetAutomationId(button, idPrefix + "Menu");
+        Toolbar.PrimaryCommands.Add(button);
+        return button;
+    }
+
     private async Task OpenCameraBesideAsync()
     {
         if (!await TrayCommands.SendAsync(TrayCommands.CameraBeside)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
@@ -189,7 +233,8 @@ public sealed partial class MainWindow
             slider.ValueChanged+=(_,e)=>
             {
                 selectedInkTool=tool;
-                if(tool==0) {activePen=slot; selectedPenColor=penColors[slot]; penWidths[slot]=(float)e.NewValue; selectedPenStyle=0;}
+                if(tool==0) {activePen=slot; selectedPenColor=penColors[slot]; penWidths[slot]=(float)e.NewValue;}
+                if(overlay?.PassThrough==true) TogglePointer();
                 else markerWidth=(float)e.NewValue;
                 thicknessLabel.Text=Texts.Get("StrokeWidth")+" · "+(int)e.NewValue;
                 ChangeInkTool();SaveInkPreferences();
@@ -198,13 +243,23 @@ public sealed partial class MainWindow
             if(tool==0)
             {
                 var styles=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
+                var styleButtons=new List<Button>();
+                // The pen's current style stays highlighted, so it is clear which one is in use.
+                void ShowStyle(){for(int i=0;i<styleButtons.Count;i++) styleButtons[i].Style=i==penStyles[slot]?(Style)Application.Current.Resources["AccentButtonStyle"]:null;}
                 foreach(var option in new[]{("Solid",0),("Dotted",1),("Thick",2),("Rounded",3)})
                 {
                     int value=option.Item2;
                     var item=new Button {Content=Texts.Get(option.Item1),Padding=new Thickness(8)};
-                    item.Click+=(_,_)=>{activePen=slot; selectedPenColor=penColors[slot]; selectedInkTool=0;selectedPenStyle=value;ChangeInkTool();};
-                    styles.Children.Add(item);
+                    AutomationProperties.SetAutomationId(item,"PenStyle"+value);
+                    item.Click+=(_,_)=>
+                    {
+                        activePen=slot; selectedPenColor=penColors[slot]; selectedInkTool=0; penStyles[slot]=value;
+                        if(overlay?.PassThrough==true) TogglePointer();
+                        ChangeInkTool();SaveInkPreferences();ShowStyle();
+                    };
+                    styles.Children.Add(item);styleButtons.Add(item);
                 }
+                ShowStyle();
                 panel.Children.Add(styles);
             }
         }
@@ -232,6 +287,8 @@ public sealed partial class MainWindow
     private void RefreshInkPalette()
     {
         bool dark=Root.ActualTheme==ElementTheme.Dark;
+        // The floating toolbar window is the same colour as its card: one bar on the screen.
+        if(overlay is not null && overlayGrip?.Visibility==Visibility.Visible) Root.Background=new SolidColorBrush(dark?Color.FromArgb(255,42,42,42):Colors.White);
         foreach(var card in paletteCards)
         {
             card.Background=new SolidColorBrush(dark?Color.FromArgb(255,42,42,42):Colors.White);

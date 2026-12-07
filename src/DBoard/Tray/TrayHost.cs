@@ -22,6 +22,9 @@ internal sealed class TrayHost : IDisposable
     private bool cameraBeside;
     private int cameraBesideAttempts;
     private readonly DispatcherQueueTimer cameraBesideTimer;
+    // The floating pen button, shown while the digital board is not.
+    private FloatingPen? pen;
+    private readonly DispatcherQueueTimer penTimer;
 
     public TrayHost(App app)
     {
@@ -32,6 +35,9 @@ internal sealed class TrayHost : IDisposable
         cameraBesideTimer = app.Queue.CreateTimer();
         cameraBesideTimer.Interval = TimeSpan.FromMilliseconds(70);
         cameraBesideTimer.Tick += (_, _) => ShowCameraBeside();
+        penTimer = app.Queue.CreateTimer();
+        penTimer.Interval = TimeSpan.FromSeconds(1);
+        penTimer.Tick += (_, _) => UpdatePen();
         icon = new TrayIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"), "DBoard");
         icon.Activated += ShowLauncher;
         icon.MenuItems = () => new (string? Text, bool Enabled, Action? Action)[]
@@ -43,7 +49,16 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Camera"), true, () => OpenMode(BoardMode.Camera)),
             (Texts.Get("Lesson"), true, () => OpenMode(BoardMode.Lesson)),
             (Texts.Get("Classroom"), true, () => OpenMode(BoardMode.Classroom)),
+            (Texts.Get("GroupScoreboard"), true, OpenScoreboard),
+            (null, false, null),
             (Texts.Get("Timer"), true, TimerWindow.Open),
+            (Texts.Get("NumberBoard"), true, NumberBoardWindow.Open),
+            (Texts.Get("Roulette"), true, () => ClassTools.All[2].Open(false)),
+            (Texts.Get("Lottery"), true, () => ClassTools.All[3].Open(false)),
+            (Texts.Get("Dice"), true, () => ClassTools.All[4].Open(false)),
+            (Texts.Get("DigitalClock"), true, () => ClassTools.All[5].Open(false)),
+            (Texts.Get("Magnifier"), true, () => ClassTools.All[6].Open(false)),
+            (Texts.Get("QrCode"), true, QrWindow.Open),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
         };
@@ -53,9 +68,40 @@ internal sealed class TrayHost : IDisposable
     {
         Update.UpdateService.PrepareForUpdateAsync = PrepareUpdateAsync;
         // The updater replaces this exe: take the icon out of the notification area before leaving.
-        Update.UpdateService.ExitingForUpdate = () => { closing = true; icon.Dispose(); };
+        Update.UpdateService.ExitingForUpdate = () => { closing = true; penTimer.Stop(); pen?.Dispose(); pen = null; icon.Dispose(); };
         Listen();
+        try
+        {
+            pen = new FloatingPen();
+            pen.Clicked += OpenBoardOverScreen;
+        }
+        catch (Exception error)
+        {
+            // A missing pen button must not stop DBoard.
+            CrashLog.Append(Guid.Empty, "Pen button", error.ToString());
+            pen = null;
+        }
+        UpdatePen();
+        penTimer.Start();
         ShowLauncher();
+    }
+
+    /// <summary>The pen button shows while the digital board is closed or hidden; it follows the chosen monitor.</summary>
+    private void UpdatePen()
+    {
+        if (pen is null) return;
+        bool show = !closing && !preparingUpdate && DisplayPlacement.PenButton && activeMode != BoardMode.Touch;
+        pen.SetVisible(show);
+        if (show) pen.Refresh();
+    }
+
+    /// <summary>The pen button: the digital board opens in its transparent mode, to draw over what is on screen.</summary>
+    private void OpenBoardOverScreen()
+    {
+        if (closing || showingCrash) return;
+        MainWindow.RequestTransparentStart(pen?.Bounds);
+        OpenMode(BoardMode.Touch);
+        UpdatePen();
     }
 
     private bool preparingUpdate;
@@ -96,6 +142,8 @@ internal sealed class TrayHost : IDisposable
                         if (command == TrayCommands.OpenUpdate) Update.UpdateWindow.Open();
                         else if (command == TrayCommands.Quit) _ = ExitAsync();
                         else if (command == TrayCommands.CameraBeside) OpenCameraBeside();
+                        else if (command == TrayCommands.NumberBoard) NumberBoardWindow.Open(onTop: true);
+                        else if (ClassTools.IsCommand(command)) ClassTools.Run(command);
                         else if (command != 0) OpenMode((BoardMode)command);
                         else if (activeMode.HasValue) RevealActiveMode();
                         else ShowLauncher();
@@ -121,6 +169,8 @@ internal sealed class TrayHost : IDisposable
         {
             launcher = new LauncherWindow();
             launcher.ModeSelected += OpenMode;
+            launcher.ScoreboardSelected += OpenScoreboard;
+            launcher.PenButtonChanged += UpdatePen;
             launcher.Closed += (_, _) => launcher = null;
         }
         Appearance.ApplyCurrent(launcher);
@@ -129,13 +179,10 @@ internal sealed class TrayHost : IDisposable
         launcher.Activate();
     }
 
-    /// <summary>The start window opens in the middle of the screen the mouse is on.</summary>
+    /// <summary>The start window opens in the middle of the chosen monitor (automatic: the one with the mouse).</summary>
     private static void CenterOnScreen(Microsoft.UI.Windowing.AppWindow window)
     {
-        var display = Native.GetCursorPos(out var cursor)
-            ? Microsoft.UI.Windowing.DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(cursor.X, cursor.Y), Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
-            : Microsoft.UI.Windowing.DisplayArea.Primary;
-        var work = display.WorkArea;
+        var work = DisplayPlacement.Target().WorkArea;
         var size = window.Size;
         window.Move(new Windows.Graphics.PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2), work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
     }
@@ -182,6 +229,19 @@ internal sealed class TrayHost : IDisposable
         if (!EnsureWorker(mode)) return;
         activeMode = mode;
         RevealActiveMode();
+    }
+
+    /// <summary>The group scoreboard on its own: the classroom screens, opened on the scoreboard.</summary>
+    private void OpenScoreboard()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(MainWindow.ClassroomStartViewKey);
+            key.SetValue("StartView", 3, Microsoft.Win32.RegistryValueKind.DWord);
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        // Already open: the reveal makes it switch to the scoreboard.
+        OpenMode(BoardMode.Classroom);
     }
 
     private bool askingAboutCamera;
@@ -311,6 +371,9 @@ internal sealed class TrayHost : IDisposable
         }
         closing = true;
         revealTimer.Stop();
+        penTimer.Stop();
+        pen?.Dispose();
+        pen = null;
         stop.Cancel();
         if (launcher is not null)
         {
@@ -324,6 +387,8 @@ internal sealed class TrayHost : IDisposable
     {
         stop.Cancel();
         revealTimer.Stop();
+        penTimer.Stop();
+        pen?.Dispose();
         icon.Dispose();
         foreach (var worker in workers.Values) worker.Process.Dispose();
         stop.Dispose();

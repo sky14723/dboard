@@ -18,7 +18,7 @@ namespace DBoard;
 /// </summary>
 internal sealed partial class BoardInk : IDisposable
 {
-    public const int PenTool = 0, MarkerTool = 1, EraserTool = 2, SelectTool = 3, PanTool = 4;
+    public const int PenTool = 0, MarkerTool = 1, EraserTool = 2, SelectTool = 3, PanTool = 4, ShapeTool = 5;
 
     internal sealed record Stroke(List<Vector2> Points, Color Color, float Width, int Style, bool Marker, int PenKind = 0);
 
@@ -70,6 +70,7 @@ internal sealed partial class BoardInk : IDisposable
         if (BeginGuideInteraction(point)) return;
         if (Tool == SelectTool) { BeginSelection(point); return; }
         if (Tool == PanTool || OutsidePage(point)) return;
+        if (Tool == ShapeTool) { BeginShapeDraw(point); return; }
         if (Tool == EraserTool)
         {
             eraseCheckpointPending = true;
@@ -79,18 +80,27 @@ internal sealed partial class BoardInk : IDisposable
 
         point = BeginRulerLine(point);
         Checkpoint();
+        lastRaw = point;
         current = new Stroke([point], Color, Width, PenStyle, Tool == MarkerTool, PenKind);
         strokes.Add(current);
         Touch();
     }
 
+    /// <summary>Steadying of shaky lines: 0 off, 1 a little, 2 a lot.</summary>
+    public int Smoothing { get; set; }
+    private Vector2 lastRaw;
+
     public void Move(Vector2 point)
     {
         if (MoveGuideInteraction(point)) return;
         if (Tool == SelectTool) { MoveSelection(point); return; }
+        if (Tool == ShapeTool) { MoveShapeDraw(point); return; }
         if (Tool == EraserTool) { Erase(point); return; }
         if (current is null) return;
         point = SnapRulerPoint(point);
+        lastRaw = point;
+        // Each point moves only part of the way to where the pen is: small shakes even out.
+        if (Smoothing > 0 && current.Points.Count > 0) point = Vector2.Lerp(current.Points[^1], point, Smoothing == 1 ? .55f : .3f);
         if (Vector2.DistanceSquared(current.Points[^1], point) < .25f / (Zoom * Zoom)) return;
         current.Points.Add(point);
         Touch();
@@ -98,9 +108,12 @@ internal sealed partial class BoardInk : IDisposable
 
     public void End()
     {
+        // A steadied line catches up with the pen where it was lifted.
+        if (current is not null && Smoothing > 0 && current.Points.Count > 1 && Vector2.DistanceSquared(current.Points[^1], lastRaw) > .25f / (Zoom * Zoom)) current.Points.Add(lastRaw);
         if (current is not null) FinishStroke(current);
         current = null;
         eraseCheckpointPending = false;
+        EndShapeDraw();
         EndSelection();
         EndGuideInteraction();
     }
@@ -155,6 +168,26 @@ internal sealed partial class BoardInk : IDisposable
         Invalidate();
     }
 
+    private static bool InSquare(Vector2 p, Vector2 center, float half) =>
+        MathF.Abs(p.X - center.X) <= half && MathF.Abs(p.Y - center.Y) <= half;
+
+    /// <summary>Does the segment a-b pass through the square (Liang-Barsky clipping)?</summary>
+    private static bool SegmentCrossesSquare(Vector2 a, Vector2 b, Vector2 center, float half)
+    {
+        float t0 = 0, t1 = 1;
+        var d = b - a;
+        bool Clip(float p, float q)
+        {
+            if (p == 0) return q >= 0;
+            float r = q / p;
+            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+            else { if (r < t0) return false; if (r < t1) t1 = r; }
+            return true;
+        }
+        return Clip(-d.X, a.X - (center.X - half)) && Clip(d.X, center.X + half - a.X)
+            && Clip(-d.Y, a.Y - (center.Y - half)) && Clip(d.Y, center.Y + half - a.Y);
+    }
+
     private void Erase(Vector2 point)
     {
         bool changed = false;
@@ -162,9 +195,10 @@ internal sealed partial class BoardInk : IDisposable
         var next = new List<Stroke>();
         foreach (var stroke in strokes)
         {
-            float radius = (eraser + stroke.Width) / 2;
-            bool Hit(int i) => Vector2.DistanceSquared(point, stroke.Points[i]) <= radius * radius
-                || i > 0 && DistanceToSegment(point, stroke.Points[i - 1], stroke.Points[i]) <= radius;
+            // The eraser is the square drawn as its pointer, grown by half the line's width.
+            float half = (eraser + stroke.Width) / 2;
+            bool Hit(int i) => InSquare(stroke.Points[i], point, half)
+                || i > 0 && SegmentCrossesSquare(stroke.Points[i - 1], stroke.Points[i], point, half);
 
             if (EraseWholeStrokes)
             {
@@ -251,6 +285,36 @@ internal sealed partial class BoardInk : IDisposable
         {
             drawing.Transform = outer;
         }
+    }
+
+    /// <summary>Only the ink (pictures, shapes, strokes) through the pan/zoom view, without clearing: drawn over a camera capture.</summary>
+    public void DrawInk(CanvasDrawingSession drawing)
+    {
+        var outer = drawing.Transform;
+        drawing.Transform = ViewMatrix * outer;
+        try
+        {
+            foreach (var picture in pictures) drawing.DrawImage(picture.Bitmap, picture.Bounds);
+            DrawShapes(drawing);
+            foreach (var stroke in strokes) DrawStroke(drawing, stroke);
+        }
+        finally { drawing.Transform = outer; }
+    }
+
+    public bool HasInk => strokes.Count > 0 || shapes.Count > 0 || pictures.Count > 0;
+
+    /// <summary>Erases everything (undoable).</summary>
+    public void ClearInk()
+    {
+        if (!HasInk) return;
+        End();
+        Checkpoint();
+        ClearSelection();
+        strokes.Clear();
+        shapes.Clear();
+        pictures.Clear();
+        Dirty = true;
+        Invalidate();
     }
 
     private static void DrawStroke(CanvasDrawingSession drawing, Stroke stroke)

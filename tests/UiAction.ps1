@@ -1,4 +1,4 @@
-param([int]$ProcessId,[string]$AutomationId,[ValidateSet('Visible','Hidden','Invoke','Text')][string]$Action='Visible',[string]$Text='')
+param([int]$ProcessId,[string]$AutomationId,[ValidateSet('Visible','Hidden','Invoke','Text','Read')][string]$Action='Visible',[string]$Text='')
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -26,6 +26,7 @@ do {
         if($Action -eq 'Hidden' -and -not $match) { "Hidden: $AutomationId";exit 0 }
         if($match) {
             if($Action -eq 'Visible') { "Visible: $AutomationId";exit 0 }
+            if($Action -eq 'Read') { "Read: $AutomationId name=[$($match.Current.Name)] enabled=$($match.Current.IsEnabled)";exit 0 }
             if($Action -eq 'Invoke') { $invoke=$null; if($match.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) {$invoke.Invoke()} else {$match.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()}; "Invoked: $AutomationId";exit 0 }
             if($Action -eq 'Text') { $match.SetFocus();$match.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text); "Set text: $AutomationId";exit 0 }
         }
