@@ -512,6 +512,63 @@ try {
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$numberNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close again.'
     'Number board: magnets on, all off and undo, boys and girls apart, remembered after closing, opened by the board command.'
+    # Class tools in their own card windows: roulette (opened the way the board asks), lots, dice, clock, magnifier.
+    function Close-Tool([string[]]$Names) {
+        $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$Names))
+        Wait-For { [DBoardWindowProbe]::Find($tray.Id,$Names) -eq [IntPtr]::Zero } "The tool window $($Names[0]) did not close."
+    }
+    function Tool-Names([string]$Key) { [string[]]@("DBoard · $($english.$Key)","DBoard · $($korean.$Key)") }
+    $rouletteNames = Tool-Names 'Roulette'
+    Send-Mode 226
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$rouletteNames) -ne [IntPtr]::Zero } 'The roulette did not open from the board command.'
+    Invoke-AppUi $tray.Id 'RouletteSpin' 'Invoke'
+    Start-Sleep -Seconds 5
+    $spun = Invoke-AppUi $tray.Id 'RouletteResult' 'Read'
+    $spun
+    if (-not ($spun -match 'name=\[[1-6]\]')) { throw "The roulette did not stop on an item: $spun" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$rouletteNames)) 'tool-roulette'
+    Close-Tool $rouletteNames
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the class tools.'
+    $lotteryNames = Tool-Names 'Lottery'
+    Invoke-AppUi $tray.Id 'LauncherLottery' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$lotteryNames) -ne [IntPtr]::Zero } 'Draw lots did not open.'
+    Invoke-AppUi $tray.Id 'LotteryDraw' 'Invoke'
+    Start-Sleep -Seconds 2
+    $lot = Invoke-AppUi $tray.Id 'LotteryCard' 'Read'
+    $lot
+    if (-not ($lot -match 'name=\[\d+\]')) { throw "Draw lots did not show a number: $lot" }
+    Invoke-AppUi $tray.Id 'LotteryLeft' 'Read'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$lotteryNames)) 'tool-lottery'
+    Close-Tool $lotteryNames
+    $diceNames = Tool-Names 'Dice'
+    Invoke-AppUi $tray.Id 'LauncherDice' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$diceNames) -ne [IntPtr]::Zero } 'The dice did not open.'
+    Invoke-AppUi $tray.Id 'DiceRoll' 'Invoke'
+    Start-Sleep -Seconds 2
+    $rolled = Invoke-AppUi $tray.Id 'DiceTotal' 'Read'
+    $rolled
+    if (-not ($rolled -match '\d')) { throw "The dice did not show a total: $rolled" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$diceNames)) 'tool-dice'
+    Close-Tool $diceNames
+    $clockNames = Tool-Names 'DigitalClock'
+    Invoke-AppUi $tray.Id 'LauncherClock' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$clockNames) -ne [IntPtr]::Zero } 'The clock did not open.'
+    $clock = Invoke-AppUi $tray.Id 'ClockTime' 'Read'
+    $clock
+    if (-not ($clock -match '\d:\d\d')) { throw "The clock did not show the time: $clock" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) 'tool-clock'
+    Close-Tool $clockNames
+    $magnifierNames = Tool-Names 'Magnifier'
+    Invoke-AppUi $tray.Id 'LauncherMagnifier' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$magnifierNames) -ne [IntPtr]::Zero } 'The magnifier did not open.'
+    Invoke-AppUi $tray.Id 'MagnifierZoom3' 'Invoke'
+    Invoke-AppUi $tray.Id 'MagnifierHold' 'Invoke'
+    Start-Sleep -Seconds 1
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$magnifierNames)) 'tool-magnifier'
+    Close-Tool $magnifierNames
+    if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the class tools ended the tray.' }
+    'Class tools: roulette from the board command, lots, dice, clock and magnifier from the start window.'
     # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
     $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
     Stop-Process -Id $tray.Id -Force

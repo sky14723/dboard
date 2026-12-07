@@ -15,7 +15,7 @@ public sealed partial class LauncherWindow : Window
         Title = Texts.Get("LauncherTitle");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1460, 400));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 780));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
@@ -36,16 +36,35 @@ public sealed partial class LauncherWindow : Window
         ScoreboardButton.Content = new TextBlock { Text = Texts.Get("GroupScoreboard"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ScoreboardButton, Texts.Get("GroupScoreboard"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ScoreboardButton, "LauncherScoreboard");
-        TimerButton.Content = Texts.Get("Timer");
-        NumberBoardButton.Content = new TextBlock { Text = Texts.Get("NumberBoardShort"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NumberBoardButton, Texts.Get("NumberBoard"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(NumberBoardButton, "LauncherNumberBoard");
-        QrButton.Content = new TextBlock { Text = Texts.Get("QrCodeShort"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QrButton, Texts.Get("QrCode"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(QrButton, "LauncherQr");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LessonButton, Texts.Get("Lesson"));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(TimerButton, "LauncherTimer");
         CameraButton.Content = Texts.Get("Camera");
+        ModesLabel.Text = Texts.Get("LauncherModes");
+        ToolsLabel.Text = Texts.Get("ClassTools");
+        // Class tools, four to a row: an icon over the name.
+        for (int i = 0; i < ClassTools.All.Length; i++)
+        {
+            var (key, glyph, id, open) = ClassTools.All[i];
+            var button = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Height = 84,
+                Content = new StackPanel
+                {
+                    Spacing = 6,
+                    Children =
+                    {
+                        new FontIcon { Glyph = glyph, FontSize = 22 },
+                        new TextBlock { Text = Texts.Get(key), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center },
+                    },
+                },
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, Texts.Get(key));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "Launcher" + id);
+            button.Click += (_, _) => open(false);
+            Grid.SetRow(button, i / 4);
+            Grid.SetColumn(button, i % 4);
+            ToolsGrid.Children.Add(button);
+        }
         ThemeLabel.Text = Texts.Get("Theme");
         UpdateButton.Content = Texts.Get("CheckUpdates");
         ThemePicker.ItemsSource = new[] { Texts.Get("ThemeSystem"), Texts.Get("ThemeLight"), Texts.Get("ThemeDark") };
@@ -99,8 +118,5 @@ public sealed partial class LauncherWindow : Window
         PenButtonChanged?.Invoke();
     }
     private void OpenScoreboard(object sender, RoutedEventArgs args) => ScoreboardSelected?.Invoke();
-    private void OpenTimer(object sender, RoutedEventArgs args) => TimerWindow.Open();
-    private void OpenNumberBoard(object sender, RoutedEventArgs args) => NumberBoardWindow.Open();
-    private void OpenQr(object sender, RoutedEventArgs args) => QrWindow.Open();
     private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();
 }

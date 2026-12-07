@@ -97,9 +97,10 @@ public sealed partial class MainWindow
         var cameraItem=new MenuFlyoutItem {Text=Texts.Get("CameraBeside"),Icon=new FontIcon {Glyph="\uE722"}};
         AutomationProperties.SetAutomationId(cameraItem,popup?"BoardCameraPopupMenu":"BoardCameraMenu");
         cameraItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenCameraBesideAsync();};menu.Items.Add(cameraItem);
-        var numberItem=new MenuFlyoutItem {Text=Texts.Get("NumberBoard"),Icon=new FontIcon {Glyph="\uE8FD"}};
-        AutomationProperties.SetAutomationId(numberItem,popup?"BoardNumberPopupMenu":"BoardNumberMenu");
-        numberItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenNumberBoardAsync();};menu.Items.Add(numberItem);
+        var toolsItem=new MenuFlyoutSubItem {Text=Texts.Get("ClassTools"),Icon=new FontIcon {Glyph="\uE90F"}};
+        AutomationProperties.SetAutomationId(toolsItem,popup?"BoardToolsPopupMenu":"BoardToolsMenu");
+        foreach(var item in ClassToolItems(popup?"BoardPopupTool":"BoardTool")) toolsItem.Items.Add(item);
+        menu.Items.Add(toolsItem);
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach(var choice in mode==BoardMode.Lesson?[]:new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
@@ -165,9 +166,37 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The tray starts (or shows) the camera as a small always-on-top window beside this board.</summary>
-    private async Task OpenNumberBoardAsync()
+    /// <summary>Class tools open in the tray's own windows, on top of this screen.</summary>
+    private async Task OpenClassToolAsync(int index)
     {
-        if (!await TrayCommands.SendAsync(TrayCommands.NumberBoard)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+        if (!await TrayCommands.SendAsync((byte)(ClassTools.FirstCommand + index))) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+    }
+
+    /// <summary>"Class tools": timer, number board, roulette, lots, dice, clock, magnifier, QR. Ids are prefix + tool id.</summary>
+    private List<MenuFlyoutItem> ClassToolItems(string idPrefix)
+    {
+        var items = new List<MenuFlyoutItem>();
+        for (int i = 0; i < ClassTools.All.Length; i++)
+        {
+            int index = i;
+            var (key, glyph, id, _) = ClassTools.All[i];
+            var item = new MenuFlyoutItem { Text = Texts.Get(key), Icon = new FontIcon { Glyph = glyph } };
+            AutomationProperties.SetAutomationId(item, idPrefix + id);
+            item.Click += (_, _) => { palettePopup?.Hide(); _ = OpenClassToolAsync(index); };
+            items.Add(item);
+        }
+        return items;
+    }
+
+    private AppBarButton AddClassToolsButton(string idPrefix)
+    {
+        var button = new AppBarButton { Label = Texts.Get("ClassTools"), Icon = new FontIcon { Glyph = "\uE90F" }, };
+        var menu = new MenuFlyout();
+        foreach (var item in ClassToolItems(idPrefix)) menu.Items.Add(item);
+        button.Flyout = menu;
+        AutomationProperties.SetAutomationId(button, idPrefix + "Menu");
+        Toolbar.PrimaryCommands.Add(button);
+        return button;
     }
 
     private async Task OpenCameraBesideAsync()

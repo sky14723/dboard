@@ -4,22 +4,26 @@
  <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
   <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="*"/></Grid.RowDefinitions>
   <Grid x:Name="TitleBar" Background="Transparent"><TextBlock Text="DBoard" Margin="16,0,140,0" VerticalAlignment="Center" FontSize="12"/></Grid>
-  <StackPanel Grid.Row="1" Padding="32" Spacing="24">
+  <ScrollViewer Grid.Row="1"><StackPanel Padding="32,16,32,32" Spacing="16">
    <StackPanel Spacing="8">
     <TextBlock Text="DBoard" Style="{ThemeResource TitleTextBlockStyle}"/>
     <TextBlock x:Name="Subtitle" Style="{ThemeResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
    </StackPanel>
-   <Grid ColumnSpacing="12">
-    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Button x:Name="KeyboardButton" Tag="Keyboard" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="TouchButton" Grid.Column="1" Tag="Touch" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="CameraButton" Grid.Column="2" Tag="Camera" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="LessonButton" Grid.Column="3" Tag="Lesson" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="ClassroomButton" Grid.Column="4" Tag="Classroom" Click="SelectMode" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="ScoreboardButton" Grid.Column="5" Click="OpenScoreboard" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="TimerButton" Grid.Column="6" Click="OpenTimer" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="NumberBoardButton" Grid.Column="7" Click="OpenNumberBoard" HorizontalAlignment="Stretch" Height="100"/>
-    <Button x:Name="QrButton" Grid.Column="8" Click="OpenQr" HorizontalAlignment="Stretch" Height="100"/>
+   <TextBlock x:Name="ModesLabel" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+   <Grid ColumnSpacing="12" RowSpacing="12">
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+    <Button x:Name="KeyboardButton" Tag="Keyboard" Click="SelectMode" HorizontalAlignment="Stretch" Height="84"/>
+    <Button x:Name="TouchButton" Grid.Column="1" Tag="Touch" Click="SelectMode" HorizontalAlignment="Stretch" Height="84"/>
+    <Button x:Name="CameraButton" Grid.Column="2" Tag="Camera" Click="SelectMode" HorizontalAlignment="Stretch" Height="84"/>
+    <Button x:Name="LessonButton" Grid.Row="1" Tag="Lesson" Click="SelectMode" HorizontalAlignment="Stretch" Height="84"/>
+    <Button x:Name="ClassroomButton" Grid.Row="1" Grid.Column="1" Tag="Classroom" Click="SelectMode" HorizontalAlignment="Stretch" Height="84"/>
+    <Button x:Name="ScoreboardButton" Grid.Row="1" Grid.Column="2" Click="OpenScoreboard" HorizontalAlignment="Stretch" Height="84"/>
+   </Grid>
+   <TextBlock x:Name="ToolsLabel" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+   <Grid x:Name="ToolsGrid" ColumnSpacing="12" RowSpacing="12">
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
    </Grid>
    <StackPanel Orientation="Horizontal" Spacing="12">
     <TextBlock x:Name="ThemeLabel" VerticalAlignment="Center"/>
@@ -29,6 +33,6 @@
     <CheckBox x:Name="PenButtonToggle" Margin="12,0,0,0" VerticalAlignment="Center" Click="TogglePenButton"/>
     <Button x:Name="UpdateButton" Click="OpenUpdate"/>
    </StackPanel>
-  </StackPanel>
+  </StackPanel></ScrollViewer>
  </Grid>
 </Window>

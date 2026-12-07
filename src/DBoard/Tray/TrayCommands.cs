@@ -80,7 +80,7 @@ internal static partial class TrayCommands
                 byte[] message = new byte[1];
                 await pipe.ReadExactlyAsync(message, timeout.Token);
                 byte command = message[0];
-                bool valid = command is 0 or OpenUpdate or Quit or CameraBeside or NumberBoard || Enum.IsDefined((BoardMode)command);
+                bool valid = command is 0 or OpenUpdate or Quit or CameraBeside or NumberBoard || ClassTools.IsCommand(command) || Enum.IsDefined((BoardMode)command);
                 if (valid)
                     await dispatch(command);
                 message[0] = valid ? (byte)1 : (byte)0;

@@ -18,18 +18,21 @@ public sealed partial class QrWindow : Window
 {
     private static QrWindow? open;
 
-    public static void Open()
+    public static void Open() => Open(false);
+
+    /// <summary>On top: opened from a classroom screen or the board, which may be full screen.</summary>
+    public static void Open(bool onTop)
     {
-        if (open is { } existing)
+        var window = open;
+        if (window is null)
         {
-            existing.AppWindow.Show();
-            existing.Activate();
-            return;
+            window = new QrWindow();
+            open = window;
+            App.Track(window);
+            window.Closed += (_, _) => open = null;
         }
-        var window = new QrWindow();
-        open = window;
-        App.Track(window);
-        window.Closed += (_, _) => open = null;
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop;
+        window.AppWindow.Show();
         window.Activate();
     }
 

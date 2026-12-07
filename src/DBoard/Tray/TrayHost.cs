@@ -50,8 +50,14 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Lesson"), true, () => OpenMode(BoardMode.Lesson)),
             (Texts.Get("Classroom"), true, () => OpenMode(BoardMode.Classroom)),
             (Texts.Get("GroupScoreboard"), true, OpenScoreboard),
+            (null, false, null),
             (Texts.Get("Timer"), true, TimerWindow.Open),
             (Texts.Get("NumberBoard"), true, NumberBoardWindow.Open),
+            (Texts.Get("Roulette"), true, () => ClassTools.All[2].Open(false)),
+            (Texts.Get("Lottery"), true, () => ClassTools.All[3].Open(false)),
+            (Texts.Get("Dice"), true, () => ClassTools.All[4].Open(false)),
+            (Texts.Get("DigitalClock"), true, () => ClassTools.All[5].Open(false)),
+            (Texts.Get("Magnifier"), true, () => ClassTools.All[6].Open(false)),
             (Texts.Get("QrCode"), true, QrWindow.Open),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
@@ -137,6 +143,7 @@ internal sealed class TrayHost : IDisposable
                         else if (command == TrayCommands.Quit) _ = ExitAsync();
                         else if (command == TrayCommands.CameraBeside) OpenCameraBeside();
                         else if (command == TrayCommands.NumberBoard) NumberBoardWindow.Open(onTop: true);
+                        else if (ClassTools.IsCommand(command)) ClassTools.Run(command);
                         else if (command != 0) OpenMode((BoardMode)command);
                         else if (activeMode.HasValue) RevealActiveMode();
                         else ShowLauncher();
