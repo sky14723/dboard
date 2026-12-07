@@ -10,11 +10,11 @@ using Shape=Microsoft.UI.Xaml.Shapes;
 namespace DBoard;
 public sealed partial class MainWindow
 {
-    private sealed record PaletteLayout(Border Card,List<Button> Shapes,StackPanel Guides,List<Button> Extras,bool Popup);
+    private sealed record PaletteLayout(Border Card,List<Button> Shapes,StackPanel Guides,List<Button> Extras,bool Popup,List<Button> First);
     private readonly List<PaletteLayout> paletteLayouts=[];
     // Always-visible buttons, including undo. Optional groups take the room left, in this order:
     // direct shape buttons, then redo, the move-board tool, the timer and the camera, then the ruler/protractor buttons.
-    private const double CompactPaletteWidth=716;
+    private const double CompactPaletteWidth=664;
 
     private List<Button> AddDirectShapes(StackPanel row)
     {
@@ -55,7 +55,7 @@ public sealed partial class MainWindow
         double scale=Root.XamlRoot?.RasterizationScale??1;
         double screen=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea.Width/scale;
         // The transparent board's floating toolbar keeps its compact set; the window is sized to fit it.
-        if(!popup && overlay is not null) return CompactPaletteWidth+32;
+        if(!popup && overlay is not null) return CompactPaletteWidth+32+52; // with the erase-all button
         return Math.Max(240,(popup?screen:Root.ActualWidth>0?Math.Min(Root.ActualWidth,screen):screen)-(popup?64:96));
     }
     private void UpdatePaletteLayout()
@@ -63,6 +63,10 @@ public sealed partial class MainWindow
         foreach(var layout in paletteLayouts)
         {
             double budget=PaletteAvailableWidth(layout.Popup);
+            // Buttons that come before the shapes (erase all): shown whenever they fit, and they take their room first.
+            bool first=budget>=CompactPaletteWidth+layout.First.Count*52;
+            foreach(var button in layout.First) button.Visibility=first?Visibility.Visible:Visibility.Collapsed;
+            if(first) budget-=layout.First.Count*52;
             int count=Math.Clamp((int)Math.Floor((budget-CompactPaletteWidth)/52),0,layout.Shapes.Count);
             if(layout.Card.MaxWidth!=budget) layout.Card.MaxWidth=budget;
             if(layout.Shapes.Count>0 && layout.Shapes[0].Parent is StackPanel group)

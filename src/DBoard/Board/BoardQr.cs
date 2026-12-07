@@ -75,19 +75,9 @@ public sealed partial class MainWindow
         flyout.ShowAt(anchor);
     }
 
-    /// <summary>Black on white with the 4-module quiet zone, sharp modules, about 600 px wide.</summary>
     private static async Task SaveQrPictureAsync(bool[,] code, string path)
     {
-        int n = code.GetLength(0), cell = Math.Max(6, 600 / (n + 8)), size = (n + 8) * cell;
-        using var target = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), size, size, 96);
-        using (var drawing = target.CreateDrawingSession())
-        {
-            drawing.Antialiasing = Microsoft.Graphics.Canvas.CanvasAntialiasing.Aliased;
-            drawing.Clear(Colors.White);
-            for (int y = 0; y < n; y++)
-                for (int x = 0; x < n; x++)
-                    if (code[y, x]) drawing.FillRectangle((x + 4) * cell, (y + 4) * cell, cell, cell, Colors.Black);
-        }
-        await target.SaveAsync(path, CanvasBitmapFileFormat.Png);
+        using var picture = QrWindow.Render(code);
+        await picture.SaveAsync(path, CanvasBitmapFileFormat.Png);
     }
 }

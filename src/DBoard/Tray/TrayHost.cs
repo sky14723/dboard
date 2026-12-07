@@ -51,6 +51,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Classroom"), true, () => OpenMode(BoardMode.Classroom)),
             (Texts.Get("GroupScoreboard"), true, OpenScoreboard),
             (Texts.Get("Timer"), true, TimerWindow.Open),
+            (Texts.Get("QrCode"), true, QrWindow.Open),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
         };

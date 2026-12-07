@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         // Erase the whole board in one tap (undo brings it back).
         var clearAll=PaletteButton(Texts.Get("ClearInk"));clearAll.Content=new FontIcon {Glyph="\uE74D",FontSize=22};
         AutomationProperties.SetAutomationId(clearAll,popup?"ClearBoardPopupTool":"ClearBoardTool");
-        clearAll.Click+=(_,_)=>ink?.ClearInk();row.Children.Add(clearAll);
+        clearAll.Click+=(_,_)=>ink?.ClearInk();row.Children.Add(clearAll);var first=new List<Button>{clearAll};
         // Class tools beside the board: a timer over it and the document camera in a small window.
         var timer=PaletteButton(Texts.Get("Timer"));timer.Content=new FontIcon {Glyph="\uE916",FontSize=22};
         AutomationProperties.SetAutomationId(timer,"BoardTimerTool");
@@ -121,6 +121,9 @@ public sealed partial class MainWindow
         var picture=new MenuFlyoutItem {Text=Texts.Get("InsertPicture"),Icon=new FontIcon {Glyph="\uEB9F"}};
         picture.Click+=(_,_)=>{palettePopup?.Hide();_=InsertPictureAsync();};
         menu.Items.Add(picture);
+        // Also here for a narrow window, where the erase-all button doesn't fit on the bar.
+        var clearItem=new MenuFlyoutItem {Text=Texts.Get("ClearInk"),Icon=new FontIcon {Glyph="\uE74D"}};
+        clearItem.Click+=(_,_)=>{palettePopup?.Hide();ink?.ClearInk();};menu.Items.Add(clearItem);
         var qr=new MenuFlyoutItem {Text=Texts.Get("QrCode"),Icon=new FontIcon {Glyph="\uED14"}};
         AutomationProperties.SetAutomationId(qr,popup?"QrCodePopupMenu":"QrCodeMenu");
         qr.Click+=(_,_)=>ShowQrMaker(more);menu.Items.Add(qr);
@@ -154,7 +157,7 @@ public sealed partial class MainWindow
         var card=new Border {Child=contents,Padding=new Thickness(8,4,8,4),CornerRadius=new CornerRadius(12),BorderThickness=new Thickness(1),
             Margin=new Thickness(6,4,6,4)};
         paletteCards.Add(card);
-        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,extras,popup));
+        paletteLayouts.Add(new PaletteLayout(card,directShapes,guideButtons,extras,popup,first));
         AutomationProperties.SetName(card,Texts.Get("InkTools"));
         RefreshInkPalette();
         UpdatePaletteLayout();

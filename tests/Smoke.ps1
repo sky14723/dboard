@@ -180,6 +180,7 @@ try {
     Invoke-BoardUi 'InsertTextTool'
     # On the 1024 px CI screen the erase-all button leaves room for four direct shapes (the note is in the shape menu).
     Invoke-BoardUi 'DirectShapeLine'
+    Invoke-BoardUi 'ClearBoardTool'
     [DBoardWindowProbe]::Key($boardWindow,0x1b)
     Wait-For { -not [DBoardWindowProbe]::IsFullScreen($boardWindow) } 'Escape did not leave full screen.'
     [DBoardWindowProbe]::ResizeBoard($boardWindow,660,620)
@@ -187,7 +188,7 @@ try {
     Invoke-BoardUi 'DirectShapeRectangle' 'Hidden'
     Invoke-BoardUi 'InsertPictureTool'
     Invoke-BoardUi 'InsertTextTool'
-    Invoke-BoardUi 'ClearBoardTool'
+    Invoke-BoardUi 'ClearBoardTool' 'Hidden'
     if (-not [DBoardWindowProbe]::MoveAndResizeBoard($boardWindow)) { throw 'Windowed board did not resize or move by dragging its title bar.' }
     Send-Mode 3
     Send-Mode 2
@@ -472,6 +473,16 @@ try {
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -eq [IntPtr]::Zero } 'The timer window did not close.'
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the timer window ended the tray.' }
     'Timer window: opened from the start window, preset, closed.'
+    $qrNames = [string[]]@("DBoard · $($english.QrCode)","DBoard · $($korean.QrCode)")
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the QR code.'
+    Invoke-AppUi $tray.Id 'LauncherQr' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -ne [IntPtr]::Zero } 'The QR code window did not open.'
+    Invoke-AppUi $tray.Id 'QrWindowText' 'Text' 'https://example.com/class'
+    Invoke-AppUi $tray.Id 'QrWindowCopy' 'Invoke'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$qrNames))
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$qrNames) -eq [IntPtr]::Zero } 'The QR code window did not close.'
+    'QR code window: opened from the start window, made and copied a code, closed.'
     # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
     $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
     Stop-Process -Id $tray.Id -Force

@@ -15,7 +15,7 @@ public sealed partial class LauncherWindow : Window
         Title = Texts.Get("LauncherTitle");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1200, 400));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1320, 400));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
@@ -37,6 +37,9 @@ public sealed partial class LauncherWindow : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ScoreboardButton, Texts.Get("GroupScoreboard"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ScoreboardButton, "LauncherScoreboard");
         TimerButton.Content = Texts.Get("Timer");
+        QrButton.Content = new TextBlock { Text = Texts.Get("QrCodeShort"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QrButton, Texts.Get("QrCode"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(QrButton, "LauncherQr");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LessonButton, Texts.Get("Lesson"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(TimerButton, "LauncherTimer");
         CameraButton.Content = Texts.Get("Camera");
@@ -94,5 +97,6 @@ public sealed partial class LauncherWindow : Window
     }
     private void OpenScoreboard(object sender, RoutedEventArgs args) => ScoreboardSelected?.Invoke();
     private void OpenTimer(object sender, RoutedEventArgs args) => TimerWindow.Open();
+    private void OpenQr(object sender, RoutedEventArgs args) => QrWindow.Open();
     private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();
 }
