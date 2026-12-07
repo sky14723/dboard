@@ -76,6 +76,7 @@ public sealed partial class MainWindow
         var groupingButton = ViewToggle("Grouping", "\uE902", "ClassroomGrouping", 2);
         var scoreboardButton = ViewToggle("GroupScoreboard", "\uE734", "ClassroomScoreboard", 3);
         Toolbar.PrimaryCommands.Add(new AppBarSeparator());
+        AutomationProperties.SetAutomationId(AddButton("NumberBoard", "\uE8FD", () => _ = OpenNumberBoardAsync()), "ClassroomNumberBoard");
         AddButton("FullScreen", "", () => SetBoardFullScreen(!boardFullScreen));
 
         classTimer = new ClassTimer(DispatcherQueue, floating: false);

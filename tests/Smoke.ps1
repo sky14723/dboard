@@ -503,16 +503,15 @@ try {
     $numberWindow = [DBoardWindowProbe]::Find($tray.Id,$numberNames)
     $null = [DBoardWindowProbe]::Close($numberWindow)
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close.'
-    Send-Mode 0
-    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the number board.'
-    Invoke-AppUi $tray.Id 'LauncherNumberBoard' 'Invoke'
-    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open again.'
+    # Opened again the way the classroom screens and the board ask for it (the tray's "number board" command).
+    Send-Mode 252
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open again from the board command.'
     Invoke-AppUi $tray.Id 'NumberBoard3' 'Read'
     Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board-split'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$numberNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close again.'
-    'Number board: magnets on, all off and undo, boys and girls apart, remembered after closing.'
+    'Number board: magnets on, all off and undo, boys and girls apart, remembered after closing, opened by the board command.'
     # A tray that dies without a clean exit (here: killed) must be reported by the watchdog's Windows error window.
     $crashNames = [string[]]@($english.CrashCaption,$korean.CrashCaption)
     Stop-Process -Id $tray.Id -Force

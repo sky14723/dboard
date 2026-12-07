@@ -347,5 +347,17 @@
   "NumberBoardTo": "끝 번호",
   "NumberBoardItem": "{0}번",
   "NumberBoardItemOn": "{0}번, 붙임",
-  "NumberBoardHelp": "번호를 누르면 자석이 붙고, 한 번 더 누르면 떨어져요. 창을 닫아도 그대로 기억해요."
+  "NumberBoardHelp": "번호를 누르면 자석이 붙고, 한 번 더 누르면 떨어져요. 창을 닫아도 그대로 기억해요.",
+  "NumberBoardMagnetPicture": "자석 안 그림",
+  "NumberBoardBoardPicture": "판 배경 그림",
+  "NumberBoardChoosePicture": "그림 고르기",
+  "NumberBoardRemovePicture": "그림 빼기",
+  "InkTuning": "판서 보정",
+  "TouchDrawsAtOnce": "터치하면 바로 그리기 (길게 눌러 도구 열기 끄기)",
+  "PalmEraseOption": "손바닥으로 지우기",
+  "SmoothingOff": "손떨림 보정 끄기",
+  "SmoothingLow": "손떨림 보정 약하게",
+  "SmoothingHigh": "손떨림 보정 강하게",
+  "WindowsTouchCalibration": "터치 위치 보정 (Windows)…",
+  "TouchCalibrationMissing": "이 컴퓨터에는 Windows 터치 보정 도구가 없어요. 제어판의 '태블릿 PC 설정'에서 보정해 주세요."
 }

@@ -23,7 +23,11 @@ public sealed partial class MainWindow : Window
     ];
     private int boardBackgroundMode;
     private int selectedInkTool;
-    private int selectedPenStyle;
+    /// <summary>Line style of each pen (solid, dotted, thick, rounded): each pen keeps its own.</summary>
+    private readonly int[] penStyles = [0, 0, 0];
+    private int selectedPenStyle { get => penStyles[activePen]; set => penStyles[activePen] = value; }
+    private bool touchHold = true, palmErase = true;
+    private int inkSmoothing;
     private int selectedPenColor;
     private int selectedMarkerColor;
     private int selectedEraserSize = 1;
@@ -447,7 +451,11 @@ public sealed partial class MainWindow : Window
         ink.PenKind=activePen;
         ink.Tool = selectedInkTool;
         ink.PenStyle = marker ? 0 : selectedPenStyle;
-        ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? 12 : penWidths[activePen];
+        // "Thick" is the pen's own width made bolder, so the width slider still works with it.
+        ink.Width = marker ? markerWidth : selectedPenStyle == 2 ? Math.Max(8, penWidths[activePen] * 2.5f) : penWidths[activePen];
+        ink.TouchHold = touchHold;
+        ink.PalmErase = palmErase;
+        ink.Smoothing = inkSmoothing;
         ink.EraserSize = selectedEraserSize switch { 0 => 14, 2 => 58, _ => 30 };
         ink.EraseWholeStrokes = eraseWholeStrokes;
         ink.ShapeRecognition = shapeRecognition;
@@ -467,7 +475,17 @@ public sealed partial class MainWindow : Window
         if (ink is null) return;
         bool white = boardBackgroundMode == 1;
         ink.Background = mode == BoardMode.Lesson ? Color.FromArgb(255,232,234,237) : white ? Colors.White : boardBackgroundMode==3 ? Color.FromArgb(255,18,51,50) : Colors.Black;
-        if (selectedPenColor is 0 or 1) { selectedPenColor = white ? 1 : 0; penColors[activePen] = selectedPenColor; }
+        // A white pen on a light board (whiteboard, transparent over the screen) turns black, and a black pen
+        // on a dark board (blackboard, green board) turns white, so the ink never disappears.
+        bool light = mode == BoardMode.Lesson || boardBackgroundMode is 1 or 2;
+        for (int slot = 0; slot < penColors.Length; slot++)
+        {
+            var color = PenColor(slot);
+            bool isWhite = color.R > 225 && color.G > 225 && color.B > 225, isBlack = color.R < 30 && color.G < 30 && color.B < 30;
+            if (light && isWhite) penColors[slot] = 1;
+            else if (!light && isBlack) penColors[slot] = 0;
+        }
+        selectedPenColor = penColors[activePen];
         if (boardBackgroundMode == 2) EnterOverlay();
         else ExitOverlay();
         ChangeInkTool();

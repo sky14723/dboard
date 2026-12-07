@@ -40,6 +40,8 @@ internal static partial class TrayCommands
     public const byte Quit = 0xFE;
     /// <summary>Pipe message for "show the document camera as a small window beside the board" (board's camera button).</summary>
     public const byte CameraBeside = 0xFD;
+    /// <summary>Pipe message for "open the number magnet board over this screen" (classroom screens and the board).</summary>
+    public const byte NumberBoard = 0xFC;
 
     public static Task<bool> SendAsync(BoardMode? mode) => SendAsync(mode is BoardMode selected ? (byte)selected : (byte)0);
 

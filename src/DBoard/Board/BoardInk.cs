@@ -80,10 +80,15 @@ internal sealed partial class BoardInk : IDisposable
 
         point = BeginRulerLine(point);
         Checkpoint();
+        lastRaw = point;
         current = new Stroke([point], Color, Width, PenStyle, Tool == MarkerTool, PenKind);
         strokes.Add(current);
         Touch();
     }
+
+    /// <summary>Steadying of shaky lines: 0 off, 1 a little, 2 a lot.</summary>
+    public int Smoothing { get; set; }
+    private Vector2 lastRaw;
 
     public void Move(Vector2 point)
     {
@@ -93,6 +98,9 @@ internal sealed partial class BoardInk : IDisposable
         if (Tool == EraserTool) { Erase(point); return; }
         if (current is null) return;
         point = SnapRulerPoint(point);
+        lastRaw = point;
+        // Each point moves only part of the way to where the pen is: small shakes even out.
+        if (Smoothing > 0 && current.Points.Count > 0) point = Vector2.Lerp(current.Points[^1], point, Smoothing == 1 ? .55f : .3f);
         if (Vector2.DistanceSquared(current.Points[^1], point) < .25f / (Zoom * Zoom)) return;
         current.Points.Add(point);
         Touch();
@@ -100,6 +108,8 @@ internal sealed partial class BoardInk : IDisposable
 
     public void End()
     {
+        // A steadied line catches up with the pen where it was lifted.
+        if (current is not null && Smoothing > 0 && current.Points.Count > 1 && Vector2.DistanceSquared(current.Points[^1], lastRaw) > .25f / (Zoom * Zoom)) current.Points.Add(lastRaw);
         if (current is not null) FinishStroke(current);
         current = null;
         eraseCheckpointPending = false;

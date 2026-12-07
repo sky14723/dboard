@@ -97,6 +97,9 @@ public sealed partial class MainWindow
         var cameraItem=new MenuFlyoutItem {Text=Texts.Get("CameraBeside"),Icon=new FontIcon {Glyph="\uE722"}};
         AutomationProperties.SetAutomationId(cameraItem,popup?"BoardCameraPopupMenu":"BoardCameraMenu");
         cameraItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenCameraBesideAsync();};menu.Items.Add(cameraItem);
+        var numberItem=new MenuFlyoutItem {Text=Texts.Get("NumberBoard"),Icon=new FontIcon {Glyph="\uE8FD"}};
+        AutomationProperties.SetAutomationId(numberItem,popup?"BoardNumberPopupMenu":"BoardNumberMenu");
+        numberItem.Click+=(_,_)=>{palettePopup?.Hide();_=OpenNumberBoardAsync();};menu.Items.Add(numberItem);
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach(var choice in mode==BoardMode.Lesson?[]:new[]{("Blackboard",0),("Greenboard",3),("Whiteboard",1),("Transparent",2)})
         {
@@ -162,6 +165,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The tray starts (or shows) the camera as a small always-on-top window beside this board.</summary>
+    private async Task OpenNumberBoardAsync()
+    {
+        if (!await TrayCommands.SendAsync(TrayCommands.NumberBoard)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+    }
+
     private async Task OpenCameraBesideAsync()
     {
         if (!await TrayCommands.SendAsync(TrayCommands.CameraBeside)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
@@ -196,7 +204,8 @@ public sealed partial class MainWindow
             slider.ValueChanged+=(_,e)=>
             {
                 selectedInkTool=tool;
-                if(tool==0) {activePen=slot; selectedPenColor=penColors[slot]; penWidths[slot]=(float)e.NewValue; selectedPenStyle=0;}
+                if(tool==0) {activePen=slot; selectedPenColor=penColors[slot]; penWidths[slot]=(float)e.NewValue;}
+                if(overlay?.PassThrough==true) TogglePointer();
                 else markerWidth=(float)e.NewValue;
                 thicknessLabel.Text=Texts.Get("StrokeWidth")+" · "+(int)e.NewValue;
                 ChangeInkTool();SaveInkPreferences();
@@ -205,13 +214,23 @@ public sealed partial class MainWindow
             if(tool==0)
             {
                 var styles=new StackPanel {Orientation=Orientation.Horizontal,Spacing=6};
+                var styleButtons=new List<Button>();
+                // The pen's current style stays highlighted, so it is clear which one is in use.
+                void ShowStyle(){for(int i=0;i<styleButtons.Count;i++) styleButtons[i].Style=i==penStyles[slot]?(Style)Application.Current.Resources["AccentButtonStyle"]:null;}
                 foreach(var option in new[]{("Solid",0),("Dotted",1),("Thick",2),("Rounded",3)})
                 {
                     int value=option.Item2;
                     var item=new Button {Content=Texts.Get(option.Item1),Padding=new Thickness(8)};
-                    item.Click+=(_,_)=>{activePen=slot; selectedPenColor=penColors[slot]; selectedInkTool=0;selectedPenStyle=value;ChangeInkTool();};
-                    styles.Children.Add(item);
+                    AutomationProperties.SetAutomationId(item,"PenStyle"+value);
+                    item.Click+=(_,_)=>
+                    {
+                        activePen=slot; selectedPenColor=penColors[slot]; selectedInkTool=0; penStyles[slot]=value;
+                        if(overlay?.PassThrough==true) TogglePointer();
+                        ChangeInkTool();SaveInkPreferences();ShowStyle();
+                    };
+                    styles.Children.Add(item);styleButtons.Add(item);
                 }
+                ShowStyle();
                 panel.Children.Add(styles);
             }
         }

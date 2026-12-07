@@ -93,6 +93,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(AddButton("FitPage", "", () => ink.FitPage()), "LessonFit");
         Toolbar.PrimaryCommands.Add(new AppBarSeparator());
         AddButton("SaveBoard", "", () => _ = SaveLessonAsync(false));
+        AutomationProperties.SetAutomationId(AddButton("NumberBoard", "\uE8FD", () => _ = OpenNumberBoardAsync()), "LessonNumberBoard");
         AddButton("FullScreen", "", () => SetBoardFullScreen(!boardFullScreen));
 
         lessonThumbs = new ListView { Width = ThumbnailWidth + 40, SelectionMode = ListViewSelectionMode.Single, Padding = new Thickness(0, 8, 0, 8) };

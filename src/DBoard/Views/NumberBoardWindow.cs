@@ -23,6 +23,10 @@ internal sealed class NumberBoardData
     public int BoysTo { get; set; } = 13;
     public int GirlsFrom { get; set; } = 51;
     public int GirlsTo { get; set; } = 62;
+    /// <summary>A picture inside every magnet (file name in the DBoard folder), or empty.</summary>
+    public string MagnetPicture { get; set; } = "";
+    /// <summary>A picture behind the whole board (file name in the DBoard folder), or empty.</summary>
+    public string BoardPicture { get; set; } = "";
     /// <summary>The numbers whose magnet is on.</summary>
     public List<int> On { get; set; } = [];
 }
@@ -44,22 +48,26 @@ public sealed partial class NumberBoardWindow : Window
     private static readonly Color Green = Color.FromArgb(255, 31, 150, 90);
     private static readonly Color OffFill = Color.FromArgb(36, 128, 128, 128);
     private static readonly Color OffStroke = Color.FromArgb(150, 128, 128, 128);
-    private static string DataFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "numberboard.json");
+    private static string Folder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard");
+    private static string DataFile => System.IO.Path.Combine(Folder, "numberboard.json");
 
     private static NumberBoardWindow? open;
 
-    public static void Open()
+    public static void Open() => Open(false);
+
+    /// <summary>On top: opened from a classroom screen or the board, which may be full screen or over everything.</summary>
+    public static void Open(bool onTop)
     {
-        if (open is { } existing)
+        var window = open;
+        if (window is null)
         {
-            existing.AppWindow.Show();
-            existing.Activate();
-            return;
+            window = new NumberBoardWindow();
+            open = window;
+            App.Track(window);
+            window.Closed += (_, _) => open = null;
         }
-        var window = new NumberBoardWindow();
-        open = window;
-        App.Track(window);
-        window.Closed += (_, _) => open = null;
+        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop;
+        window.AppWindow.Show();
         window.Activate();
     }
 
@@ -73,6 +81,8 @@ public sealed partial class NumberBoardWindow : Window
 
     private NumberBoardData data;
     private readonly Canvas board;
+    private readonly Border frame;
+    private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? magnetPicture;
     private readonly TextBlock count;
     private readonly Button clear;
     private readonly StackPanel legend;
@@ -126,7 +136,7 @@ public sealed partial class NumberBoardWindow : Window
         root.Children.Add(top);
 
         board = new Canvas();
-        var frame = new Border
+        frame = new Border
         {
             Child = board,
             CornerRadius = new CornerRadius(12),
@@ -140,6 +150,7 @@ public sealed partial class NumberBoardWindow : Window
         root.Children.Add(frame);
 
         Content = root;
+        LoadPictures();
         Build();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 640));
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
@@ -292,6 +303,11 @@ public sealed partial class NumberBoardWindow : Window
         var face = magnet.Face;
         face.Children.Clear();
         Color color = magnet.Girl ? Pink : Blue;
+        if (magnetPicture is not null)
+        {
+            DrawPicture(magnet, d, on, color);
+            return;
+        }
         bool filled = on && data.Look != 2;
         if (filled && data.Look == 0)
             face.Children.Add(new Ellipse
@@ -361,6 +377,115 @@ public sealed partial class NumberBoardWindow : Window
         AutomationProperties.SetName(magnet.Button, Texts.Format(on ? "NumberBoardItemOn" : "NumberBoardItem", magnet.Number));
     }
 
+    /// <summary>The chosen picture fills the magnet: faint when off, bright with a colored ring when on.</summary>
+    private void DrawPicture(Magnet magnet, double d, bool on, Color color)
+    {
+        var face = magnet.Face;
+        if (on && data.Look == 0)
+            face.Children.Add(new Ellipse
+            {
+                Fill = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)),
+                RenderTransform = new TranslateTransform { X = d * .03, Y = d * .06 },
+            });
+        face.Children.Add(new Ellipse
+        {
+            Fill = new ImageBrush { ImageSource = magnetPicture, Stretch = Stretch.UniformToFill },
+            Opacity = on ? 1 : .35,
+        });
+        face.Children.Add(new Ellipse
+        {
+            Stroke = new SolidColorBrush(on ? (data.Look == 2 ? Green : color) : OffStroke),
+            StrokeThickness = on ? Math.Max(4, d * .07) : Math.Max(2, d * .03),
+        });
+        double tag = Math.Max(20, d * .34);
+        face.Children.Add(new Border
+        {
+            MinWidth = tag,
+            Height = tag,
+            CornerRadius = new CornerRadius(tag / 2),
+            Padding = new Thickness(tag * .2, 0, tag * .2, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Background = new SolidColorBrush(on ? color : Color.FromArgb(170, 60, 60, 60)),
+            Child = new TextBlock
+            {
+                Text = magnet.Number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                FontSize = tag * .62,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Colors.White),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        });
+        if (on && data.Look == 2)
+        {
+            double badge = d * .38;
+            face.Children.Add(new Grid
+            {
+                Width = badge,
+                Height = badge,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Children =
+                {
+                    new Ellipse { Fill = new SolidColorBrush(Green), Stroke = new SolidColorBrush(Colors.White), StrokeThickness = Math.Max(2, d * .03) },
+                    new FontIcon { Glyph = "\uE73E", FontSize = badge * .55, Foreground = new SolidColorBrush(Colors.White) },
+                },
+            });
+        }
+        magnet.Button.RenderTransformOrigin = new Windows.Foundation.Point(.5, .5);
+        magnet.Button.RenderTransform = new ScaleTransform { ScaleX = on ? 1 : .94, ScaleY = on ? 1 : .94 };
+        AutomationProperties.SetName(magnet.Button, Texts.Format(on ? "NumberBoardItemOn" : "NumberBoardItem", magnet.Number));
+    }
+
+    // ---- Pictures ----
+
+    private static string? PicturePath(string name) =>
+        string.IsNullOrEmpty(name) || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 ? null : System.IO.Path.Combine(Folder, name);
+
+    private static Microsoft.UI.Xaml.Media.Imaging.BitmapImage? Picture(string name) =>
+        PicturePath(name) is { } path && File.Exists(path) ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path)) : null;
+
+    private void LoadPictures()
+    {
+        magnetPicture = Picture(data.MagnetPicture);
+        frame.Background = Picture(data.BoardPicture) is { } boardPicture
+            ? new ImageBrush { ImageSource = boardPicture, Stretch = Stretch.UniformToFill }
+            : new SolidColorBrush(Color.FromArgb(18, 128, 128, 128));
+    }
+
+    /// <summary>Copies the chosen picture into the DBoard folder (a new name each time, so it shows at once) and forgets the old one.</summary>
+    private async Task ChoosePictureAsync(bool forMagnet)
+    {
+        try
+        {
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
+            foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }) picker.FileTypeFilter.Add(extension);
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+            if (new FileInfo(file.Path).Length > 20 * 1024 * 1024) return;
+            Directory.CreateDirectory(Folder);
+            string name = $"numberboard-{(forMagnet ? "magnet" : "board")}-{DateTime.Now:yyyyMMddHHmmss}{System.IO.Path.GetExtension(file.Path).ToLowerInvariant()}";
+            File.Copy(file.Path, System.IO.Path.Combine(Folder, name), true);
+            SetPicture(forMagnet, name);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            CrashLog.Append(Guid.Empty, "Number board picture", error.ToString());
+        }
+    }
+
+    private void SetPicture(bool forMagnet, string name)
+    {
+        string old = forMagnet ? data.MagnetPicture : data.BoardPicture;
+        if (forMagnet) data.MagnetPicture = name; else data.BoardPicture = name;
+        if (old != name && PicturePath(old) is { } oldPath)
+            try { File.Delete(oldPath); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        Save();
+        LoadPictures();
+        Refresh();
+    }
+
     private static Color Mix(Color a, Color b, double t) => Color.FromArgb(255,
         (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
 
@@ -409,8 +534,29 @@ public sealed partial class NumberBoardWindow : Window
             Build();
         };
         ShowRanges();
+        panel.Children.Add(PictureRow(Texts.Get("NumberBoardMagnetPicture"), "NumberBoardMagnetPicture", true));
+        panel.Children.Add(PictureRow(Texts.Get("NumberBoardBoardPicture"), "NumberBoardBoardPicture", false));
         panel.Children.Add(new TextBlock { Text = Texts.Get("NumberBoardHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .7, MaxWidth = 300 });
         return new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+    }
+
+    private StackPanel PictureRow(string title, string id, bool forMagnet)
+    {
+        var choose = new Button { Content = Texts.Get("NumberBoardChoosePicture") };
+        AutomationProperties.SetAutomationId(choose, id);
+        choose.Click += async (_, _) => await ChoosePictureAsync(forMagnet);
+        var remove = new Button { Content = Texts.Get("NumberBoardRemovePicture") };
+        AutomationProperties.SetAutomationId(remove, id + "Remove");
+        remove.Click += (_, _) => SetPicture(forMagnet, "");
+        return new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = title, FontWeight = FontWeights.SemiBold },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { choose, remove } },
+            },
+        };
     }
 
     /// <summary>"Boys: from [1] to [13]" — the last number never goes below the first.</summary>

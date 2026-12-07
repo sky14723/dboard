@@ -30,6 +30,10 @@ public sealed partial class MainWindow
             }
             if(key?.GetValue("Palette") is string[] palette)
                 foreach(var text in palette.Take(14)) if(uint.TryParse(text,System.Globalization.NumberStyles.HexNumber,null,out var value)) savedInkColors.Add(FromColorValue(value));
+            for(int i=0;i<3;i++) if(key?.GetValue("PenStyle"+i) is int style) penStyles[i]=Math.Clamp(style,0,3);
+            touchHold=key?.GetValue("TouchHold") is not int hold || hold!=0;
+            palmErase=key?.GetValue("PalmErase") is not int palm || palm!=0;
+            inkSmoothing=key?.GetValue("Smoothing") is int smoothing ? Math.Clamp(smoothing,0,2) : 0;
             eraseWholeStrokes=key?.GetValue("EraseWholeStrokes") is int whole && whole!=0;
             shapeRecognition=key?.GetValue("StraightenShapes") is int straighten && straighten!=0;
             selectedPenColor=penColors[activePen];
@@ -42,6 +46,10 @@ public sealed partial class MainWindow
         {
             using var key=Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
             for(int i=0;i<3;i++) {key.SetValue("PenColor"+i,ColorValue(PenColor(i)).ToString("X8"));key.SetValue("PenWidth"+i,penWidths[i].ToString(System.Globalization.CultureInfo.InvariantCulture));}
+            for(int i=0;i<3;i++) key.SetValue("PenStyle"+i,penStyles[i],RegistryValueKind.DWord);
+            key.SetValue("TouchHold",touchHold?1:0,RegistryValueKind.DWord);
+            key.SetValue("PalmErase",palmErase?1:0,RegistryValueKind.DWord);
+            key.SetValue("Smoothing",inkSmoothing,RegistryValueKind.DWord);
             key.SetValue("EraseWholeStrokes",eraseWholeStrokes?1:0,RegistryValueKind.DWord);
             key.SetValue("StraightenShapes",shapeRecognition?1:0,RegistryValueKind.DWord);
             key.SetValue("Palette",savedInkColors.Select(c=>ColorValue(c).ToString("X8")).ToArray(),RegistryValueKind.MultiString);

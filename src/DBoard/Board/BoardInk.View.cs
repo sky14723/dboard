@@ -115,6 +115,10 @@ internal sealed partial class BoardInk
         {
             var point = args.GetCurrentPoint(View);
             var screen = AsVector(point.Position);
+            // Fingers or a pen whose "released" never came (it happens on some panels) are forgotten here,
+            // or a new single touch would count as a two-finger move and draw nothing.
+            foreach (uint old in touches.Keys.Where(id => id != args.Pointer.PointerId && !NativePointer.InContact(id)).ToList()) ReleaseTouch(old);
+            if (pointer is uint held && held != args.Pointer.PointerId && !NativePointer.InContact(held)) FinishPointer(null);
             if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
             {
                 touches[args.Pointer.PointerId] = screen;
@@ -129,8 +133,6 @@ internal sealed partial class BoardInk
                 if (gesture) { args.Handled = true; return; }
             }
 
-            // A pen or mouse press while an old stroke is still open (its "released" was lost): close that one first.
-            if (pointer.HasValue && pointer != args.Pointer.PointerId && args.Pointer.PointerDeviceType != PointerDeviceType.Touch) FinishPointer(null);
             if (pointer.HasValue || panPointer.HasValue) return;
             if (point.Properties.IsMiddleButtonPressed || Tool == PanTool)
             {
@@ -152,7 +154,7 @@ internal sealed partial class BoardInk
             bool palm = args.Pointer.PointerDeviceType == PointerDeviceType.Touch && IsPalm(point.Properties.ContactRect, out palmSize);
             if (palm) StartPalm(palmSize);
             // Touch and mouse: a still hold opens the tool palette; a pen starts drawing at once.
-            pendingHold = !palm && args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
+            pendingHold = TouchHold && !palm && args.Pointer.PointerDeviceType != PointerDeviceType.Pen;
             if (pendingHold) holdTimer.Start();
             else Begin(pendingPoint);
             args.Handled = true;
@@ -313,6 +315,8 @@ internal sealed partial class BoardInk
 
     /// <summary>Wider than this (in DIPs) a touch is a palm, not a finger.</summary>
     public const float PalmSize = 40, MaxPalm = 320;
+    /// <summary>On: a still touch (or mouse) hold opens the tools, so a touch draws once it moves. Off: a touch draws at once.</summary>
+    public bool TouchHold { get; set; } = true;
     /// <summary>On: a palm erases. Off: every touch draws.</summary>
     public bool PalmErase { get; set; } = true;
     private bool palmActive;
@@ -373,4 +377,27 @@ internal sealed partial class BoardInk
                 drawing.DrawLine(x, topLeft.Y, x, bottomRight.Y, color, width);
         }
     }
+}
+
+/// <summary>Asks Windows whether a pointer (finger, pen or pressed mouse) is still down.</summary>
+internal static partial class NativePointer
+{
+    public static bool InContact(uint id) => GetPointerInfo(id, out var info) && (info.Flags & 0x4) != 0; // POINTER_FLAG_INCONTACT
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct PointerInfo
+    {
+        public uint Type, Id, FrameId, Flags;
+        public nint Source, Target;
+        public long Pixel, Himetric, RawPixel, RawHimetric;
+        public uint Time, HistoryCount;
+        public int InputData;
+        public uint Keys;
+        public ulong PerformanceCount;
+        public uint ButtonChange;
+    }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool GetPointerInfo(uint id, out PointerInfo info);
 }

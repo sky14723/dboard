@@ -347,5 +347,17 @@
   "NumberBoardTo": "Last number",
   "NumberBoardItem": "No. {0}",
   "NumberBoardItemOn": "No. {0}, on",
-  "NumberBoardHelp": "Touch a number to put its magnet on; touch again to take it off. It is remembered after closing."
+  "NumberBoardHelp": "Touch a number to put its magnet on; touch again to take it off. It is remembered after closing.",
+  "NumberBoardMagnetPicture": "Picture in the magnets",
+  "NumberBoardBoardPicture": "Board background picture",
+  "NumberBoardChoosePicture": "Choose picture",
+  "NumberBoardRemovePicture": "Remove picture",
+  "InkTuning": "Ink tuning",
+  "TouchDrawsAtOnce": "Touch draws at once (no hold for tools)",
+  "PalmEraseOption": "Erase with the palm",
+  "SmoothingOff": "No line steadying",
+  "SmoothingLow": "Steady lines a little",
+  "SmoothingHigh": "Steady lines a lot",
+  "WindowsTouchCalibration": "Touch position calibration (Windows)…",
+  "TouchCalibrationMissing": "Windows' touch calibration tool isn't on this computer. Use 'Tablet PC Settings' in Control Panel."
 }

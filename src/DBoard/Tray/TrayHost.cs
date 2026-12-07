@@ -136,6 +136,7 @@ internal sealed class TrayHost : IDisposable
                         if (command == TrayCommands.OpenUpdate) Update.UpdateWindow.Open();
                         else if (command == TrayCommands.Quit) _ = ExitAsync();
                         else if (command == TrayCommands.CameraBeside) OpenCameraBeside();
+                        else if (command == TrayCommands.NumberBoard) NumberBoardWindow.Open(onTop: true);
                         else if (command != 0) OpenMode((BoardMode)command);
                         else if (activeMode.HasValue) RevealActiveMode();
                         else ShowLauncher();
