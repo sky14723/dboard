@@ -119,6 +119,8 @@ public static class DBoardWindowProbe
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd,out MenuRect rect);
     [StructLayout(LayoutKind.Sequential)] private struct ScreenPoint {public int X,Y;}
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(ScreenPoint point);
+    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hwnd,out MenuRect rect);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hwnd,ref ScreenPoint point);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr hwnd,uint flags);
     public static int WindowHeight(IntPtr window)
     {
@@ -131,7 +133,12 @@ public static class DBoardWindowProbe
     {
         MenuRect before,after;
         if(!GetWindowRect(window,out before)) return 0;
-        int x=before.Left+14,y=(before.Top+before.Bottom)/2;
+        // The grip is the first 28 px of the client area (the window rect also holds invisible borders).
+        MenuRect client; GetClientRect(window,out client);
+        var origin=new ScreenPoint(); ClientToScreen(window,ref origin);
+        int x=origin.X+14,y=origin.Y+(client.Bottom-client.Top)/2;
+        var under=WindowFromPoint(new ScreenPoint {X=x,Y=y});
+        var underClass=new StringBuilder(256); GetClassName(under,underClass,underClass.Capacity);
         SetForegroundWindow(window);
         SetCursorPos(x,y);
         System.Threading.Thread.Sleep(150);
@@ -140,7 +147,7 @@ public static class DBoardWindowProbe
         mouse_event(4,0,0,0,UIntPtr.Zero);
         System.Threading.Thread.Sleep(300);
         GetWindowRect(window,out after);
-        LastDrag="before "+before.Left+","+before.Top+","+before.Right+","+before.Bottom+" after "+after.Left+","+after.Top+","+after.Right+","+after.Bottom+" grip "+x+","+y;
+        LastDrag="before "+before.Left+","+before.Top+","+before.Right+","+before.Bottom+" after "+after.Left+","+after.Top+","+after.Right+","+after.Bottom+" grip "+x+","+y+" client "+client.Right+"x"+client.Bottom+" under "+underClass+(under==window||GetAncestor(under,2)==window?" (toolbar)":" (other)");
         return (after.Left-before.Left)+(after.Top-before.Top);
     }
     public static bool ToolbarReceivesInput(IntPtr toolbar)
