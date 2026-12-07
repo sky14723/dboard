@@ -301,7 +301,6 @@
   "ClearInk": "모두 지우기",
   "QrCode": "QR 코드 만들기",
   "QrPlaceholder": "링크나 글을 입력하세요",
-  "QrInsert": "판서에 넣기",
   "QrHelp": "주소(https://…)나 짧은 글을 넣으면 바로 QR 코드가 만들어져요. 학생들이 휴대폰 카메라로 찍으면 열려요.",
   "QrTooLong": "글이 너무 길어요. 줄여 주세요.",
   "QrCodeShort": "QR 코드",

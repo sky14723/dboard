@@ -301,7 +301,6 @@
   "ClearInk": "Erase all",
   "QrCode": "Make a QR code",
   "QrPlaceholder": "Type a link or text",
-  "QrInsert": "Put on the board",
   "QrHelp": "Type an address (https://…) or a short text and the QR code appears. Students open it with their phone camera.",
   "QrTooLong": "The text is too long. Please shorten it.",
   "QrCodeShort": "QR code",

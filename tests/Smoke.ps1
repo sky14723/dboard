@@ -289,12 +289,6 @@ try {
     Invoke-BoardUi 'TimerClose' 'Invoke'
     Invoke-BoardUi 'BoardTimer' 'Hidden'
     'Board timer: preset, minute/second arrows, countdown, pause and close passed.'
-    Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'
-    Invoke-BoardUi 'QrCodeMenu' 'Invoke'
-    Invoke-BoardUi 'QrText' 'Text' 'https://example.com/class'
-    Invoke-BoardUi 'QrInsert'
-    for($i=0;$i -lt 3 -and [DBoardWindowProbe]::HasPopup($touch.Id);$i++) {[DBoardWindowProbe]::Key($boardWindow,0x1b)}
-    'QR code maker: opened from the board menu and made a code.'
     # The board's camera button shows the camera process as a small always-on-top window; the board stays open.
     $cameraId = $modePids[3]
     Invoke-BoardUi 'BoardOptionsMenu' 'Invoke'

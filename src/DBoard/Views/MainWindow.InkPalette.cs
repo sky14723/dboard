@@ -124,9 +124,6 @@ public sealed partial class MainWindow
         // Also here for a narrow window, where the erase-all button doesn't fit on the bar.
         var clearItem=new MenuFlyoutItem {Text=Texts.Get("ClearInk"),Icon=new FontIcon {Glyph="\uE74D"}};
         clearItem.Click+=(_,_)=>{palettePopup?.Hide();ink?.ClearInk();};menu.Items.Add(clearItem);
-        var qr=new MenuFlyoutItem {Text=Texts.Get("QrCode"),Icon=new FontIcon {Glyph="\uED14"}};
-        AutomationProperties.SetAutomationId(qr,popup?"QrCodePopupMenu":"QrCodeMenu");
-        qr.Click+=(_,_)=>ShowQrMaker(more);menu.Items.Add(qr);
         foreach(var option in new[]{("EnlargePicture",1.2),("ShrinkPicture",1/1.2),("DeletePicture",0.0)})
         {
             double factor=option.Item2;
