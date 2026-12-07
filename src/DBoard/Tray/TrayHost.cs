@@ -58,7 +58,18 @@ internal sealed class TrayHost : IDisposable
         ShowLauncher();
     }
 
+    private bool preparingUpdate;
+
     private async Task<bool> PrepareUpdateAsync()
+    {
+        // Stays set once the workers are closed: their exit notices can arrive after this returns.
+        preparingUpdate = true;
+        bool closed = await CloseWorkersForUpdateAsync();
+        if (!closed) preparingUpdate = false;
+        return closed;
+    }
+
+    private async Task<bool> CloseWorkersForUpdateAsync()
     {
         foreach (var entry in workers.ToArray())
         {
@@ -113,8 +124,20 @@ internal sealed class TrayHost : IDisposable
             launcher.Closed += (_, _) => launcher = null;
         }
         Appearance.ApplyCurrent(launcher);
+        CenterOnScreen(launcher.AppWindow);
         launcher.AppWindow.Show();
         launcher.Activate();
+    }
+
+    /// <summary>The start window opens in the middle of the screen the mouse is on.</summary>
+    private static void CenterOnScreen(Microsoft.UI.Windowing.AppWindow window)
+    {
+        var display = Native.GetCursorPos(out var cursor)
+            ? Microsoft.UI.Windowing.DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(cursor.X, cursor.Y), Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
+            : Microsoft.UI.Windowing.DisplayArea.Primary;
+        var work = display.WorkArea;
+        var size = window.Size;
+        window.Move(new Windows.Graphics.PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2), work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
     }
 
     private bool ConcealActiveMode()
@@ -247,11 +270,17 @@ internal sealed class TrayHost : IDisposable
     {
         if (closing || !workers.TryGetValue(mode, out var current) || current != worker) return;
         workers.Remove(mode);
-        if (activeMode == mode) { activeMode = null; revealTimer.Stop(); }
+        bool wasShown = activeMode == mode;
+        if (wasShown) { activeMode = null; revealTimer.Stop(); }
         if (mode == BoardMode.Camera) { cameraBeside = false; cameraBesideTimer.Stop(); }
         var crash = new CrashInfo(mode, worker.Process.Id, worker.Process.ExitCode, worker.LogId);
         worker.Process.Dispose();
-        if (crash.ExitCode == 0) return;
+        if (crash.ExitCode == 0)
+        {
+            // A mode closed normally: back to the start window, unless an update is closing everything.
+            if (wasShown && !preparingUpdate && activeMode is null) ShowLauncher();
+            return;
+        }
         CrashLog.Append(crash.LogId, crash.Title, Texts.Get("ExitCode") + " " + crash.Code);
         ShowCrash(crash);
     }

@@ -321,7 +321,7 @@ public sealed partial class MainWindow : Window
         Toolbar.Background=new SolidColorBrush(Colors.Transparent);
         Body.Children.Add(ink.View);
         inkPaletteHost = CreateInkPalette();
-        Toolbar.PrimaryCommands.Add(new AppBarElementContainer { Content = inkPaletteHost });
+        Toolbar.PrimaryCommands.Add(Centered(inkPaletteHost));
         ChangeInkTool();
     }
 
