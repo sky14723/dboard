@@ -108,6 +108,8 @@ public sealed partial class MainWindow
         TitleBar.Visibility=floating?Visibility.Collapsed:Visibility.Visible;
         Root.RowDefinitions[0].Height=new GridLength(floating?0:40);
         Toolbar.Margin=new Thickness(floating?OverlayGripWidth:0,0,0,floating?OverlayBottomPadding:0);
+        // Floating: the tools start right after the grip, so they never cover it even if the window is a pixel short.
+        Toolbar.HorizontalAlignment=floating?HorizontalAlignment.Left:HorizontalAlignment.Center;
         Toolbar.OverflowButtonVisibility=floating?CommandBarOverflowButtonVisibility.Collapsed:CommandBarOverflowButtonVisibility.Auto;
         // Hide the caption buttons that a content-extended title bar still draws over the tools.
         try { AppWindow.TitleBar.PreferredHeightOption=floating?TitleBarHeightOption.Collapsed:TitleBarHeightOption.Standard; }
@@ -129,7 +131,7 @@ public sealed partial class MainWindow
         var want=Toolbar.DesiredSize;
         // The desired size already holds the toolbar's margins: the grip on the left, the padding below.
         if(want.Width<200 || want.Height<40) want=new Windows.Foundation.Size(CompactPaletteWidth+16+OverlayGripWidth,80+OverlayBottomPadding);
-        int width=(int)Math.Min(work.Width-16,Math.Ceiling((want.Width+2)*scale));
+        int width=(int)Math.Min(work.Width-16,Math.Ceiling((want.Width+8)*scale));
         int height=(int)Math.Ceiling((want.Height+2)*scale);
         int x,y;
         if(overlayAnchor is { } pen)
