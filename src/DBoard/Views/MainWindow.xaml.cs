@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
                     closeConfirmed = true;
                     LeaveCameraMode();
                     ExitOverlay();
+                    SaveWindowBounds();
                     DispatcherQueue.TryEnqueue(Close);
                 }
             }
@@ -186,6 +187,7 @@ public sealed partial class MainWindow : Window
         if (cameraCompact) { LeaveCameraCompact(); return true; }
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
+        if (!windowPlaced) { windowPlaced = true; PlaceWindow(); }
         AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.Restore();
         Activate();
@@ -207,6 +209,43 @@ public sealed partial class MainWindow : Window
         if (mode == BoardMode.Camera) StartCameraMode();
         if (mode == BoardMode.Touch) { WatchInbox(); _ = ImportInboxAsync(); }
         return true;
+    }
+
+    private bool windowPlaced;
+
+    /// <summary>
+    /// First showing: full-screen modes go to the monitor chosen in the start window (their last
+    /// windowed place if it is on that monitor); windowed modes open where they were last closed.
+    /// </summary>
+    private void PlaceWindow()
+    {
+        try
+        {
+            var saved = DisplayPlacement.LastBounds(mode);
+            var size = AppWindow.Size;
+            if (mode is BoardMode.Touch or BoardMode.Lesson or BoardMode.Classroom)
+            {
+                var target = DisplayPlacement.Target(saved);
+                AppWindow.MoveAndResize(saved is { } last && DisplayPlacement.IsOn(last, target) ? last : DisplayPlacement.Centered(target, size.Width, size.Height));
+            }
+            else AppWindow.MoveAndResize(saved ?? DisplayPlacement.Centered(DisplayPlacement.Target(), size.Width, size.Height));
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            ((App)Application.Current).LogOperation("Place window", error.Message);
+        }
+    }
+
+    /// <summary>Remembers the window's place for next time: its windowed size, not full screen or maximized.</summary>
+    private void SaveWindowBounds()
+    {
+        if (cameraCompact || !windowPlaced) return;
+        RectInt32 bounds;
+        if (boardFullScreen) bounds = windowedBoardBounds;
+        else if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Restored })
+            bounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        else return;
+        DisplayPlacement.SaveBounds(mode, bounds);
     }
 
     private void BuildModeMenu()

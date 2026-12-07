@@ -39,6 +39,13 @@ public sealed partial class LauncherWindow : Window
         UpdateButton.Content = Texts.Get("CheckUpdates");
         ThemePicker.ItemsSource = new[] { Texts.Get("ThemeSystem"), Texts.Get("ThemeLight"), Texts.Get("ThemeDark") };
         ThemePicker.SelectedIndex = (int)Appearance.Theme;
+        MonitorLabel.Text = Texts.Get("Monitor");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(MonitorPicker, "LauncherMonitor");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MonitorPicker, Texts.Get("Monitor"));
+        ToolTipService.SetToolTip(MonitorPicker, Texts.Get("MonitorHelp"));
+        RefreshMonitors();
+        // Monitors come and go (a projector plugged in): list them again each time the window is shown.
+        Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) RefreshMonitors(); };
         ready = true;
         Root.Loaded += async (_, _) =>
         {
@@ -53,6 +60,23 @@ public sealed partial class LauncherWindow : Window
     private void SelectTheme(object sender, SelectionChangedEventArgs args)
     {
         if (ready && ThemePicker.SelectedIndex >= 0) Appearance.SetTheme((AppThemeChoice)ThemePicker.SelectedIndex);
+    }
+    private void RefreshMonitors()
+    {
+        bool wasReady = ready;
+        ready = false;
+        try
+        {
+            var choices = DisplayPlacement.Choices();
+            MonitorPicker.ItemsSource = choices;
+            string preferred = DisplayPlacement.Preferred;
+            MonitorPicker.SelectedItem = choices.FirstOrDefault(c => c.Id == preferred) ?? choices[0];
+        }
+        finally { ready = wasReady; }
+    }
+    private void SelectMonitor(object sender, SelectionChangedEventArgs args)
+    {
+        if (ready && MonitorPicker.SelectedItem is DisplayPlacement.Choice choice) DisplayPlacement.Preferred = choice.Id;
     }
     private void OpenTimer(object sender, RoutedEventArgs args) => TimerWindow.Open();
     private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();

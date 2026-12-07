@@ -287,5 +287,10 @@
   "RulerLengthCm": "Ruler length (cm)",
   "RulerLengthMm": "Ruler length (mm)",
   "RulerCorrection": "Real size correction (%)",
-  "RulerCorrectionHelp": "The ruler uses the screen size your monitor reports. Hold a real ruler to the screen; if they differ, adjust this. Example: if 10 cm on screen is really 9 cm, use 111%."
+  "RulerCorrectionHelp": "The ruler uses the screen size your monitor reports. Hold a real ruler to the screen; if they differ, adjust this. Example: if 10 cm on screen is really 9 cm, use 111%.",
+  "Monitor": "Monitor",
+  "MonitorAuto": "Automatic (where the mouse is)",
+  "MonitorNumber": "Monitor {0} ({1}×{2})",
+  "MonitorPrimary": "main",
+  "MonitorHelp": "The digital board, lesson viewer, classroom screens and start window open on this monitor. Windows open where they were last closed."
 }

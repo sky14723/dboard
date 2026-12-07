@@ -129,13 +129,10 @@ internal sealed class TrayHost : IDisposable
         launcher.Activate();
     }
 
-    /// <summary>The start window opens in the middle of the screen the mouse is on.</summary>
+    /// <summary>The start window opens in the middle of the chosen monitor (automatic: the one with the mouse).</summary>
     private static void CenterOnScreen(Microsoft.UI.Windowing.AppWindow window)
     {
-        var display = Native.GetCursorPos(out var cursor)
-            ? Microsoft.UI.Windowing.DisplayArea.GetFromPoint(new Windows.Graphics.PointInt32(cursor.X, cursor.Y), Microsoft.UI.Windowing.DisplayAreaFallback.Primary)
-            : Microsoft.UI.Windowing.DisplayArea.Primary;
-        var work = display.WorkArea;
+        var work = DisplayPlacement.Target().WorkArea;
         var size = window.Size;
         window.Move(new Windows.Graphics.PointInt32(work.X + Math.Max(0, (work.Width - size.Width) / 2), work.Y + Math.Max(0, (work.Height - size.Height) / 2)));
     }

@@ -287,5 +287,10 @@
   "RulerLengthCm": "자 길이 (cm)",
   "RulerLengthMm": "자 길이 (mm)",
   "RulerCorrection": "실제 크기 보정 (%)",
-  "RulerCorrectionHelp": "모니터가 알려 준 화면 크기로 실제 길이를 맞춥니다. 진짜 자를 화면에 대 보고 다르면 이 값을 조정하세요. 예: 화면의 10cm가 실제로 9cm면 111%."
+  "RulerCorrectionHelp": "모니터가 알려 준 화면 크기로 실제 길이를 맞춥니다. 진짜 자를 화면에 대 보고 다르면 이 값을 조정하세요. 예: 화면의 10cm가 실제로 9cm면 111%.",
+  "Monitor": "모니터",
+  "MonitorAuto": "자동 (마우스가 있는 화면)",
+  "MonitorNumber": "모니터 {0} ({1}×{2})",
+  "MonitorPrimary": "주 모니터",
+  "MonitorHelp": "전체 화면으로 여는 판서, 수업자료 뷰어, 교실 화면과 시작 창을 이 모니터에 엽니다. 창 모드는 마지막으로 닫은 자리에 열립니다."
 }
