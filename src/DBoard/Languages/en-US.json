@@ -279,5 +279,6 @@
   "PeriodNumber": "Period {0}",
   "UntilPeriod": "Until {0}",
   "ClassesOver": "Classes are over for today",
-  "NowActivity": "Now"
+  "NowActivity": "Now",
+  "NoCameraPrompt": "No USB camera is connected.\nPlug in a camera and try again.\n\nOpen the document camera anyway? It turns on by itself once a camera is plugged in."
 }

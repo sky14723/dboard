@@ -146,10 +146,12 @@ internal sealed class TrayHost : IDisposable
         else revealTimer.Start();
     }
 
-    private void OpenMode(BoardMode mode)
+    private async void OpenMode(BoardMode mode)
     {
         if (closing || showingCrash) return;
         if (activeMode == mode) { RevealActiveMode(); return; }
+        if (mode == BoardMode.Camera && !await CameraReadyAsync()) return;
+        if (closing || showingCrash || activeMode == mode) return;
         // Opening the camera in full from its small window: it grows, it isn't closed first.
         if (mode == BoardMode.Camera) { cameraBeside = false; cameraBesideTimer.Stop(); }
         if (!ConcealActiveMode()) return;
@@ -157,6 +159,41 @@ internal sealed class TrayHost : IDisposable
         if (!EnsureWorker(mode)) return;
         activeMode = mode;
         RevealActiveMode();
+    }
+
+    private bool askingAboutCamera;
+
+    /// <summary>
+    /// Before the document camera starts: is a USB camera plugged in? If not, a Windows message box
+    /// says so and asks whether to open it anyway (it turns the camera on by itself once plugged in).
+    /// A camera process that is already running is just shown.
+    /// </summary>
+    private async Task<bool> CameraReadyAsync()
+    {
+        if (workers.TryGetValue(BoardMode.Camera, out var running) && !running.Process.HasExited) return true;
+        if (askingAboutCamera) return false;
+        askingAboutCamera = true;
+        try
+        {
+            try
+            {
+                if ((await CameraDevices.FindUsbCamerasAsync()).Length > 0) return true;
+            }
+            catch (Exception error)
+            {
+                CrashLog.Append(Guid.Empty, "Camera enumeration", error.ToString());
+                return true; // can't tell: let the camera window say what it finds
+            }
+            const uint YesNo = 0x4, Information = 0x40, DefaultNo = 0x100, Foreground = 0x10000, TopMost = 0x40000;
+            // On a worker thread so the tray keeps answering while the box is open.
+            int answer = await Task.Run(() => Native.MessageBoxW(0, Texts.Get("NoCameraPrompt"), BoardModes.GetWindowTitle(BoardMode.Camera),
+                YesNo | Information | DefaultNo | Foreground | TopMost));
+            return answer == 6; // IDYES
+        }
+        finally
+        {
+            askingAboutCamera = false;
+        }
     }
 
     /// <summary>Starts the mode's process if it isn't running. <paramref name="compact"/> starts the camera small.</summary>
@@ -185,10 +222,11 @@ internal sealed class TrayHost : IDisposable
     }
 
     /// <summary>The board's camera button: the camera opens as a small window beside the board, which stays open.</summary>
-    private void OpenCameraBeside()
+    private async void OpenCameraBeside()
     {
         if (closing || showingCrash) return;
         if (activeMode == BoardMode.Camera) { RevealActiveMode(); return; }
+        if (!await CameraReadyAsync() || closing || showingCrash) return;
         if (!EnsureWorker(BoardMode.Camera, compact: true)) return;
         cameraBeside = true;
         cameraBesideAttempts = 0;

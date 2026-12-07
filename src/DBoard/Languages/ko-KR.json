@@ -279,5 +279,6 @@
   "PeriodNumber": "{0}교시",
   "UntilPeriod": "{0} 시작까지",
   "ClassesOver": "오늘 수업이 모두 끝났어요",
-  "NowActivity": "지금 활동"
+  "NowActivity": "지금 활동",
+  "NoCameraPrompt": "연결된 USB 카메라가 없습니다.\n카메라를 연결한 뒤 다시 실행해 주세요.\n\n그래도 실물화상기를 열까요? 연 뒤에 카메라를 꽂으면 자동으로 켜집니다."
 }

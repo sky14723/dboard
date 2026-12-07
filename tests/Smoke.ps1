@@ -111,6 +111,18 @@ try {
     $modePids = @{}
     foreach ($mode in 1,2,3) {
         Send-Mode $mode
+        if ($mode -eq 3) {
+            # No USB camera on the CI machine: the tray asks first. "No" opens nothing, "Yes" opens the camera anyway.
+            Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -ne [IntPtr]::Zero } 'The no-camera message box did not appear.'
+            $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),7)
+            Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -eq [IntPtr]::Zero } 'The no-camera message box did not close.'
+            Start-Sleep -Milliseconds 1000
+            if (@(Get-AppProcesses | Where-Object { $_.Id -ne $tray.Id }).Count -ne 2) { throw 'Answering No still opened the camera.' }
+            Send-Mode 3
+            Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -ne [IntPtr]::Zero } 'The no-camera message box did not appear again.'
+            $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),6)
+            'No-camera message box: No opened nothing, Yes opened the camera.'
+        }
         Wait-For {
             $children = @(Get-AppProcesses | Where-Object { $_.Id -ne $tray.Id })
             $children.Count -eq $mode

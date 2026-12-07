@@ -49,6 +49,8 @@ public static class DBoardWindowProbe
         },IntPtr.Zero);
         return windows.ToArray();
     }
+    /// <summary>Presses a message box button: 6 = Yes, 7 = No.</summary>
+    public static bool Answer(IntPtr hwnd,int button) => PostMessage(hwnd,0x0111,new IntPtr(button),IntPtr.Zero);
     public static bool Close(IntPtr hwnd) => PostMessage(hwnd,0x0010,IntPtr.Zero,IntPtr.Zero);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,StringBuilder name,int size);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
