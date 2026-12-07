@@ -158,6 +158,26 @@ internal sealed partial class BoardInk : IDisposable
         Invalidate();
     }
 
+    private static bool InSquare(Vector2 p, Vector2 center, float half) =>
+        MathF.Abs(p.X - center.X) <= half && MathF.Abs(p.Y - center.Y) <= half;
+
+    /// <summary>Does the segment a-b pass through the square (Liang-Barsky clipping)?</summary>
+    private static bool SegmentCrossesSquare(Vector2 a, Vector2 b, Vector2 center, float half)
+    {
+        float t0 = 0, t1 = 1;
+        var d = b - a;
+        bool Clip(float p, float q)
+        {
+            if (p == 0) return q >= 0;
+            float r = q / p;
+            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+            else { if (r < t0) return false; if (r < t1) t1 = r; }
+            return true;
+        }
+        return Clip(-d.X, a.X - (center.X - half)) && Clip(d.X, center.X + half - a.X)
+            && Clip(-d.Y, a.Y - (center.Y - half)) && Clip(d.Y, center.Y + half - a.Y);
+    }
+
     private void Erase(Vector2 point)
     {
         bool changed = false;
@@ -165,9 +185,10 @@ internal sealed partial class BoardInk : IDisposable
         var next = new List<Stroke>();
         foreach (var stroke in strokes)
         {
-            float radius = (eraser + stroke.Width) / 2;
-            bool Hit(int i) => Vector2.DistanceSquared(point, stroke.Points[i]) <= radius * radius
-                || i > 0 && DistanceToSegment(point, stroke.Points[i - 1], stroke.Points[i]) <= radius;
+            // The eraser is the square drawn as its pointer, grown by half the line's width.
+            float half = (eraser + stroke.Width) / 2;
+            bool Hit(int i) => InSquare(stroke.Points[i], point, half)
+                || i > 0 && SegmentCrossesSquare(stroke.Points[i - 1], stroke.Points[i], point, half);
 
             if (EraseWholeStrokes)
             {

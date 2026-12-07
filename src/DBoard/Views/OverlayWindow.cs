@@ -148,6 +148,11 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
                     return 0;
                 }
                 if (message == 0x0084) return self.passThrough ? -1 : 1; // WM_NCHITTEST
+                if (message == 0x0020 && (lParam & 0xffff) == 1 && !self.passThrough) // WM_SETCURSOR over the board
+                {
+                    nint cursor = BoardCursors.Handle(self.ink, self.scale);
+                    if (cursor != 0) { SetCursor(cursor); return 1; }
+                }
                 if (message is 0x0246 or 0x0245 or 0x0247) // WM_POINTERDOWN / UPDATE / UP
                 {
                     if (message == 0x0247 && self.longPressReady)
@@ -246,6 +251,7 @@ internal sealed unsafe partial class OverlayWindow : IDisposable
         if (ReferenceEquals(instance,this)) instance = null;
     }
 
+    [LibraryImport("user32.dll")] private static partial nint SetCursor(nint cursor);
     [StructLayout(LayoutKind.Sequential)] private struct Point {public int X,Y;}
     [StructLayout(LayoutKind.Sequential)] private struct Size {public int Width,Height;}
     [StructLayout(LayoutKind.Sequential,Pack=1)] private struct Blend {public byte BlendOp,BlendFlags,SourceConstantAlpha,AlphaFormat;}

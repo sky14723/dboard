@@ -392,10 +392,29 @@ public sealed partial class MainWindow : Window
         Toolbar.HorizontalAlignment=HorizontalAlignment.Center;
         Toolbar.IsDynamicOverflowEnabled=false;
         Toolbar.Background=new SolidColorBrush(Colors.Transparent);
-        Body.Children.Add(ink.View);
+        Body.Children.Add(InkHost());
         inkPaletteHost = CreateInkPalette();
         Toolbar.PrimaryCommands.Add(Centered(inkPaletteHost));
         ChangeInkTool();
+    }
+
+    private BoardCursorArea? inkCursorArea;
+
+    /// <summary>The canvas inside an area whose pointer shows the pen's ring or the eraser's square.</summary>
+    private BoardCursorArea InkHost()
+    {
+        inkCursorArea = new BoardCursorArea();
+        inkCursorArea.Children.Add(ink!.View);
+        ink.View.PointerEntered += (_, _) => RefreshBoardCursor();
+        ink.View.PointerMoved += (_, _) => RefreshBoardCursor();
+        return inkCursorArea;
+    }
+
+    private void RefreshBoardCursor()
+    {
+        if (ink is null || inkCursorArea is null) return;
+        var cursor = BoardCursors.Xaml(ink, Root.XamlRoot?.RasterizationScale ?? 1);
+        if (!ReferenceEquals(cursor, inkCursorArea.Cursor)) inkCursorArea.Cursor = cursor;
     }
 
     private void ChangeInkTool()
@@ -412,6 +431,7 @@ public sealed partial class MainWindow : Window
         ink.EraseWholeStrokes = eraseWholeStrokes;
         ink.ShapeRecognition = shapeRecognition;
         RefreshInkPalette();
+        RefreshBoardCursor();
     }
 
     private void SetBoardBackground(int value)
@@ -453,6 +473,7 @@ public sealed partial class MainWindow : Window
         SyncTimerWithOverlay();
         RefreshInkPalette();
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        ShowFloatingToolbar(true);
         ResizeOverlayToolbar();
         Activate();
     }
@@ -468,6 +489,7 @@ public sealed partial class MainWindow : Window
         RefreshInkPalette();
 
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = false;
+        ShowFloatingToolbar(false);
         AppWindow.MoveAndResize(normalBounds);
         if(restoreBoardFullScreen) {restoreBoardFullScreen=false;SetBoardFullScreen(true);}
     }

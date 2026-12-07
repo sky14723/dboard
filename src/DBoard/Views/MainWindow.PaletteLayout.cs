@@ -54,6 +54,8 @@ public sealed partial class MainWindow
     {
         double scale=Root.XamlRoot?.RasterizationScale??1;
         double screen=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea.Width/scale;
+        // The transparent board's floating toolbar keeps its compact set; the window is sized to fit it.
+        if(!popup && overlay is not null) return CompactPaletteWidth+32;
         return Math.Max(240,(popup?screen:Root.ActualWidth>0?Math.Min(Root.ActualWidth,screen):screen)-(popup?64:96));
     }
     private void UpdatePaletteLayout()
@@ -74,12 +76,71 @@ public sealed partial class MainWindow
             layout.Guides.Visibility=budget>=CompactPaletteWidth+count*52+(extras?extrasWidth:0)+104?Visibility.Visible:Visibility.Collapsed;
         }
     }
+    private const double OverlayGripWidth=28;
+    private const string OverlayBarName="OverlayBar";
+    private Border? overlayGrip;
+    private Brush? normalRootBackground;
+    private bool placingOverlayBar;
+
+    /// <summary>
+    /// The transparent board's toolbar floats like a button bar: no title bar, just the tools and a
+    /// grip to drag it by. It opens where it was last put on its monitor (first time: top centre).
+    /// </summary>
+    private void ShowFloatingToolbar(bool floating)
+    {
+        if(AppWindow.Presenter is OverlappedPresenter presenter) presenter.SetBorderAndTitleBar(true,!floating);
+        if(floating && overlayGrip is null)
+        {
+            overlayGrip=new Border {Width=OverlayGripWidth,HorizontalAlignment=HorizontalAlignment.Left,Background=new SolidColorBrush(Colors.Transparent),
+                Child=new FontIcon {Glyph="\uE784",FontSize=16,Opacity=.6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}};
+            Grid.SetRow(overlayGrip,1);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(overlayGrip,"OverlayToolbarGrip");
+            ToolTipService.SetToolTip(overlayGrip,Texts.Get("MoveToolbar"));
+            Root.Children.Add(overlayGrip);
+        }
+        if(overlayGrip is not null) overlayGrip.Visibility=floating?Visibility.Visible:Visibility.Collapsed;
+        TitleBar.Visibility=floating?Visibility.Collapsed:Visibility.Visible;
+        Root.RowDefinitions[0].Height=new GridLength(floating?0:40);
+        Toolbar.Margin=new Thickness(floating?OverlayGripWidth:0,0,0,0);
+        Toolbar.OverflowButtonVisibility=floating?CommandBarOverflowButtonVisibility.Collapsed:CommandBarOverflowButtonVisibility.Auto;
+        if(floating)
+        {
+            normalRootBackground??=Root.Background;
+            SetTitleBar(overlayGrip);
+            RefreshInkPalette();
+        }
+        else
+        {
+            if(normalRootBackground is not null) Root.Background=normalRootBackground;
+            SetTitleBar(TitleBar);
+        }
+    }
+
     private void ResizeOverlayToolbar()
     {
         double scale=Root.XamlRoot?.RasterizationScale??1;
         var work=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)Math.Min(work.Width-16,(CompactPaletteWidth+128)*scale),(int)(150*scale)));
+        UpdatePaletteLayout();
+        Toolbar.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
+        var want=Toolbar.DesiredSize;
+        if(want.Width<200 || want.Height<40) want=new Windows.Foundation.Size(CompactPaletteWidth+16,80);
+        int width=(int)Math.Min(work.Width-16,Math.Ceiling((want.Width+OverlayGripWidth+2)*scale));
+        int height=(int)Math.Ceiling((want.Height+2)*scale);
+        var offset=DisplayPlacement.Offset(OverlayBarName)??new Windows.Graphics.PointInt32((work.Width-width)/2,12);
+        int x=Math.Clamp(work.X+offset.X,work.X,work.X+work.Width-width), y=Math.Clamp(work.Y+offset.Y,work.Y,work.Y+work.Height-height);
+        placingOverlayBar=true;
+        try { AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x,y,width,height)); }
+        finally { placingOverlayBar=false; }
     }
+
+    /// <summary>Dragged by its grip: remember where, from the monitor's top-left.</summary>
+    private void SaveOverlayToolbarPlace()
+    {
+        if(overlay is null || placingOverlayBar) return;
+        var work=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea;
+        DisplayPlacement.SaveOffset(OverlayBarName,new Windows.Graphics.PointInt32(AppWindow.Position.X-work.X,AppWindow.Position.Y-work.Y));
+    }
+
     private void AddBoardShape(BoardShapeKind kind,Button anchor)
     {
         palettePopup?.Hide();
@@ -103,7 +164,7 @@ public sealed partial class MainWindow
         rulerCorrection=ReadRulerCorrection();
         Root.Loaded+=(_,_)=>UpdateRulerScale();
         Root.SizeChanged+=(_,_)=>UpdateRulerScale();
-        AppWindow.Changed+=(_,e)=>{if(e.DidPositionChange||e.DidSizeChange) UpdateRulerScale();};
+        AppWindow.Changed+=(_,e)=>{if(e.DidPositionChange||e.DidSizeChange) UpdateRulerScale(); if(e.DidPositionChange) SaveOverlayToolbarPlace();};
         ink.PropertiesRequested+=at=>DispatcherQueue.TryEnqueue(()=>{if(overlay is null) ShowObjectProperties(ink.View,at); else ShowObjectProperties(FindTextAnchor());});
     }
     private Button FindTextAnchor() => textToolButtons.First();

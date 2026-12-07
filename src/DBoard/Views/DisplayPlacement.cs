@@ -93,10 +93,10 @@ internal static class DisplayPlacement
         return cx >= w.X && cx < w.X + w.Width && cy >= w.Y && cy < w.Y + w.Height;
     }
 
-    /// <summary>Where the floating pen button was last put, from the top-left of its monitor's work area.</summary>
-    public static PointInt32? PenOffset()
+    /// <summary>Where a floating thing (the pen button, the transparent board's toolbar) was last put, from the top-left of its monitor's work area.</summary>
+    public static PointInt32? Offset(string name)
     {
-        if (Read("Pen") is not { } text) return null;
+        if (Read(name) is not { } text) return null;
         var parts = text.Split(',');
         return parts.Length == 2
             && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
@@ -104,8 +104,12 @@ internal static class DisplayPlacement
             ? new PointInt32(x, y) : null;
     }
 
-    public static void SavePenOffset(PointInt32 offset) =>
-        Write("Pen", string.Create(CultureInfo.InvariantCulture, $"{offset.X},{offset.Y}"));
+    public static void SaveOffset(string name, PointInt32 offset) =>
+        Write(name, string.Create(CultureInfo.InvariantCulture, $"{offset.X},{offset.Y}"));
+
+    public static PointInt32? PenOffset() => Offset("Pen");
+
+    public static void SavePenOffset(PointInt32 offset) => SaveOffset("Pen", offset);
 
     /// <summary>Whether the floating pen button is shown (on unless turned off in the start window).</summary>
     public static bool PenButton

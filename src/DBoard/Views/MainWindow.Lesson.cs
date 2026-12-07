@@ -100,7 +100,7 @@ public sealed partial class MainWindow
         lessonThumbs.SelectionChanged += (_, _) => { if (!selectingThumb && lessonThumbs.SelectedIndex >= 0) GoToPage(lessonThumbs.SelectedIndex); };
 
         var stage = new Grid();
-        stage.Children.Add(ink.View);
+        stage.Children.Add(InkHost());
         lessonEmpty = new TextBlock { Text = Texts.Get("LessonEmpty"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Opacity = .7, FontSize = 18, TextWrapping = TextWrapping.Wrap, IsHitTestVisible = false };
         stage.Children.Add(lessonEmpty);

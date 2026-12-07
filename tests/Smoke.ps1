@@ -324,6 +324,11 @@ try {
         [DBoardWindowProbe]::ToggleTransparent($boardWindow)
         Wait-For { [DBoardWindowProbe]::Find($touch.Id,[string[]]@('DBoard overlay')) -ne [IntPtr]::Zero } 'Transparent overlay did not open.'
         Wait-For { [DBoardWindowProbe]::ToolbarReceivesInput($boardWindow) } 'Ink overlay blocked the toolbar.'
+        if ($backgroundIndex -eq 0) {
+            # The transparent board's toolbar floats: no title bar, a grip to drag it by.
+            Invoke-AppUi $touch.Id 'OverlayToolbarGrip'
+            'Floating transparent-board toolbar with its grip passed.'
+        }
         if ($closeOverlay) {
             [DBoardWindowProbe]::Key($boardWindow,0x53,$true)
             Wait-For { try { (Read-Board $roundtripFile).Background -eq 2 } catch { $false } } 'Transparent board did not save before closing.'

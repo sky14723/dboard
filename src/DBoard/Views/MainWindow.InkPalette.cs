@@ -232,6 +232,8 @@ public sealed partial class MainWindow
     private void RefreshInkPalette()
     {
         bool dark=Root.ActualTheme==ElementTheme.Dark;
+        // The floating toolbar window is the same colour as its card: one bar on the screen.
+        if(overlay is not null && overlayGrip?.Visibility==Visibility.Visible) Root.Background=new SolidColorBrush(dark?Color.FromArgb(255,42,42,42):Colors.White);
         foreach(var card in paletteCards)
         {
             card.Background=new SolidColorBrush(dark?Color.FromArgb(255,42,42,42):Colors.White);
