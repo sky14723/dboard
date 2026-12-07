@@ -43,6 +43,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Camera"), true, () => OpenMode(BoardMode.Camera)),
             (Texts.Get("Lesson"), true, () => OpenMode(BoardMode.Lesson)),
             (Texts.Get("Classroom"), true, () => OpenMode(BoardMode.Classroom)),
+            (Texts.Get("GroupScoreboard"), true, OpenScoreboard),
             (Texts.Get("Timer"), true, TimerWindow.Open),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
@@ -121,6 +122,7 @@ internal sealed class TrayHost : IDisposable
         {
             launcher = new LauncherWindow();
             launcher.ModeSelected += OpenMode;
+            launcher.ScoreboardSelected += OpenScoreboard;
             launcher.Closed += (_, _) => launcher = null;
         }
         Appearance.ApplyCurrent(launcher);
@@ -179,6 +181,19 @@ internal sealed class TrayHost : IDisposable
         if (!EnsureWorker(mode)) return;
         activeMode = mode;
         RevealActiveMode();
+    }
+
+    /// <summary>The group scoreboard on its own: the classroom screens, opened on the scoreboard.</summary>
+    private void OpenScoreboard()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(MainWindow.ClassroomStartViewKey);
+            key.SetValue("StartView", 3, Microsoft.Win32.RegistryValueKind.DWord);
+        }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        // Already open: the reveal makes it switch to the scoreboard.
+        OpenMode(BoardMode.Classroom);
     }
 
     private bool askingAboutCamera;

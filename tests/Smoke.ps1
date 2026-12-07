@@ -407,6 +407,22 @@ try {
     $classroomWindow = [DBoardWindowProbe]::Find($classroomApp.Id,[string[]]$names[5])
     Start-Sleep -Milliseconds 500
     Save-WindowPicture $classroomWindow 'classroom-dashboard'
+    # Grouping: a class list, random groups, and the scoreboard showing them.
+    Invoke-AppUi $classroomApp.Id 'ClassroomGrouping' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupingEditNames' 'Invoke'
+    & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $classroomApp.Id -AutomationId 'GroupingNames' -Action Text -Text "Ann`nBen`nCho`nDan`nEve"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not type the class list.' }
+    [DBoardWindowProbe]::Key($classroomWindow,0x1b)
+    Invoke-AppUi $classroomApp.Id 'GroupingFewer' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'GroupingShuffle' 'Invoke'
+    Wait-For {
+        try { $c = Get-Content $classroomFile -Raw | ConvertFrom-Json; $c.Students.Count -eq 5 -and $c.Groups.Count -eq 11 -and $c.Scores.Count -eq 11 -and (@($c.Groups | ForEach-Object { $_ }) | Measure-Object).Count -eq 5 } catch { $false }
+    } 'Random grouping did not put the 5 students into the 11 groups.'
+    Save-WindowPicture $classroomWindow 'classroom-grouping'
+    Invoke-AppUi $classroomApp.Id 'ClassroomScoreboard' 'Invoke'
+    Invoke-AppUi $classroomApp.Id 'ScoreboardAdd11'
+    Save-WindowPicture $classroomWindow 'classroom-scoreboard'
+    'Grouping: class list, random groups of the same number as the scoreboard, scoreboard shown.'
     Invoke-AppUi $classroomApp.Id 'ClassroomWaiting' 'Invoke'
     Invoke-AppUi $classroomApp.Id 'WaitingClock'
     Start-Sleep -Milliseconds 500

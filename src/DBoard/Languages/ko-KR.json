@@ -292,5 +292,20 @@
   "MonitorAuto": "자동 (마우스가 있는 화면)",
   "MonitorNumber": "모니터 {0} ({1}×{2})",
   "MonitorPrimary": "주 모니터",
-  "MonitorHelp": "전체 화면으로 여는 판서, 수업자료 뷰어, 교실 화면과 시작 창을 이 모니터에 엽니다. 창 모드는 마지막으로 닫은 자리에 열립니다."
+  "MonitorHelp": "전체 화면으로 여는 판서, 수업자료 뷰어, 교실 화면과 시작 창을 이 모니터에 엽니다. 창 모드는 마지막으로 닫은 자리에 열립니다.",
+  "Grouping": "모둠 편성",
+  "GroupScoreboard": "모둠 점수판",
+  "RandomGroups": "무작위로 모둠 나누기",
+  "ClearGroups": "편성 지우기",
+  "GroupingHint": "이름을 누른 다음 옮길 모둠 이름을 누르면 학생을 옮길 수 있습니다. 모둠 점수판에도 모둠원이 함께 표시됩니다.",
+  "GroupCount": "모둠 수",
+  "ClassList": "학생 명단",
+  "ClassListHint": "한 줄에 한 명씩 이름을 적어 주세요",
+  "NumberedStudents": "번호로 채우기 (명)",
+  "FillNumbers": "채우기",
+  "StudentNumber": "{0}번",
+  "StudentCount": "학생 {0}명",
+  "NoGroupCount": "모둠 없음 ({0}명)",
+  "NotGroupedYet": "아직 모둠이 없는 학생",
+  "GroupWithCount": "{0}모둠 · {1}명"
 }

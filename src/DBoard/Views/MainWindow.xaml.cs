@@ -185,6 +185,7 @@ public sealed partial class MainWindow : Window
         }
         if (message != ModeWindows.RevealMessage) return false;
         if (cameraCompact) { LeaveCameraCompact(); return true; }
+        if (mode == BoardMode.Classroom) ApplyClassroomStartView();
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
         if (!windowPlaced) { windowPlaced = true; PlaceWindow(); }

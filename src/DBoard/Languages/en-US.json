@@ -292,5 +292,20 @@
   "MonitorAuto": "Automatic (where the mouse is)",
   "MonitorNumber": "Monitor {0} ({1}×{2})",
   "MonitorPrimary": "main",
-  "MonitorHelp": "The digital board, lesson viewer, classroom screens and start window open on this monitor. Windows open where they were last closed."
+  "MonitorHelp": "The digital board, lesson viewer, classroom screens and start window open on this monitor. Windows open where they were last closed.",
+  "Grouping": "Groups",
+  "GroupScoreboard": "Group scoreboard",
+  "RandomGroups": "Make random groups",
+  "ClearGroups": "Clear groups",
+  "GroupingHint": "Tap a name, then tap a group's title to move that student. The scoreboard lists each group's members.",
+  "GroupCount": "Number of groups",
+  "ClassList": "Class list",
+  "ClassListHint": "One name per line",
+  "NumberedStudents": "Fill with numbers (students)",
+  "FillNumbers": "Fill",
+  "StudentNumber": "No. {0}",
+  "StudentCount": "{0} students",
+  "NoGroupCount": "No group ({0})",
+  "NotGroupedYet": "Not in a group yet",
+  "GroupWithCount": "Group {0} · {1}"
 }

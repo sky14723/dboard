@@ -7,13 +7,14 @@ public sealed partial class LauncherWindow : Window
     private bool ready;
     internal bool AllowClose { get; set; }
     internal event Action<BoardMode>? ModeSelected;
+    internal event Action? ScoreboardSelected;
     public LauncherWindow()
     {
         InitializeComponent();
         Title = Texts.Get("LauncherTitle");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1040, 400));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1200, 400));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
@@ -31,6 +32,9 @@ public sealed partial class LauncherWindow : Window
         LessonButton.Content = new TextBlock { Text = Texts.Get("Lesson"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
         ClassroomButton.Content = new TextBlock { Text = Texts.Get("Classroom"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ClassroomButton, Texts.Get("Classroom"));
+        ScoreboardButton.Content = new TextBlock { Text = Texts.Get("GroupScoreboard"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ScoreboardButton, Texts.Get("GroupScoreboard"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ScoreboardButton, "LauncherScoreboard");
         TimerButton.Content = Texts.Get("Timer");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(LessonButton, Texts.Get("Lesson"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(TimerButton, "LauncherTimer");
@@ -78,6 +82,7 @@ public sealed partial class LauncherWindow : Window
     {
         if (ready && MonitorPicker.SelectedItem is DisplayPlacement.Choice choice) DisplayPlacement.Preferred = choice.Id;
     }
+    private void OpenScoreboard(object sender, RoutedEventArgs args) => ScoreboardSelected?.Invoke();
     private void OpenTimer(object sender, RoutedEventArgs args) => TimerWindow.Open();
     private void OpenUpdate(object sender, RoutedEventArgs args) => Update.UpdateWindow.Open();
 }
