@@ -59,6 +59,8 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("DigitalClock"), true, () => ClassTools.Open("Clock")),
             (Texts.Get("AnalogClock"), true, () => ClassTools.Open("AnalogClock")),
             (Texts.Get("WorldClock"), true, () => ClassTools.Open("WorldClock")),
+            (Texts.Get("DDay"), true, () => ClassTools.Open("DDay")),
+            (Texts.Get("StickyNotes"), true, () => ClassTools.Open("StickyNotes")),
             (Texts.Get("Magnifier"), true, () => ClassTools.Open("Magnifier")),
             (Texts.Get("QrCode"), true, QrWindow.Open),
             (null, false, null),

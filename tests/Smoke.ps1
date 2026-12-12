@@ -655,6 +655,30 @@ try {
     Invoke-AppUi $tray.Id 'ToolScoreSubtract1' 'Invoke'
     Invoke-AppUi $tray.Id 'ToolScoreNumbers' 'Invoke'
     Close-Tool $scoreNames
+    # D-day cards, and sticky notes in windows of their own that remember their text.
+    $ddayNames = Tool-Names 'DDay'
+    Invoke-AppUi $tray.Id 'LauncherDDay' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$ddayNames) -ne [IntPtr]::Zero } 'The D-day window did not open.'
+    Invoke-AppUi $tray.Id 'DDayAdd' 'Invoke'
+    Invoke-AppUi $tray.Id 'DDayName' 'Text' 'Field trip'
+    Invoke-AppUi $tray.Id 'DDaySave' 'Invoke'
+    $dday = Invoke-AppUi $tray.Id 'DDayCount0' 'Read'
+    if (-not ($dday -match 'name=\[D-7\]')) { throw "The D-day did not count 7 days: $dday" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$ddayNames)) 'tool-dday'
+    Invoke-AppUi $tray.Id 'DDayRemove0' 'Invoke'
+    Close-Tool $ddayNames
+    $noteNames = Tool-Names 'StickyNotes'
+    $notesFile = Join-Path $env:LOCALAPPDATA 'DBoard/notes.json'
+    Invoke-AppUi $tray.Id 'LauncherStickyNotes' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteNames) -ne [IntPtr]::Zero } 'The sticky note did not open.'
+    Invoke-AppUi $tray.Id 'StickyNoteText' 'Text' 'Bring crayons'
+    Wait-For { try { (Get-Content $notesFile -Raw) -match 'Bring crayons' } catch { $false } } 'The sticky note did not keep its text.'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$noteNames)) 'tool-sticky-note'
+    Invoke-AppUi $tray.Id 'StickyNoteClose' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteNames) -eq [IntPtr]::Zero } 'The sticky note did not close.'
+    Wait-For { try { -not ((Get-Content $notesFile -Raw | ConvertFrom-Json)[0].Open) } catch { $false } } 'The closed sticky note was not remembered as closed.'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen after the sticky note.'
     # A wall clock with hands, and the world's time in a few cities.
     $analogNames = Tool-Names 'AnalogClock'
     Invoke-AppUi $tray.Id 'LauncherAnalogClock' 'Invoke'
