@@ -118,6 +118,13 @@ internal static class DisplayPlacement
         set => Write("PenButton", value ? "1" : "0");
     }
 
+    /// <summary>The pen button stays above every other window, even ones that put themselves on top (on unless turned off).</summary>
+    public static bool PenOnTop
+    {
+        get => Read("PenOnTop") != "0";
+        set => Write("PenOnTop", value ? "1" : "0");
+    }
+
     /// <summary>A small window (timer, class tools, QR, number board, updates) opens in the middle of the chosen monitor.</summary>
     public static void CenterOnTarget(AppWindow window)
     {

@@ -493,6 +493,8 @@ try {
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$settingsNames) -ne [IntPtr]::Zero } 'The settings window did not open.'
     Invoke-AppUi $tray.Id 'LauncherMonitor'
     Invoke-AppUi $tray.Id 'SettingsTheme'
+    Invoke-AppUi $tray.Id 'LauncherPenButton'
+    Invoke-AppUi $tray.Id 'SettingsPenOnTop'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$settingsNames)) 'settings'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$settingsNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$settingsNames) -eq [IntPtr]::Zero } 'The settings window did not close.'

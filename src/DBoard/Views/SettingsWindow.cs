@@ -74,6 +74,17 @@ internal sealed partial class SettingsWindow : Window
             PenButtonChanged?.Invoke();
         };
         panel.Children.Add(penButton);
+        var penOnTop = new CheckBox { Content = Texts.Get("PenOnTop"), IsChecked = DisplayPlacement.PenOnTop, Margin = new Thickness(28, -12, 0, 0) };
+        AutomationProperties.SetAutomationId(penOnTop, "SettingsPenOnTop");
+        ToolTipService.SetToolTip(penOnTop, Texts.Get("PenOnTopHelp"));
+        penOnTop.Click += (_, _) =>
+        {
+            DisplayPlacement.PenOnTop = penOnTop.IsChecked == true;
+            PenButtonChanged?.Invoke();
+        };
+        penOnTop.IsEnabled = DisplayPlacement.PenButton;
+        penButton.Click += (_, _) => penOnTop.IsEnabled = penButton.IsChecked == true;
+        panel.Children.Add(penOnTop);
 
         var update = new Button { Content = Texts.Get("CheckUpdates") };
         AutomationProperties.SetAutomationId(update, "SettingsUpdate");

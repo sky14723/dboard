@@ -83,6 +83,9 @@ internal sealed unsafe partial class FloatingPen : IDisposable
         int size = _size;
         Place();
         if (size != _size || _pixels is null) Render(); // the monitor's scale changed: draw it again
+        // Other programs (a slide show, a browser in full screen, another "on top" app) can cover it:
+        // put it back at the very top each second. Turned off, it is an ordinary window.
+        SetWindowPos(_hwnd, DisplayPlacement.PenOnTop ? -1 /* HWND_TOPMOST */ : -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 /* NOSIZE | NOMOVE | NOACTIVATE */);
     }
 
     private static DisplayArea Display() => DisplayPlacement.Target(DisplayArea.Primary.OuterBounds);
@@ -97,7 +100,7 @@ internal sealed unsafe partial class FloatingPen : IDisposable
         var at = Clamp(new PointInt32(work.X + offset.X, work.Y + offset.Y), work);
         // Only touch the window when something changed; this runs every second.
         if (GetWindowRect(_hwnd, out var now) && now.Left == at.X && now.Top == at.Y && now.Right - now.Left == _size && now.Bottom - now.Top == _size) return;
-        SetWindowPos(_hwnd, -1 /* HWND_TOPMOST */, at.X, at.Y, _size, _size, 0x10 /* SWP_NOACTIVATE */);
+        SetWindowPos(_hwnd, DisplayPlacement.PenOnTop ? -1 /* HWND_TOPMOST */ : -2 /* HWND_NOTOPMOST */, at.X, at.Y, _size, _size, 0x10 /* SWP_NOACTIVATE */);
     }
 
     private PointInt32 Clamp(PointInt32 at, RectInt32 work) =>
