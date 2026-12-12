@@ -206,6 +206,7 @@ internal static class ClassTools
     [
         ("Timer", "", "Timer", TimerWindow.Open),
         ("NumberBoard", "", "NumberBoard", NumberBoardWindow.Open),
+        ("GroupScoreboard", "\uE734", "Scoreboard", onTop => ToolWindow.Open("Scoreboard", () => new ScoreboardTool(), onTop)),
         ("Roulette", "", "Roulette", onTop => ToolWindow.Open("Roulette", () => new RouletteTool(), onTop)),
         ("Lottery", "", "Lottery", onTop => ToolWindow.Open("Lottery", () => new LotteryTool(), onTop)),
         ("Dice", "", "Dice", onTop => ToolWindow.Open("Dice", () => new DiceTool(), onTop)),

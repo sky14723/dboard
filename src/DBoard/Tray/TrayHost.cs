@@ -253,17 +253,8 @@ internal sealed class TrayHost : IDisposable
     }
 
     /// <summary>The group scoreboard on its own: the classroom screens, opened on the scoreboard.</summary>
-    private void OpenScoreboard()
-    {
-        try
-        {
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(MainWindow.ClassroomStartViewKey);
-            key.SetValue("StartView", 3, Microsoft.Win32.RegistryValueKind.DWord);
-        }
-        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
-        // Already open: the reveal makes it switch to the scoreboard.
-        OpenMode(BoardMode.Classroom);
-    }
+    /// <summary>The group scoreboard: a card window over whatever is on screen (the classroom screens keep their own view of it).</summary>
+    private void OpenScoreboard() => ClassTools.Open("Scoreboard");
 
     private bool askingAboutCamera;
 

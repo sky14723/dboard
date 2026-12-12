@@ -572,7 +572,7 @@ try {
     }
     function Tool-Names([string]$Key) { [string[]]@("DBoard · $($english.$Key)","DBoard · $($korean.$Key)") }
     $rouletteNames = Tool-Names 'Roulette'
-    Send-Mode 226 # 0xE0 + 2: the roulette, the third class tool
+    Send-Mode 227 # 0xE0 + 3: the roulette, the fourth class tool
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$rouletteNames) -ne [IntPtr]::Zero } 'The roulette did not open from the board command.'
     Invoke-AppUi $tray.Id 'RouletteSpin' 'Invoke'
     Start-Sleep -Seconds 5
@@ -639,6 +639,22 @@ try {
         Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) "tool-clock-look$clockLook"
     }
     Close-Tool $clockNames
+    # The group scoreboard as a card window: the start window's button and the board's class tools open it.
+    $scoreNames = Tool-Names 'GroupScoreboard'
+    $scoreFile = Join-Path $env:LOCALAPPDATA 'DBoard/classroom.json'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the scoreboard.'
+    Invoke-AppUi $tray.Id 'LauncherScoreboard' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$scoreNames) -ne [IntPtr]::Zero } 'The scoreboard card window did not open.'
+    $before = (Get-Content $scoreFile -Raw | ConvertFrom-Json).Scores[0]
+    Invoke-AppUi $tray.Id 'ToolScoreAdd1' 'Invoke'
+    Wait-For { try { (Get-Content $scoreFile -Raw | ConvertFrom-Json).Scores[0] -eq $before + 1 } catch { $false } } 'The scoreboard card did not add a point.'
+    Invoke-AppUi $tray.Id 'ToolScoreMagnets' 'Invoke'
+    Wait-For { try { (Get-Content $scoreFile -Raw | ConvertFrom-Json).ScoreMagnets } catch { $false } } 'The scoreboard card did not switch to magnets.'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$scoreNames)) 'tool-scoreboard'
+    Invoke-AppUi $tray.Id 'ToolScoreSubtract1' 'Invoke'
+    Invoke-AppUi $tray.Id 'ToolScoreNumbers' 'Invoke'
+    Close-Tool $scoreNames
     # A wall clock with hands, and the world's time in a few cities.
     $analogNames = Tool-Names 'AnalogClock'
     Invoke-AppUi $tray.Id 'LauncherAnalogClock' 'Invoke'

@@ -41,9 +41,11 @@ public sealed partial class LauncherWindow : Window
         ToolsLabel.Text = Texts.Get("ClassTools");
         // Class tools, four to a row: an icon over the name.
         for (int row = 0; row < (ClassTools.All.Length + 3) / 4; row++) ToolsGrid.RowDefinitions.Add(new RowDefinition());
+        int placed = 0;
         for (int i = 0; i < ClassTools.All.Length; i++)
         {
             var (key, glyph, id, open) = ClassTools.All[i];
+            if (id == "Scoreboard") continue; // the group scoreboard has its own big button above
             var button = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -61,8 +63,8 @@ public sealed partial class LauncherWindow : Window
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, Texts.Get(key));
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "Launcher" + id);
             button.Click += (_, _) => open(false);
-            Grid.SetRow(button, i / 4);
-            Grid.SetColumn(button, i % 4);
+            Grid.SetRow(button, placed / 4);
+            Grid.SetColumn(button, placed++ % 4);
             ToolsGrid.Children.Add(button);
         }
         SettingsButton.Content = new StackPanel

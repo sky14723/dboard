@@ -72,6 +72,18 @@ public sealed partial class MainWindow
     private void BuildClassroom()
     {
         classroom = LoadClassroom();
+        // The scoreboard card window (in the tray) changes the same file: take its points when coming back here.
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated) return;
+            var fresh = LoadClassroom();
+            if (fresh.Scores.SequenceEqual(classroom.Scores) && fresh.ScoreMagnets == classroom.ScoreMagnets && fresh.Scores.Count == classroom.Scores.Count) return;
+            classroom.Scores = fresh.Scores;
+            classroom.ScoreMagnets = fresh.ScoreMagnets;
+            classroom.MagnetSpots = fresh.MagnetSpots;
+            if (fresh.Groups.Count > 0 || classroom.Groups.Count > 0) classroom.Groups = fresh.Groups;
+            foreach (var refresh in classroomRefresh.Values) refresh();
+        };
         ApplyClassroomTheme();
         Root.ActualThemeChanged += (_, _) => ApplyClassroomTheme();
         Root.Loaded += (_, _) => ApplyClassroomTheme();
@@ -150,7 +162,7 @@ public sealed partial class MainWindow
 
     // ---- storage ------------------------------------------------------------------------------
 
-    private static ClassroomData LoadClassroom()
+    internal static ClassroomData LoadClassroom()
     {
         try
         {
@@ -186,7 +198,10 @@ public sealed partial class MainWindow
         };
     }
 
-    private void SaveClassroom()
+    private void SaveClassroom() => SaveClassroom(classroom);
+
+    /// <summary>Also used by the scoreboard card window in the tray.</summary>
+    internal static void SaveClassroom(ClassroomData classroom)
     {
         try
         {
