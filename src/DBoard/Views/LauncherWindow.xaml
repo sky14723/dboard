@@ -23,7 +23,6 @@
    <TextBlock x:Name="ToolsLabel" Style="{ThemeResource SubtitleTextBlockStyle}"/>
    <Grid x:Name="ToolsGrid" ColumnSpacing="12" RowSpacing="12">
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
    </Grid>
    <StackPanel Orientation="Horizontal" Spacing="12">
     <TextBlock x:Name="ThemeLabel" VerticalAlignment="Center"/>

@@ -15,7 +15,7 @@ public sealed partial class LauncherWindow : Window
         Title = Texts.Get("LauncherTitle");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 780));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 860));
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
         Appearance.Register(this);
@@ -41,6 +41,7 @@ public sealed partial class LauncherWindow : Window
         ModesLabel.Text = Texts.Get("LauncherModes");
         ToolsLabel.Text = Texts.Get("ClassTools");
         // Class tools, four to a row: an icon over the name.
+        for (int row = 0; row < (ClassTools.All.Length + 3) / 4; row++) ToolsGrid.RowDefinitions.Add(new RowDefinition());
         for (int i = 0; i < ClassTools.All.Length; i++)
         {
             var (key, glyph, id, open) = ClassTools.All[i];
