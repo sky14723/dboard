@@ -79,7 +79,20 @@ public sealed partial class ToolWindow : Window
 
         var content = tool.Build(this);
         FrameworkElement body = tool.Scaled
-            ? new Viewbox { Child = new Grid { Width = tool.DesignSize.Width, Height = tool.DesignSize.Height, Children = { content } }, Stretch = Stretch.Uniform, Margin = new Thickness(8, 0, 8, 8) }
+            // Designed at a fixed size and scaled with the window; content wider than the design (a long time,
+            // a long name) shrinks to fit instead of being cut off. No layout rounding: it cuts big text's edges.
+            ? new Viewbox
+            {
+                Child = new Grid
+                {
+                    Width = tool.DesignSize.Width,
+                    Height = tool.DesignSize.Height,
+                    UseLayoutRounding = false,
+                    Children = { new Viewbox { Child = content, StretchDirection = StretchDirection.DownOnly } },
+                },
+                Stretch = Stretch.Uniform,
+                Margin = new Thickness(8, 0, 8, 8),
+            }
             : content;
         Grid.SetRow(body, 1);
         root.Children.Add(body);

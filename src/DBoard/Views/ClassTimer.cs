@@ -60,7 +60,8 @@ internal sealed partial class ClassTimer
     {
         this.floating = floating;
         var white = new SolidColorBrush(Colors.White);
-        var panel = new StackPanel { Spacing = 8, Padding = new Thickness(16, 10, 16, 14) };
+        // No layout rounding inside the scaled card: rounded sizes cut the edges of big digits.
+        var panel = new StackPanel { Spacing = 8, Padding = new Thickness(16, 10, 16, 14), UseLayoutRounding = false };
 
         var header = new Grid();
         header.Children.Add(new TextBlock { Text = Texts.Get("Timer"), Foreground = white, Opacity = .8, VerticalAlignment = VerticalAlignment.Center });
@@ -86,7 +87,7 @@ internal sealed partial class ClassTimer
         }
         TextBlock Digits(int column)
         {
-            var digits = new TextBlock { FontSize = 64, FontWeight = FontWeights.SemiBold, Foreground = white, HorizontalAlignment = HorizontalAlignment.Center };
+            var digits = new TextBlock { FontSize = 64, FontWeight = FontWeights.SemiBold, Foreground = white, HorizontalAlignment = HorizontalAlignment.Center, Padding = new Thickness(4, 0, 4, 4) };
             digits.Tapped += (_, e) => { ToggleControls(); e.Handled = true; };
             Grid.SetRow(digits, 1);
             Grid.SetColumn(digits, column);

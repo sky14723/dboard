@@ -27,7 +27,7 @@ internal sealed class ClockTool : ClassTool
         AutomationProperties.SetAutomationId(date, "ClockDate");
         panel.Children.Add(date);
         var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Background = new SolidColorBrush(Colors.Transparent) };
-        time = new TextBlock { Foreground = white, FontSize = 104, FontWeight = FontWeights.SemiBold };
+        time = new TextBlock { Foreground = white, FontSize = 104, FontWeight = FontWeights.SemiBold, Padding = new Thickness(6, 0, 6, 0) };
         AutomationProperties.SetAutomationId(time, "ClockTime");
         seconds = new TextBlock { Foreground = white, Opacity = .7, FontSize = 40, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 0, 22) };
         line.Children.Add(time);
