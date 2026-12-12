@@ -21,6 +21,10 @@ public sealed partial class MainWindow
     private bool windowActivated;
     private Border? cameraCompactBar;
     private ToggleButton? compactFreeze;
+    private Grid? cameraCompactHeader;
+    private Brush? cameraNormalBackground;
+    private bool draggingCompact;
+    private PointInt32 compactDragCursor, compactDragWindow;
 
     /// <summary>Tray: show the camera small beside the board. Repeated requests only bring it back.</summary>
     private void ShowCameraBeside()
@@ -33,6 +37,7 @@ public sealed partial class MainWindow
             cameraCompactBar ??= CreateCameraCompactBar();
             cameraCompactBar.Visibility = Visibility.Visible;
             compactFreeze!.IsChecked = freezeButton?.IsChecked == true;
+            UseCardFrame(true);
             AppWindow.MoveAndResize(BesideBoardBounds());
         }
 
@@ -70,6 +75,7 @@ public sealed partial class MainWindow
         cameraCompact = false;
         Toolbar.Visibility = Visibility.Visible;
         if (cameraCompactBar is not null) cameraCompactBar.Visibility = Visibility.Collapsed;
+        UseCardFrame(false);
         SetTopMost(false);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         int width = Math.Min(1180, work.Width), height = Math.Min(760, work.Height);
@@ -115,8 +121,6 @@ public sealed partial class MainWindow
         };
         row.Children.Add(compactFreeze);
         row.Children.Add(Action("", "SendToBoard", "CameraCompactSend", () => _ = SendCaptureToBoardAsync()));
-        row.Children.Add(Action("", "CameraExpand", "CameraCompactExpand", () => _ = ExpandCameraAsync()));
-        row.Children.Add(Action("", "CloseCamera", "CameraCompactClose", HideCameraBeside));
 
         var bar = new Border
         {
@@ -128,6 +132,82 @@ public sealed partial class MainWindow
         Grid.SetRow(bar, 2);
         Root.Children.Add(bar);
         return bar;
+    }
+
+    /// <summary>The small camera looks like the class tools (timer, roulette…): a dark green card with its own
+    /// title row (drag it to move, double-tap for the full camera) holding the expand and close buttons.</summary>
+    private void UseCardFrame(bool on)
+    {
+        cameraCompactHeader ??= CreateCameraCompactHeader();
+        cameraCompactHeader.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        TitleBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        Root.RowDefinitions[0].Height = on ? GridLength.Auto : new GridLength(40);
+        if (on)
+        {
+            cameraNormalBackground ??= Root.Background;
+            Root.Background = new SolidColorBrush(ToolWindow.CardColor);
+            Body.Margin = new Thickness(8, 0, 8, 8);
+        }
+        else
+        {
+            if (cameraNormalBackground is not null) Root.Background = cameraNormalBackground;
+            Body.Margin = new Thickness(0);
+        }
+        try
+        {
+            AppWindow.TitleBar.PreferredHeightOption = on ? TitleBarHeightOption.Collapsed : TitleBarHeightOption.Standard;
+            if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.SetBorderAndTitleBar(true, !on);
+        }
+        catch (Exception error) when (error is ArgumentException or System.Runtime.InteropServices.COMException) { }
+    }
+
+    private Grid CreateCameraCompactHeader()
+    {
+        var header = new Grid { Padding = new Thickness(16, 8, 8, 4), Background = new SolidColorBrush(Colors.Transparent), RequestedTheme = ElementTheme.Dark };
+        header.Children.Add(new TextBlock
+        {
+            Text = Texts.Get("Camera"), Foreground = new SolidColorBrush(Colors.White), Opacity = .8,
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        });
+        Button HeaderButton(string glyph, string key, string id, Action click)
+        {
+            var button = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 16 }, Padding = new Thickness(8), MinWidth = 40, MinHeight = 40, CornerRadius = new CornerRadius(8) };
+            AutomationProperties.SetName(button, Texts.Get(key));
+            AutomationProperties.SetAutomationId(button, id);
+            ToolTipService.SetToolTip(button, Texts.Get(key));
+            button.Click += (_, _) => click();
+            return button;
+        }
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+        buttons.Children.Add(HeaderButton("", "CameraExpand", "CameraCompactExpand", () => _ = ExpandCameraAsync()));
+        buttons.Children.Add(HeaderButton("", "CloseCamera", "CameraCompactClose", HideCameraBeside));
+        header.Children.Add(buttons);
+        header.PointerPressed += (_, e) =>
+        {
+            if (!Native.GetCursorPos(out var cursor)) return;
+            draggingCompact = header.CapturePointer(e.Pointer);
+            compactDragCursor = new PointInt32(cursor.X, cursor.Y);
+            compactDragWindow = AppWindow.Position;
+            e.Handled = true;
+        };
+        header.PointerMoved += (_, e) =>
+        {
+            if (!draggingCompact || !Native.GetCursorPos(out var cursor)) return;
+            AppWindow.Move(new PointInt32(compactDragWindow.X + cursor.X - compactDragCursor.X, compactDragWindow.Y + cursor.Y - compactDragCursor.Y));
+            e.Handled = true;
+        };
+        void End(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if (!draggingCompact) return;
+            draggingCompact = false;
+            header.ReleasePointerCapture(e.Pointer);
+        }
+        header.PointerReleased += End;
+        header.PointerCanceled += End;
+        header.PointerCaptureLost += (_, _) => draggingCompact = false;
+        header.DoubleTapped += (_, _) => _ = ExpandCameraAsync();
+        Root.Children.Add(header);
+        return header;
     }
 
     private void SetTopMost(bool topMost) =>
