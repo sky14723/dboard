@@ -70,6 +70,7 @@ internal sealed class RouletteTool : ClassTool
     private Flyout EditFlyout()
     {
         var box = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 220, Width = 260, Header = Texts.Get("ToolItemsHelp"), Text = string.Join("\r", items) };
+        box.TextChanged += (_, _) => box.Header = Texts.Get("ToolItemsHelp");
         AutomationProperties.SetAutomationId(box, "RouletteItems");
         var flyout = new Flyout();
         var apply = new Button { Content = Texts.Get("ToolApply"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Right };
@@ -77,7 +78,12 @@ internal sealed class RouletteTool : ClassTool
         apply.Click += (_, _) =>
         {
             var lines = ToolSettings.Split(box.Text);
-            if (lines.Length >= 2)
+            if (lines.Length < 2)
+            {
+                box.Header = Texts.Get("ToolItemsTooFew");
+                return;
+            }
+            box.Header = Texts.Get("ToolItemsHelp");
             {
                 items = lines;
                 ToolSettings.Set("RouletteItems", items);

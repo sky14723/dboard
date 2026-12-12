@@ -370,14 +370,14 @@
   "RouletteSpin": "Spin",
   "RouletteHint": "Press Spin",
   "ToolEditItems": "Edit items",
-  "ToolItemsHelp": "One per line (at least 2)",
+  "ToolItemsHelp": "One per line, or separated by commas (at least 2)",
   "ToolApply": "Apply",
   "ToolSettings": "Settings",
   "LotteryDraw": "Draw",
   "LotteryRestart": "Start over",
   "LotteryAllDrawn": "All drawn",
   "LotteryLeftCount": "{0} left",
-  "LotteryNamesHelp": "Draw names: one per line (empty draws numbers)",
+  "LotteryNamesHelp": "Draw names: one per line or separated by commas (empty draws numbers)",
   "DiceRoll": "Roll",
   "DiceCountText": "{0} dice",
   "DiceOne": "{0}",
@@ -386,5 +386,6 @@
   "ClockDateFormat": "dddd, MMMM d",
   "MagnifierHold": "Hold here",
   "MagnifierFollow": "Follow the mouse",
-  "CloseTool": "Close"
+  "CloseTool": "Close",
+  "ToolItemsTooFew": "Please enter at least 2 (one per line or separated by commas)"
 }

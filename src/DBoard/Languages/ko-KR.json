@@ -370,14 +370,14 @@
   "RouletteSpin": "돌리기",
   "RouletteHint": "돌리기를 눌러 보세요",
   "ToolEditItems": "항목 편집",
-  "ToolItemsHelp": "한 줄에 하나씩 (2개 이상)",
+  "ToolItemsHelp": "한 줄에 하나씩, 또는 쉼표로 나눠서 (2개 이상)",
   "ToolApply": "적용",
   "ToolSettings": "설정",
   "LotteryDraw": "뽑기",
   "LotteryRestart": "처음부터",
   "LotteryAllDrawn": "모두 뽑았어요",
   "LotteryLeftCount": "남은 제비 {0}개",
-  "LotteryNamesHelp": "이름으로 뽑기: 한 줄에 하나씩 (비우면 번호로 뽑아요)",
+  "LotteryNamesHelp": "이름으로 뽑기: 한 줄에 하나씩 또는 쉼표로 나눠서 (비우면 번호로 뽑아요)",
   "DiceRoll": "던지기",
   "DiceCountText": "{0}개",
   "DiceOne": "{0}",
@@ -386,5 +386,6 @@
   "ClockDateFormat": "M월 d일 dddd",
   "MagnifierHold": "이 자리 고정",
   "MagnifierFollow": "마우스 따라가기",
-  "CloseTool": "닫기"
+  "CloseTool": "닫기",
+  "ToolItemsTooFew": "2개 이상 넣어 주세요 (줄바꿈이나 쉼표로 나눠요)"
 }

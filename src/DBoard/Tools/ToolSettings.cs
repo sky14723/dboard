@@ -40,7 +40,10 @@ internal static class ToolSettings
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
     }
 
-    /// <summary>The text box's lines, trimmed, without empty ones.</summary>
+    /// <summary>
+    /// The items typed in a text box: one per line or separated by commas ("피자, 너구리, 햄버거"),
+    /// trimmed, without empty ones. (A WinUI text box breaks lines with "\r" alone.)
+    /// </summary>
     public static string[] Split(string text) =>
-        text.Split('\n').Select(line => line.Trim().TrimEnd('\r').Trim()).Where(line => line.Length > 0).Take(60).ToArray();
+        text.Split(['\r', '\n', ',', '，', '、'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Take(60).ToArray();
 }

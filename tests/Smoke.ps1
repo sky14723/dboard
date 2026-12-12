@@ -526,6 +526,15 @@ try {
     $spun = Invoke-AppUi $tray.Id 'RouletteResult' 'Read'
     $spun
     if (-not ($spun -match 'name=\[[1-6]\]')) { throw "The roulette did not stop on an item: $spun" }
+    # Items typed with commas on one line become the wheel's items.
+    Invoke-AppUi $tray.Id 'RouletteEdit' 'Invoke'
+    Invoke-AppUi $tray.Id 'RouletteItems' 'Text' 'pizza, ramen, burger'
+    Invoke-AppUi $tray.Id 'RouletteApply' 'Invoke'
+    Invoke-AppUi $tray.Id 'RouletteSpin' 'Invoke'
+    Start-Sleep -Seconds 5
+    $spun = Invoke-AppUi $tray.Id 'RouletteResult' 'Read'
+    $spun
+    if (-not ($spun -match 'name=\[(pizza|ramen|burger)\]')) { throw "The roulette did not use the typed items: $spun" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$rouletteNames)) 'tool-roulette'
     Close-Tool $rouletteNames
     Send-Mode 0
