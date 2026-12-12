@@ -99,6 +99,7 @@ public sealed partial class MainWindow
                 Cursor=Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.SizeAll)};
             overlayGrip.Children.Add(new FontIcon {Glyph="\uE784",FontSize=16,Opacity=.6,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center});
             Grid.SetRow(overlayGrip,1);
+            Grid.SetRowSpan(overlayGrip,2);
             HookToolbarDrag(overlayGrip);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(overlayGrip,"OverlayToolbarGrip");
             ToolTipService.SetToolTip(overlayGrip,Texts.Get("MoveToolbar"));
@@ -108,6 +109,7 @@ public sealed partial class MainWindow
         TitleBar.Visibility=floating?Visibility.Collapsed:Visibility.Visible;
         Root.RowDefinitions[0].Height=new GridLength(floating?0:40);
         Toolbar.Margin=new Thickness(floating?OverlayGripWidth:0,0,0,floating?OverlayBottomPadding:0);
+        if(!floating) Toolbar.MinHeight=0;
         // Floating: the tools start right after the grip, so they never cover it even if the window is a pixel short.
         Toolbar.HorizontalAlignment=floating?HorizontalAlignment.Left:HorizontalAlignment.Center;
         Toolbar.OverflowButtonVisibility=floating?CommandBarOverflowButtonVisibility.Collapsed:CommandBarOverflowButtonVisibility.Auto;
@@ -127,6 +129,13 @@ public sealed partial class MainWindow
         double scale=Root.XamlRoot?.RasterizationScale??1;
         var work=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea;
         UpdatePaletteLayout();
+        // The bar's compact height can be less than the tool card in it, which then spilled out below
+        // and was cut off by the window: make the bar at least as tall as the card.
+        if(inkPaletteHost is { } tools)
+        {
+            tools.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
+            if(tools.DesiredSize.Height>0) Toolbar.MinHeight=tools.DesiredSize.Height+4;
+        }
         Toolbar.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
         var want=Toolbar.DesiredSize;
         // The desired size already holds the toolbar's margins: the grip on the left, the padding below.
@@ -141,7 +150,7 @@ public sealed partial class MainWindow
             if(cardSize.Width>100 && cardSize.Height>30)
             {
                 wantWidth=OverlayGripWidth+cardSize.Width+12;
-                wantHeight=cardSize.Height+OverlayBottomPadding+6;
+                wantHeight=Math.Max(want.Height,cardSize.Height+OverlayBottomPadding+6);
             }
         }
         int width=(int)Math.Min(work.Width-16,Math.Ceiling(wantWidth*scale));
