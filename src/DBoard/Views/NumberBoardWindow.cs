@@ -27,6 +27,17 @@ internal sealed class NumberBoardData
     public string MagnetPicture { get; set; } = "";
     /// <summary>A picture behind the whole board (file name in the DBoard folder), or empty.</summary>
     public string BoardPicture { get; set; } = "";
+    /// <summary>The boards (tabs), each with its own magnets: homework, milk, notices…</summary>
+    public List<NumberBoardTab> Boards { get; set; } = [];
+    /// <summary>The board shown.</summary>
+    public int Current { get; set; }
+    /// <summary>Files from before tabs: the one board's magnets (moved into the first tab on loading).</summary>
+    public List<int> On { get; set; } = [];
+}
+
+internal sealed class NumberBoardTab
+{
+    public string Name { get; set; } = "";
     /// <summary>The numbers whose magnet is on.</summary>
     public List<int> On { get; set; } = [];
 }
@@ -82,12 +93,26 @@ internal sealed class NumberBoardTool : ClassTool
     private StackPanel legend = null!;
     private readonly List<Magnet> magnets = [];
     private List<int>? undo;
+    private StackPanel tabs = null!;
+
+    private NumberBoardTab Tab => data.Boards[Math.Clamp(data.Current, 0, data.Boards.Count - 1)];
+    private List<int> On => Tab.On;
+
+    /// <summary>At least one board; a file from before tabs keeps its magnets in the first.</summary>
+    private void EnsureBoards()
+    {
+        if (data.Boards.Count == 0) data.Boards.Add(new NumberBoardTab { Name = Texts.Format("NumberBoardTabName", 1), On = [.. data.On] });
+        data.On = [];
+        data.Current = Math.Clamp(data.Current, 0, data.Boards.Count - 1);
+    }
 
     public override FrameworkElement Build(ToolWindow window)
     {
         this.window = window;
         data = Load();
-        var root = new Grid { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 12 };
+        EnsureBoards();
+        var root = new Grid { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 10 };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
 
@@ -140,10 +165,15 @@ internal sealed class NumberBoardTool : ClassTool
         };
         ToolTipService.SetToolTip(frame, Texts.Get("NumberBoardHelp"));
         board.SizeChanged += (_, _) => Arrange();
-        Grid.SetRow(frame, 1);
+        Grid.SetRow(frame, 2);
+        tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var tabScroller = new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled };
+        Grid.SetRow(tabScroller, 1);
+        root.Children.Add(tabScroller);
         root.Children.Add(frame);
 
         LoadPictures();
+        ShowTabs();
         Rebuild();
         return root;
     }
@@ -202,7 +232,7 @@ internal sealed class NumberBoardTool : ClassTool
             magnets.Add(magnet);
             board.Children.Add(button);
         }
-        data.On.RemoveAll(n => !magnets.Any(m => m.Number == n));
+        foreach (var board in data.Boards) board.On.RemoveAll(n => !magnets.Any(m => m.Number == n));
         legend.Visibility = data.SplitGender ? Visibility.Visible : Visibility.Collapsed;
         undo = null;
         Arrange();
@@ -246,29 +276,125 @@ internal sealed class NumberBoardTool : ClassTool
         Refresh();
     }
 
+    // ---- Boards (tabs) ----
+
+    /// <summary>One button per board (the shown one highlighted, with its count), then "+" to add one and "⋯" to rename or delete the shown one.</summary>
+    private void ShowTabs()
+    {
+        tabs.Children.Clear();
+        for (int i = 0; i < data.Boards.Count; i++)
+        {
+            int index = i;
+            var board = data.Boards[i];
+            var button = new Button
+            {
+                Content = $"{board.Name}  {board.On.Count}",
+                MinHeight = 38,
+                Padding = new Thickness(14, 4, 14, 4),
+                CornerRadius = new CornerRadius(10),
+            };
+            if (i == data.Current) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            AutomationProperties.SetAutomationId(button, "NumberBoardTab" + i);
+            AutomationProperties.SetName(button, board.Name);
+            button.Click += (_, _) =>
+            {
+                if (data.Current == index) return;
+                data.Current = index;
+                undo = null;
+                Save();
+                ShowTabs();
+                Refresh();
+            };
+            tabs.Children.Add(button);
+        }
+        var add = new Button { Content = new FontIcon { Glyph = "\uE710", FontSize = 14 }, MinHeight = 38, MinWidth = 40, CornerRadius = new CornerRadius(10) };
+        AutomationProperties.SetAutomationId(add, "NumberBoardAddTab");
+        AutomationProperties.SetName(add, Texts.Get("NumberBoardAddTab"));
+        ToolTipService.SetToolTip(add, Texts.Get("NumberBoardAddTab"));
+        add.Click += (_, _) =>
+        {
+            if (data.Boards.Count >= 12) return;
+            data.Boards.Add(new NumberBoardTab { Name = Texts.Format("NumberBoardTabName", data.Boards.Count + 1) });
+            data.Current = data.Boards.Count - 1;
+            undo = null;
+            Save();
+            ShowTabs();
+            Refresh();
+        };
+        tabs.Children.Add(add);
+        var more = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = 14 }, MinHeight = 38, MinWidth = 40, CornerRadius = new CornerRadius(10), Flyout = TabFlyout() };
+        AutomationProperties.SetAutomationId(more, "NumberBoardTabMenu");
+        AutomationProperties.SetName(more, Texts.Get("NumberBoardTabMenu"));
+        ToolTipService.SetToolTip(more, Texts.Get("NumberBoardTabMenu"));
+        tabs.Children.Add(more);
+    }
+
+    /// <summary>Rename the shown board, or delete it (the last one is only emptied).</summary>
+    private Flyout TabFlyout()
+    {
+        var name = new TextBox { Header = Texts.Get("NumberBoardTabRename"), Width = 220, MaxLength = 20 };
+        AutomationProperties.SetAutomationId(name, "NumberBoardTabNameBox");
+        var flyout = new Flyout();
+        var save = new Button { Content = Texts.Get("ToolApply"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        AutomationProperties.SetAutomationId(save, "NumberBoardTabRenameApply");
+        save.Click += (_, _) =>
+        {
+            string text = name.Text.Trim();
+            if (text.Length > 0) Tab.Name = text;
+            Save();
+            flyout.Hide();
+            ShowTabs();
+        };
+        var delete = new Button { Content = Texts.Get("NumberBoardTabDelete") };
+        AutomationProperties.SetAutomationId(delete, "NumberBoardTabDelete");
+        delete.Click += (_, _) =>
+        {
+            if (data.Boards.Count > 1)
+            {
+                data.Boards.RemoveAt(data.Current);
+                data.Current = Math.Max(0, data.Current - 1);
+            }
+            else On.Clear();
+            undo = null;
+            Save();
+            flyout.Hide();
+            ShowTabs();
+            Refresh();
+        };
+        flyout.Opening += (_, _) => name.Text = Tab.Name;
+        flyout.Content = new StackPanel
+        {
+            Spacing = 10,
+            Children = { name, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { save, delete } } },
+        };
+        return flyout;
+    }
+
     private void Toggle(Magnet magnet)
     {
-        if (!data.On.Remove(magnet.Number)) data.On.Add(magnet.Number);
+        if (!On.Remove(magnet.Number)) On.Add(magnet.Number);
         undo = null;
         Save();
         Refresh();
+        ShowTabs();
     }
 
     private void ClearOrUndo()
     {
         if (undo is { } previous)
         {
-            data.On = previous;
+            Tab.On = previous;
             undo = null;
         }
         else
         {
-            if (data.On.Count == 0) return;
-            undo = [.. data.On];
-            data.On.Clear();
+            if (On.Count == 0) return;
+            undo = [.. On];
+            On.Clear();
         }
         Save();
         Refresh();
+        ShowTabs();
     }
 
     private void Refresh()
@@ -276,7 +402,7 @@ internal sealed class NumberBoardTool : ClassTool
         int on = 0;
         foreach (var magnet in magnets)
         {
-            bool isOn = data.On.Contains(magnet.Number);
+            bool isOn = On.Contains(magnet.Number);
             if (isOn) on++;
             Draw(magnet, isOn);
         }
@@ -615,6 +741,9 @@ internal sealed class NumberBoardTool : ClassTool
                 && JsonSerializer.Deserialize(File.ReadAllText(DataFile), NumberBoardJsonContext.Default.NumberBoardData) is { } loaded)
             {
                 loaded.On ??= [];
+                loaded.Boards ??= [];
+                loaded.Boards.RemoveAll(b => b is null);
+                foreach (var b in loaded.Boards) b.On ??= [];
                 (loaded.From, loaded.To) = Fix(loaded.From, loaded.To);
                 (loaded.BoysFrom, loaded.BoysTo) = Fix(loaded.BoysFrom, loaded.BoysTo);
                 (loaded.GirlsFrom, loaded.GirlsTo) = Fix(loaded.GirlsFrom, loaded.GirlsTo);

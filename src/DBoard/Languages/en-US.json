@@ -401,5 +401,10 @@
   "DialTimerClock": "Clock face",
   "DialTimerHourglass": "Hourglass",
   "Clock12": "12-hour",
-  "Clock24": "24-hour"
+  "Clock24": "24-hour",
+  "NumberBoardTabName": "Board {0}",
+  "NumberBoardAddTab": "Add a board",
+  "NumberBoardTabMenu": "Rename or delete this board",
+  "NumberBoardTabRename": "Board name (e.g. Homework, Milk)",
+  "NumberBoardTabDelete": "Delete this board"
 }
