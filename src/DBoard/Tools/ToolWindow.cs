@@ -191,7 +191,6 @@ internal static class ClassTools
     public static readonly (string Key, string Glyph, string Id, Action<bool> Open)[] All =
     [
         ("Timer", "", "Timer", TimerWindow.Open),
-        ("DialTimer", "\uE121", "DialTimer", onTop => ToolWindow.Open("DialTimer", () => new DialTimerTool(), onTop)),
         ("NumberBoard", "", "NumberBoard", NumberBoardWindow.Open),
         ("Roulette", "", "Roulette", onTop => ToolWindow.Open("Roulette", () => new RouletteTool(), onTop)),
         ("Lottery", "", "Lottery", onTop => ToolWindow.Open("Lottery", () => new LotteryTool(), onTop)),

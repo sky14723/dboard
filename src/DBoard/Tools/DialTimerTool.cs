@@ -33,20 +33,20 @@ internal sealed partial class DialTimerTool : ClassTool
     private ToggleButton? warnToggle, endToggle;
     private DispatcherQueueTimer? tick;
     private int dialMinutes = 60;
-    /// <summary>0 the 60-minute dial, 1 the 20-minute dial, 2 a clock face (1 to 12, digital time in the middle), 3 an hourglass.</summary>
+    /// <summary>0 the 60-minute dial, 1 the 20-minute dial, 2 a clock face (1 to 12, digital time in the middle), 3 an hourglass, 4 big digital numbers.</summary>
     private int style;
     private TimeSpan set = TimeSpan.FromMinutes(5), remaining = TimeSpan.FromMinutes(5);
     private DateTime? endsAt;
     private bool dragging, warned;
     private int flashes;
 
-    public override string TitleKey => "DialTimer";
+    public override string TitleKey => "Timer";
     public override Windows.Foundation.Size DesignSize => new(720, 470);
     public override bool Scaled => false;
 
     public override FrameworkElement Build(ToolWindow window)
     {
-        style = Math.Clamp(ToolSettings.Int("DialStyle", 0), 0, 3);
+        style = Math.Clamp(ToolSettings.Int("DialStyle", 4), 0, 4);
         var white = new SolidColorBrush(Colors.White);
         var root = new Grid { Padding = new Thickness(12, 0, 12, 12), ColumnSpacing = 16 };
         root.ColumnDefinitions.Add(new ColumnDefinition());
@@ -80,16 +80,20 @@ internal sealed partial class DialTimerTool : ClassTool
         root.Children.Add(left);
 
         var side = new StackPanel { Spacing = 10, Width = 250, VerticalAlignment = VerticalAlignment.Center };
+        side.Children.Add(new TextBlock { Text = Texts.Get("TimerLook"), Foreground = white, Opacity = .8 });
         var scales = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
-        for (int i = 0; i < 2; i++) { scales.ColumnDefinitions.Add(new ColumnDefinition()); scales.RowDefinitions.Add(new RowDefinition()); }
-        foreach (var (label, value) in new[] { (Texts.Format("DialTimerScale", 60), 0), (Texts.Format("DialTimerScale", 20), 1), (Texts.Get("DialTimerClock"), 2), (Texts.Get("DialTimerHourglass"), 3) })
+        for (int i = 0; i < 3; i++) scales.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int i = 0; i < 2; i++) scales.RowDefinitions.Add(new RowDefinition());
+        var looks = new[] { (Texts.Get("TimerLookClock"), 2), (Texts.Get("DialTimerHourglass"), 3), (Texts.Get("TimerLookDigital"), 4), (Texts.Format("DialTimerScale", 60), 0), (Texts.Format("DialTimerScale", 20), 1) };
+        scaleButtons.AddRange(new Button[5]);
+        for (int i = 0; i < looks.Length; i++)
         {
-            int captured = value;
-            var button = ToolWindow.CardButton(label, "DialTimerStyle" + value, () => SetStyle(captured), 15);
+            var (label, value) = looks[i];
+            var button = ToolWindow.CardButton(label, "DialTimerStyle" + value, () => SetStyle(value), 15);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
-            Grid.SetColumn(button, scaleButtons.Count % 2);
-            Grid.SetRow(button, scaleButtons.Count / 2);
-            scaleButtons.Add(button);
+            Grid.SetColumn(button, i % 3);
+            Grid.SetRow(button, i / 3);
+            scaleButtons[value] = button;
             scales.Children.Add(button);
         }
         side.Children.Add(scales);
@@ -158,7 +162,15 @@ internal sealed partial class DialTimerTool : ClassTool
         ToolSettings.Set("DialStyle", value);
         for (int i = 0; i < scaleButtons.Count; i++)
             scaleButtons[i].Style = i == value ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
-        if (time is not null) time.Visibility = value == 2 ? Visibility.Collapsed : Visibility.Visible;
+        if (time is not null)
+        {
+            time.Visibility = value == 2 ? Visibility.Collapsed : Visibility.Visible;
+            // Digital: only the numbers, as big as the card allows.
+            Grid.SetRow(time, value == 4 ? 0 : 1);
+            time.FontSize = value == 4 ? 150 : 44;
+            time.VerticalAlignment = value == 4 ? VerticalAlignment.Center : VerticalAlignment.Top;
+        }
+        if (dial is not null) dial.Visibility = value == 4 ? Visibility.Collapsed : Visibility.Visible;
         if (dial is not null) AutomationProperties.SetName(dial, Texts.Get(value == 3 ? "DialTimerHourglass" : "DialTimerHint"));
         if (Current() > Max) SetTime(Max, true);
         dial?.Invalidate();
@@ -229,7 +241,7 @@ internal sealed partial class DialTimerTool : ClassTool
             // Flashing after the end.
             if (flashes > 0 && --flashes % 5 == 0 && endToggle?.IsChecked == true) MessageBeep(0x40);
             if (flashes <= 0) tick?.Stop();
-            dial?.Invalidate();
+            Show();
             return;
         }
         var left = Current();
@@ -255,7 +267,12 @@ internal sealed partial class DialTimerTool : ClassTool
         var left = Current();
         if (left < TimeSpan.Zero) left = TimeSpan.Zero;
         int seconds = (int)Math.Ceiling(left.TotalSeconds);
-        if (time is not null) time.Text = $"{seconds / 60:00}:{seconds % 60:00}";
+        if (time is not null)
+        {
+            time.Text = $"{seconds / 60:00}:{seconds % 60:00}";
+            bool flashing = flashes > 0 && flashes % 10 >= 5;
+            time.Foreground = new SolidColorBrush(flashing || (endsAt is not null && left <= TimeSpan.FromSeconds(10)) ? Color.FromArgb(255, 255, 120, 100) : Colors.White);
+        }
         if (start is not null) start.Content = Texts.Get(endsAt is null ? "DialTimerStart" : "DialTimerPause");
         dial?.Invalidate();
     }

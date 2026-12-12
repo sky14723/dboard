@@ -52,7 +52,6 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("GroupScoreboard"), true, OpenScoreboard),
             (null, false, null),
             (Texts.Get("Timer"), true, TimerWindow.Open),
-            (Texts.Get("DialTimer"), true, () => ClassTools.Open("DialTimer")),
             (Texts.Get("NumberBoard"), true, NumberBoardWindow.Open),
             (Texts.Get("Roulette"), true, () => ClassTools.Open("Roulette")),
             (Texts.Get("Lottery"), true, () => ClassTools.Open("Lottery")),

@@ -469,8 +469,12 @@ try {
     Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
     $timerNames = [string[]]@("DBoard · $($english.Timer)","DBoard · $($korean.Timer)")
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -ne [IntPtr]::Zero } 'The timer window did not open.'
-    Invoke-AppUi $tray.Id 'TimerPreset30s' 'Invoke'
-    Invoke-AppUi $tray.Id 'name:00:30'
+    # One timer with several looks; big digital numbers first.
+    Invoke-AppUi $tray.Id 'DialTimerStyle4' 'Invoke'
+    Invoke-AppUi $tray.Id 'DialTimerPreset1' 'Invoke'
+    $timerTime = Invoke-AppUi $tray.Id 'DialTimerTime' 'Read'
+    if (-not ($timerTime -match 'name=\[01:00\]')) { throw "The timer preset did not set 1 minute: $timerTime" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$timerNames)) 'timer-digital'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$timerNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -eq [IntPtr]::Zero } 'The timer window did not close.'
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the timer window ended the tray.' }
@@ -516,9 +520,18 @@ try {
     $numberWindow = [DBoardWindowProbe]::Find($tray.Id,$numberNames)
     $null = [DBoardWindowProbe]::Close($numberWindow)
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -eq [IntPtr]::Zero } 'The number board window did not close.'
+    # Pictures chosen in the settings (copied into the DBoard folder) show on the magnets and behind the board.
+    $pictureBytes = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==')
+    [IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA 'DBoard/numberboard-magnet-test.png'), $pictureBytes)
+    [IO.File]::WriteAllBytes((Join-Path $env:LOCALAPPDATA 'DBoard/numberboard-board-test.png'), $pictureBytes)
+    $numberData = Get-Content $numberFile -Raw | ConvertFrom-Json
+    $numberData.MagnetPicture = 'numberboard-magnet-test.png'
+    $numberData.BoardPicture = 'numberboard-board-test.png'
+    [IO.File]::WriteAllText($numberFile, ($numberData | ConvertTo-Json -Depth 8))
     # Opened again the way the classroom screens and the board ask for it (the tray's "number board" command).
     Send-Mode 252
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open again from the board command.'
+    Wait-For { "$(Invoke-AppUi $tray.Id 'NumberBoardFrame' 'Read')" -like '*status=`[magnet=1 board=1`]*' } 'The chosen pictures did not show on the number board.'
     Invoke-AppUi $tray.Id 'NumberBoard3' 'Read'
     Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board-split'
@@ -532,7 +545,7 @@ try {
     }
     function Tool-Names([string]$Key) { [string[]]@("DBoard · $($english.$Key)","DBoard · $($korean.$Key)") }
     $rouletteNames = Tool-Names 'Roulette'
-    Send-Mode 227 # 0xE0 + 3: the roulette, the fourth class tool
+    Send-Mode 226 # 0xE0 + 2: the roulette, the third class tool
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$rouletteNames) -ne [IntPtr]::Zero } 'The roulette did not open from the board command.'
     Invoke-AppUi $tray.Id 'RouletteSpin' 'Invoke'
     Start-Sleep -Seconds 5
@@ -590,10 +603,19 @@ try {
     $clock
     if (-not ($clock -match '\d:\d\d')) { throw "The clock did not show the time: $clock" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) 'tool-clock'
+    # The other looks: LED segments and flip cards still read out the time.
+    foreach ($clockLook in 0,2,1) {
+        Invoke-AppUi $tray.Id "ClockLook$clockLook" 'Invoke'
+        Start-Sleep -Milliseconds 600
+        $clock = Invoke-AppUi $tray.Id 'ClockTime' 'Read'
+        if (-not ($clock -match '\d:\d\d')) { throw "The clock look $clockLook did not show the time: $clock" }
+        Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) "tool-clock-look$clockLook"
+    }
     Close-Tool $clockNames
-    $dialNames = Tool-Names 'DialTimer'
-    Invoke-AppUi $tray.Id 'LauncherDialTimer' 'Invoke'
+    $dialNames = Tool-Names 'Timer'
+    Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$dialNames) -ne [IntPtr]::Zero } 'The dial timer did not open.'
+    Invoke-AppUi $tray.Id 'DialTimerStyle0' 'Invoke'
     Invoke-AppUi $tray.Id 'DialTimerPreset3' 'Invoke'
     $dialTime = Invoke-AppUi $tray.Id 'DialTimerTime' 'Read'
     $dialTime

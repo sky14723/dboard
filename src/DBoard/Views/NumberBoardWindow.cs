@@ -172,9 +172,10 @@ internal sealed class NumberBoardTool : ClassTool
         root.Children.Add(tabScroller);
         root.Children.Add(frame);
 
-        LoadPictures();
+        AutomationProperties.SetAutomationId(frame, "NumberBoardFrame");
         ShowTabs();
         Rebuild();
+        _ = LoadPicturesAsync();
         return root;
     }
 
@@ -559,15 +560,59 @@ internal sealed class NumberBoardTool : ClassTool
     private static string? PicturePath(string name) =>
         string.IsNullOrEmpty(name) || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 ? null : System.IO.Path.Combine(Folder, name);
 
-    private static Microsoft.UI.Xaml.Media.Imaging.BitmapImage? Picture(string name) =>
-        PicturePath(name) is { } path && File.Exists(path) ? new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(path)) : null;
-
-    private void LoadPictures()
+    /// <summary>Decodes the picture from its bytes (a file address does not always load in an app without a package).</summary>
+    private static async Task<Microsoft.UI.Xaml.Media.Imaging.BitmapImage?> PictureAsync(string name, int decodeWidth)
     {
-        magnetPicture = Picture(data.MagnetPicture);
-        frame.Background = Picture(data.BoardPicture) is { } boardPicture
-            ? new ImageBrush { ImageSource = boardPicture, Stretch = Stretch.UniformToFill }
+        if (PicturePath(name) is not { } path || !File.Exists(path)) return null;
+        byte[] bytes = await File.ReadAllBytesAsync(path);
+        using var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        using (var writer = new Windows.Storage.Streams.DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
+        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = decodeWidth };
+        await bitmap.SetSourceAsync(stream);
+        return bitmap;
+    }
+
+    private int pictureLoads;
+
+    private async Task LoadPicturesAsync()
+    {
+        int load = ++pictureLoads;
+        Microsoft.UI.Xaml.Media.Imaging.BitmapImage? magnet = null, back = null;
+        string status = "";
+        try
+        {
+            magnet = await PictureAsync(data.MagnetPicture, 256);
+            back = await PictureAsync(data.BoardPicture, 1600);
+        }
+        catch (Exception error)
+        {
+            CrashLog.Append(Guid.Empty, "Number board picture", error.ToString());
+            status = Texts.Format("NumberBoardPictureError", error.Message);
+        }
+        if (load != pictureLoads) return;
+        magnetPicture = magnet;
+        frame.Background = back is not null
+            ? new ImageBrush { ImageSource = back, Stretch = Stretch.UniformToFill }
             : new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
+        AutomationProperties.SetItemStatus(frame, $"magnet={(magnet is not null ? 1 : 0)} board={(back is not null ? 1 : 0)}");
+        ShowPictureStatus(status);
+        Refresh();
+    }
+
+    private TextBlock? pictureStatus;
+
+    private void ShowPictureStatus(string text)
+    {
+        if (pictureStatus is null) return;
+        pictureStatus.Text = text;
+        pictureStatus.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>Copies the chosen picture into the DBoard folder (a new name each time, so it shows at once) and forgets the old one.</summary>
@@ -579,15 +624,20 @@ internal sealed class NumberBoardTool : ClassTool
             foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }) picker.FileTypeFilter.Add(extension);
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
-            if (new FileInfo(file.Path).Length > 20 * 1024 * 1024) return;
+            if (new FileInfo(file.Path).Length > 20 * 1024 * 1024)
+            {
+                ShowPictureStatus(Texts.Get("NumberBoardPictureTooBig"));
+                return;
+            }
             Directory.CreateDirectory(Folder);
             string name = $"numberboard-{(forMagnet ? "magnet" : "board")}-{DateTime.Now:yyyyMMddHHmmss}{System.IO.Path.GetExtension(file.Path).ToLowerInvariant()}";
             File.Copy(file.Path, System.IO.Path.Combine(Folder, name), true);
             SetPicture(forMagnet, name);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        catch (Exception error)
         {
             CrashLog.Append(Guid.Empty, "Number board picture", error.ToString());
+            ShowPictureStatus(Texts.Format("NumberBoardPictureError", error.Message));
         }
     }
 
@@ -598,8 +648,7 @@ internal sealed class NumberBoardTool : ClassTool
         if (old != name && PicturePath(old) is { } oldPath)
             try { File.Delete(oldPath); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         Save();
-        LoadPictures();
-        Refresh();
+        _ = LoadPicturesAsync();
     }
 
     private static Color Mix(Color a, Color b, double t) => Color.FromArgb(255,
@@ -652,6 +701,8 @@ internal sealed class NumberBoardTool : ClassTool
         ShowRanges();
         panel.Children.Add(PictureRow(Texts.Get("NumberBoardMagnetPicture"), "NumberBoardMagnetPicture", true));
         panel.Children.Add(PictureRow(Texts.Get("NumberBoardBoardPicture"), "NumberBoardBoardPicture", false));
+        pictureStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 300, Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 150, 140)), Visibility = Visibility.Collapsed };
+        panel.Children.Add(pictureStatus);
         panel.Children.Add(new TextBlock { Text = Texts.Get("NumberBoardHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .7, MaxWidth = 300 });
         return new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
     }
