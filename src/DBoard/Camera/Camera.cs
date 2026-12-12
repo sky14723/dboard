@@ -230,8 +230,12 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>The camera window is showing: only then may the camera run (a late device event must not turn it back on).</summary>
+    private bool cameraWanted;
+
     private void StartCameraMode()
     {
+        cameraWanted = true;
         cameraWatcher ??= CameraDevices.Watch(() => DispatcherQueue.TryEnqueue(() => _ = RefreshCamerasAsync()));
         _ = RefreshCamerasAsync(true);
     }
@@ -284,6 +288,7 @@ public sealed partial class MainWindow
 
     private void LeaveCameraMode()
     {
+        cameraWanted = false;
         if (cameraWatcher is { } watcher)
         {
             try { watcher.Stop(); }
@@ -297,6 +302,7 @@ public sealed partial class MainWindow
     private void StartCamera(UsbCamera device)
     {
         StopCamera();
+        if (!cameraWanted) return; // closed or hidden meanwhile: the camera stays off
         cameraStatus!.Text = Texts.Get("ConnectingCamera");
         var cancellation = new CancellationTokenSource();
         cameraCancellation = cancellation;
