@@ -33,6 +33,8 @@ internal sealed class ClassroomData
     public List<int> Scores { get; set; } = [0, 0, 0, 0];
     /// <summary>The scoreboard shows each point as a magnet instead of a number.</summary>
     public bool ScoreMagnets { get; set; }
+    /// <summary>Where each group's magnets sit on its card: x0, y0, x1, y1, … as fractions of the card (0 to 1).</summary>
+    public List<List<double>> MagnetSpots { get; set; } = [];
     public string Notice { get; set; } = "";
     /// <summary>Monday to Friday, one subject per period.</summary>
     public List<List<string>> Week { get; set; } = [[], [], [], [], []];
@@ -161,6 +163,7 @@ public sealed partial class MainWindow
                     data.Scores = data.Scores is { Count: >= 1 and <= MaxGroups } ? data.Scores : [0, 0, 0, 0];
                     data.Week = data.Week is { Count: 5 } && data.Week.All(d => d is not null) ? data.Week : [[], [], [], [], []];
                     data.PeriodStarts ??= [];
+                    data.MagnetSpots = data.MagnetSpots is { Count: <= MaxGroups } spots && spots.All(g => g is not null) ? spots : [];
                     data.Current = Math.Clamp(data.Current, 0, Math.Max(0, data.Steps.Count - 1));
                     if (data.View is < 0 or > 3) data.View = data.Waiting ? 1 : 0;
                     data.Students = data.Students?.Where(n => !string.IsNullOrWhiteSpace(n)).Take(MaxStudents).ToList() ?? [];
@@ -200,8 +203,9 @@ public sealed partial class MainWindow
 
     private void ClassroomChanged()
     {
-        SaveClassroom();
+        // Refresh first: the scoreboard's magnets pick their spots for new points while it is drawn.
         foreach (var refresh in classroomRefresh.Values) refresh();
+        SaveClassroom();
     }
 
     // ---- building blocks ------------------------------------------------------------------------
@@ -478,12 +482,31 @@ public sealed partial class MainWindow
     /// <summary>Fewer / more groups and reset, for the score card and the scoreboard.</summary>
     private StackPanel ScoreActions(string id)
     {
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        actions.Children.Add(SmallButton("\uE738", Texts.Get("FewerGroups"), id + "Fewer", () => ResizeGroups(-1)));
-        actions.Children.Add(SmallButton("\uE710", Texts.Get("MoreGroups"), id + "More", () => ResizeGroups(1)));
-        actions.Children.Add(SmallButton("\uE777", Texts.Get("ResetScores"), id == "Group" ? "ScoresReset" : id + "Reset",
-            () => { for (int i = 0; i < classroom.Scores.Count; i++) classroom.Scores[i] = 0; ClassroomChanged(); }));
+        bool big = id == "Scoreboard";
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = big ? 8 : 4 };
+        Button Action(string glyph, string name, string automationId, Action click, string? label = null)
+        {
+            var button = SmallButton(glyph, name, automationId, click);
+            if (big) Enlarge(button, glyph, label);
+            return button;
+        }
+        actions.Children.Add(Action("\uE738", Texts.Get("FewerGroups"), id + "Fewer", () => ResizeGroups(-1), Texts.Get("GroupsShort")));
+        actions.Children.Add(Action("\uE710", Texts.Get("MoreGroups"), id + "More", () => ResizeGroups(1), Texts.Get("GroupsShort")));
+        actions.Children.Add(Action("\uE777", Texts.Get("ResetScores"), id == "Group" ? "ScoresReset" : id + "Reset",
+            () => { for (int i = 0; i < classroom.Scores.Count; i++) classroom.Scores[i] = 0; classroom.MagnetSpots.Clear(); ClassroomChanged(); }, Texts.Get("ResetScores")));
         return actions;
+    }
+
+    /// <summary>A scoreboard button big enough to see and touch from the front of the room: icon plus a word.</summary>
+    private static void Enlarge(Button button, string glyph, string? label)
+    {
+        button.Padding = new Thickness(16, 10, 16, 10);
+        button.MinHeight = 52;
+        button.CornerRadius = new CornerRadius(12);
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        content.Children.Add(new FontIcon { Glyph = glyph, FontSize = 22 });
+        if (!string.IsNullOrEmpty(label)) content.Children.Add(new TextBlock { Text = label, FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
+        button.Content = content;
     }
 
     /// <summary>
@@ -511,9 +534,10 @@ public sealed partial class MainWindow
                 score.LineHeight = scoreSize * 1.05;
                 score.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
                 score.HorizontalAlignment = HorizontalAlignment.Center;
-                var face = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
+                bool magnets = large && classroom.ScoreMagnets;
+                var face = new StackPanel { Spacing = 0, VerticalAlignment = magnets ? VerticalAlignment.Top : VerticalAlignment.Center };
                 face.Children.Add(name);
-                if (large && classroom.ScoreMagnets) face.Children.Add(ScoreMagnetsPanel(group, lines > 1 ? 34 : 48, perLine));
+                if (magnets) face.Children.Add(MagnetCount(group, lines > 1 ? 34 : 48));
                 else face.Children.Add(score);
                 if (large && group < classroom.Groups.Count && classroom.Groups[group].Count > 0)
                 {
@@ -524,7 +548,7 @@ public sealed partial class MainWindow
                     face.Children.Add(members);
                 }
                 var add = new Button { Content = face, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
-                    HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8),
+                    HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = magnets ? VerticalAlignment.Top : VerticalAlignment.Center, Padding = new Thickness(8),
                     CornerRadius = new CornerRadius(large ? 18 : 12), Background = new SolidColorBrush(ClassAccentSoft) };
                 AutomationProperties.SetName(add, Texts.Format("GroupAddPoint", i + 1, classroom.Scores[i]));
                 AutomationProperties.SetAutomationId(add, $"{id}Add{i + 1}");
@@ -535,8 +559,11 @@ public sealed partial class MainWindow
                 subtract.HorizontalAlignment = HorizontalAlignment.Right;
                 subtract.VerticalAlignment = VerticalAlignment.Top;
                 subtract.Margin = new Thickness(0, 6, 6, 0);
+                if (large) Enlarge(subtract, "\uE738", null);
                 var cell = new Grid();
                 cell.Children.Add(add);
+                // Magnets sit on top of the card: drag one to move it; a tap on the card elsewhere adds a point.
+                if (magnets) cell.Children.Add(MagnetBoard(group, lines > 1 ? 34 : 48));
                 cell.Children.Add(subtract);
                 Grid.SetColumn(cell, i % perLine);
                 Grid.SetRow(cell, i / perLine);
@@ -554,35 +581,135 @@ public sealed partial class MainWindow
         Windows.UI.Color.FromArgb(255, 41, 128, 185), Windows.UI.Color.FromArgb(255, 192, 57, 43), Windows.UI.Color.FromArgb(255, 22, 160, 133),
     ];
 
-    /// <summary>A group's points as round magnets in rows (the count below, past what fits).</summary>
-    private FrameworkElement ScoreMagnetsPanel(int group, double size, int groupsPerLine)
+    private TextBlock MagnetCount(int group, double size)
     {
-        int points = classroom.Scores[group];
-        int perRow = groupsPerLine <= 2 ? 8 : groupsPerLine <= 4 ? 5 : 4, maxShown = perRow * 5;
-        var color = MagnetColors[group % MagnetColors.Length];
-        var rows = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6), MinHeight = size };
-        StackPanel? row = null;
-        for (int p = 0; p < Math.Min(points, maxShown); p++)
-        {
-            if (p % perRow == 0) { row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center }; rows.Children.Add(row); }
-            var shine = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(.2, 0), EndPoint = new Windows.Foundation.Point(.8, 1) };
-            shine.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(255, (byte)Math.Min(255, color.R + 70), (byte)Math.Min(255, color.G + 70), (byte)Math.Min(255, color.B + 70)), Offset = 0 });
-            shine.GradientStops.Add(new GradientStop { Color = color, Offset = .6 });
-            row!.Children.Add(new Grid
-            {
-                Width = size, Height = size,
-                Children =
-                {
-                    new Ellipse { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(60, 0, 0, 0)), RenderTransform = new TranslateTransform { X = size * .04, Y = size * .07 } },
-                    new Ellipse { Fill = shine, Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(90, 0, 0, 0)), StrokeThickness = 1.5 },
-                    new Ellipse { Width = size * .32, Height = size * .2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(size * .2, size * .12, 0, 0), Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(110, 255, 255, 255)) },
-                },
-            });
-        }
-        var count = Label(points > maxShown ? $"+{points - maxShown} · {points}" : points.ToString(CultureInfo.CurrentCulture), size * .55, true, classAccent);
+        var count = Label(classroom.Scores[group].ToString(CultureInfo.CurrentCulture), size * .7, true, classAccent);
         count.HorizontalAlignment = HorizontalAlignment.Center;
         AutomationProperties.SetAutomationId(count, $"ScoreboardMagnetCount{group + 1}");
-        return new StackPanel { Children = { rows, count } };
+        return count;
+    }
+
+    /// <summary>The group's spots, one per point: new points land somewhere free on the card, lost points take the last ones off.</summary>
+    private List<double> Spots(int group)
+    {
+        while (classroom.MagnetSpots.Count < classroom.Scores.Count) classroom.MagnetSpots.Add([]);
+        var spots = classroom.MagnetSpots[group];
+        if (spots.Count % 2 != 0) spots.RemoveAt(spots.Count - 1);
+        int points = Math.Min(classroom.Scores[group], MaxMagnets);
+        while (spots.Count / 2 > points) spots.RemoveRange(spots.Count - 2, 2);
+        while (spots.Count / 2 < points)
+        {
+            // A few tries for a place that does not cover another magnet much.
+            double bestX = .5, bestY = .6, bestGap = -1;
+            for (int t = 0; t < 12; t++)
+            {
+                double x = .1 + Random.Shared.NextDouble() * .8, y = .38 + Random.Shared.NextDouble() * .52, gap = double.MaxValue;
+                for (int k = 0; k < spots.Count; k += 2) gap = Math.Min(gap, Math.Abs(spots[k] - x) + Math.Abs(spots[k + 1] - y));
+                if (gap > bestGap) { bestGap = gap; bestX = x; bestY = y; }
+            }
+            spots.Add(Math.Round(bestX, 3));
+            spots.Add(Math.Round(bestY, 3));
+        }
+        return spots;
+    }
+
+    private const int MaxMagnets = 60;
+
+    /// <summary>Lines the group's magnets up in neat rows under the count.</summary>
+    private void TidyMagnets()
+    {
+        for (int group = 0; group < classroom.Scores.Count; group++)
+        {
+            var spots = Spots(group);
+            int n = spots.Count / 2, perRow = Math.Max(1, Math.Min(6, n));
+            int rows = (n + perRow - 1) / perRow;
+            for (int i = 0; i < n; i++)
+            {
+                int r = i / perRow, c = i % perRow, inRow = Math.Min(perRow, n - r * perRow);
+                spots[i * 2] = Math.Round(.5 + (c - (inRow - 1) / 2.0) * .14, 3);
+                spots[i * 2 + 1] = Math.Round(Math.Min(.92, .5 + r * .15 - (rows > 3 ? .05 : 0)), 3);
+            }
+        }
+        ClassroomChanged();
+    }
+
+    /// <summary>The group's points as round magnets lying where they were put; drag one anywhere on the card.</summary>
+    private Canvas MagnetBoard(int group, double size)
+    {
+        var spots = Spots(group);
+        var board = new Canvas();
+        var color = MagnetColors[group % MagnetColors.Length];
+        var magnets = new List<FrameworkElement>();
+        void Place()
+        {
+            double w = board.ActualWidth, h = board.ActualHeight;
+            if (w <= 0 || h <= 0) return;
+            for (int i = 0; i < magnets.Count; i++)
+            {
+                Canvas.SetLeft(magnets[i], Math.Clamp(spots[i * 2] * w - size / 2, 0, Math.Max(0, w - size)));
+                Canvas.SetTop(magnets[i], Math.Clamp(spots[i * 2 + 1] * h - size / 2, 0, Math.Max(0, h - size)));
+            }
+        }
+        for (int p = 0; p < spots.Count / 2; p++)
+        {
+            int index = p;
+            var magnet = Magnet(color, size);
+            bool dragging = false;
+            Windows.Foundation.Point grab = default;
+            magnet.PointerPressed += (_, e) =>
+            {
+                dragging = magnet.CapturePointer(e.Pointer);
+                var at = e.GetCurrentPoint(board).Position;
+                grab = new Windows.Foundation.Point(at.X - Canvas.GetLeft(magnet), at.Y - Canvas.GetTop(magnet));
+                Canvas.SetZIndex(magnet, 1);
+                e.Handled = true;
+            };
+            magnet.PointerMoved += (_, e) =>
+            {
+                if (!dragging) return;
+                var at = e.GetCurrentPoint(board).Position;
+                double w = Math.Max(1, board.ActualWidth), h = Math.Max(1, board.ActualHeight);
+                double left = Math.Clamp(at.X - grab.X, 0, Math.Max(0, w - size)), top = Math.Clamp(at.Y - grab.Y, 0, Math.Max(0, h - size));
+                Canvas.SetLeft(magnet, left);
+                Canvas.SetTop(magnet, top);
+                spots[index * 2] = Math.Round((left + size / 2) / w, 3);
+                spots[index * 2 + 1] = Math.Round((top + size / 2) / h, 3);
+                e.Handled = true;
+            };
+            void Drop()
+            {
+                if (!dragging) return;
+                dragging = false;
+                Canvas.SetZIndex(magnet, 0);
+                SaveClassroom();
+            }
+            magnet.PointerReleased += (_, e) => { magnet.ReleasePointerCapture(e.Pointer); Drop(); e.Handled = true; };
+            magnet.PointerCaptureLost += (_, _) => Drop();
+            magnet.Tapped += (_, e) => e.Handled = true;
+            magnets.Add(magnet);
+            board.Children.Add(magnet);
+        }
+        board.SizeChanged += (_, _) => Place();
+        board.Loaded += (_, _) => Place();
+        return board;
+    }
+
+    private static Grid Magnet(Windows.UI.Color color, double size)
+    {
+        var shine = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(.2, 0), EndPoint = new Windows.Foundation.Point(.8, 1) };
+        shine.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(255, (byte)Math.Min(255, color.R + 70), (byte)Math.Min(255, color.G + 70), (byte)Math.Min(255, color.B + 70)), Offset = 0 });
+        shine.GradientStops.Add(new GradientStop { Color = color, Offset = .6 });
+        return new Grid
+        {
+            Width = size, Height = size,
+            Background = new SolidColorBrush(Colors.Transparent),
+            Children =
+            {
+                new Ellipse { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(60, 0, 0, 0)), RenderTransform = new TranslateTransform { X = size * .04, Y = size * .07 } },
+                new Ellipse { Fill = shine, Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(90, 0, 0, 0)), StrokeThickness = 1.5 },
+                new Ellipse { Width = size * .32, Height = size * .2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(size * .2, size * .12, 0, 0), Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(110, 255, 255, 255)) },
+            },
+        };
     }
 
     /// <summary>More or fewer groups. With a grouping, a removed group's members become "no group".</summary>
@@ -811,16 +938,29 @@ public sealed partial class MainWindow
         header.Children.Add(Label(Texts.Get("GroupScoreboard"), 34, true, classAccent));
         var actions = ScoreActions("Scoreboard");
         // Numbers or magnets: each point a magnet stuck on the group's card.
-        var look = new Button { Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 8, 0) };
-        AutomationProperties.SetAutomationId(look, "ScoreboardMagnets");
+        var asNumbers = new Button { Margin = new Thickness(0, 0, 0, 0) };
+        var asMagnets = new Button { Margin = new Thickness(0, 0, 8, 0) };
+        Enlarge(asNumbers, "\uE8EF", Texts.Get("ScoreAsNumbers"));
+        Enlarge(asMagnets, "\uEA3A", Texts.Get("ScoreAsMagnets"));
+        AutomationProperties.SetAutomationId(asNumbers, "ScoreboardLookNumbers");
+        AutomationProperties.SetName(asNumbers, Texts.Get("ScoreAsNumbers"));
+        AutomationProperties.SetAutomationId(asMagnets, "ScoreboardLookMagnets");
+        AutomationProperties.SetName(asMagnets, Texts.Get("ScoreAsMagnets"));
+        var tidy = SmallButton("\uE8FD", Texts.Get("ScoreMagnetsTidy"), "ScoreboardMagnetsTidy", TidyMagnets);
+        Enlarge(tidy, "\uE8FD", Texts.Get("ScoreMagnetsTidy"));
+        tidy.Margin = new Thickness(0, 0, 8, 0);
         void ShowLook()
         {
-            look.Content = Texts.Get(classroom.ScoreMagnets ? "ScoreAsNumbers" : "ScoreAsMagnets");
-            AutomationProperties.SetName(look, (string)look.Content);
+            asNumbers.Style = classroom.ScoreMagnets ? null : (Style)Application.Current.Resources["AccentButtonStyle"];
+            asMagnets.Style = classroom.ScoreMagnets ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
+            tidy.Visibility = classroom.ScoreMagnets ? Visibility.Visible : Visibility.Collapsed;
         }
-        look.Click += (_, _) => { classroom.ScoreMagnets = !classroom.ScoreMagnets; ShowLook(); ClassroomChanged(); };
+        asNumbers.Click += (_, _) => { classroom.ScoreMagnets = false; ShowLook(); ClassroomChanged(); };
+        asMagnets.Click += (_, _) => { classroom.ScoreMagnets = true; ShowLook(); ClassroomChanged(); };
         ShowLook();
-        actions.Children.Insert(0, look);
+        actions.Children.Insert(0, tidy);
+        actions.Children.Insert(0, asMagnets);
+        actions.Children.Insert(0, asNumbers);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         actions.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(actions);

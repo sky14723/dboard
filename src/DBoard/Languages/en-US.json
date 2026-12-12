@@ -416,7 +416,9 @@
   "NumberBoardTabMenu": "Rename or delete this board",
   "NumberBoardTabRename": "Board name (e.g. Homework, Milk)",
   "NumberBoardTabDelete": "Delete this board",
-  "ScoreAsMagnets": "Show as magnets",
+  "ScoreAsMagnets": "Show as a magnet board",
   "ScoreAsNumbers": "Show as numbers",
+  "GroupsShort": "Group",
+  "ScoreMagnetsTidy": "Line up magnets",
   "PalmClusterOption": "Guess the palm (for boards that report no size: several touches close together erase)"
 }
