@@ -124,11 +124,24 @@ public sealed partial class ToolWindow : Window
         return button;
     }
 
+    private Windows.Graphics.RectInt32? smallBounds;
+
+    /// <summary>Large: the whole work area of the window's monitor; again: back where it was.
+    /// (Maximize does nothing on a window without a title bar, so the size is set directly.)</summary>
     private void ToggleLarge()
     {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
-        bool large = presenter.State != OverlappedPresenterState.Maximized;
-        if (large) presenter.Maximize(); else presenter.Restore();
+        bool large = smallBounds is null;
+        if (large)
+        {
+            smallBounds = new Windows.Graphics.RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            AppWindow.MoveAndResize(work);
+        }
+        else
+        {
+            AppWindow.MoveAndResize(smallBounds!.Value);
+            smallBounds = null;
+        }
         ((FontIcon)expand.Content).Glyph = large ? "" : "";
         string label = Texts.Get(large ? "TimerSmall" : "TimerLarge");
         AutomationProperties.SetName(expand, label);
@@ -139,7 +152,7 @@ public sealed partial class ToolWindow : Window
     {
         grip.PointerPressed += (_, e) =>
         {
-            if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized }) return;
+            if (smallBounds is not null) return; // large: stays put
             if (!Native.GetCursorPos(out var cursor)) return;
             dragging = grip.CapturePointer(e.Pointer);
             dragCursor = new Windows.Graphics.PointInt32(cursor.X, cursor.Y);
@@ -197,6 +210,8 @@ internal static class ClassTools
         ("Lottery", "", "Lottery", onTop => ToolWindow.Open("Lottery", () => new LotteryTool(), onTop)),
         ("Dice", "", "Dice", onTop => ToolWindow.Open("Dice", () => new DiceTool(), onTop)),
         ("DigitalClock", "", "Clock", onTop => ToolWindow.Open("Clock", () => new ClockTool(), onTop)),
+        ("AnalogClock", "\uE823", "AnalogClock", onTop => ToolWindow.Open("AnalogClock", () => new AnalogClockTool(), onTop)),
+        ("WorldClock", "\uE909", "WorldClock", onTop => ToolWindow.Open("WorldClock", () => new WorldClockTool(), onTop)),
         ("Magnifier", "", "Magnifier", onTop => ToolWindow.Open("Magnifier", () => new MagnifierTool(), onTop)),
         ("QrCode", "", "Qr", QrWindow.Open),
     ];

@@ -33,8 +33,11 @@ internal sealed partial class DialTimerTool : ClassTool
     private ToggleButton? warnToggle, endToggle;
     private DispatcherQueueTimer? tick;
     private int dialMinutes = 60;
-    /// <summary>0 the 60-minute dial, 1 the 20-minute dial, 2 a clock face (1 to 12, digital time in the middle), 3 an hourglass, 4 big digital numbers.</summary>
+    /// <summary>0 the 60-minute dial, 1 the 20-minute dial, 2 a clock face (1 to 12, digital time in the middle), 3 an hourglass,
+    /// 4 big digital numbers, 5 LED segments and 6 flip cards (the digital clock's looks).</summary>
     private int style;
+    private Viewbox? faceHost;
+    private ClockTool.ClockFace? face;
     private TimeSpan set = TimeSpan.FromMinutes(5), remaining = TimeSpan.FromMinutes(5);
     private DateTime? endsAt;
     private bool dragging, warned;
@@ -46,7 +49,7 @@ internal sealed partial class DialTimerTool : ClassTool
 
     public override FrameworkElement Build(ToolWindow window)
     {
-        style = Math.Clamp(ToolSettings.Int("DialStyle", 4), 0, 4);
+        style = Math.Clamp(ToolSettings.Int("DialStyle", 4), 0, 6);
         var white = new SolidColorBrush(Colors.White);
         var root = new Grid { Padding = new Thickness(12, 0, 12, 12), ColumnSpacing = 16 };
         root.ColumnDefinitions.Add(new ColumnDefinition());
@@ -66,6 +69,8 @@ internal sealed partial class DialTimerTool : ClassTool
         dial.PointerReleased += (_, e) => { dragging = false; dial.ReleasePointerCapture(e.Pointer); };
         dial.PointerCaptureLost += (_, _) => dragging = false;
         left.Children.Add(dial);
+        faceHost = new Viewbox { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both, Margin = new Thickness(8, 20, 8, 20), Visibility = Visibility.Collapsed };
+        left.Children.Add(faceHost);
         time = new TextBlock { Foreground = white, FontSize = 44, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
         AutomationProperties.SetAutomationId(time, "DialTimerTime");
         Grid.SetRow(time, 1);
@@ -79,24 +84,34 @@ internal sealed partial class DialTimerTool : ClassTool
         left.Children.Add(actions);
         root.Children.Add(left);
 
-        var side = new StackPanel { Spacing = 10, Width = 250, VerticalAlignment = VerticalAlignment.Center };
+        var side = new StackPanel { Spacing = 8, Width = 280, VerticalAlignment = VerticalAlignment.Center };
         side.Children.Add(new TextBlock { Text = Texts.Get("TimerLook"), Foreground = white, Opacity = .8 });
         var scales = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         for (int i = 0; i < 3; i++) scales.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < 2; i++) scales.RowDefinitions.Add(new RowDefinition());
-        var looks = new[] { (Texts.Get("TimerLookClock"), 2), (Texts.Get("DialTimerHourglass"), 3), (Texts.Get("TimerLookDigital"), 4), (Texts.Format("DialTimerScale", 60), 0), (Texts.Format("DialTimerScale", 20), 1) };
-        scaleButtons.AddRange(new Button[5]);
+        var looks = new[]
+        {
+            (Texts.Get("TimerLookClock"), 2), (Texts.Get("DialTimerHourglass"), 3), (Texts.Get("TimerLookDigital"), 4),
+            (Texts.Get("ClockLookSegment"), 5), (Texts.Get("ClockLookFlip"), 6), (Texts.Format("DialTimerScale", 60), 0), (Texts.Format("DialTimerScale", 20), 1),
+        };
+        scaleButtons.AddRange(new Button[7]);
+        for (int i = 2; i < 3; i++) scales.RowDefinitions.Add(new RowDefinition());
         for (int i = 0; i < looks.Length; i++)
         {
             var (label, value) = looks[i];
-            var button = ToolWindow.CardButton(label, "DialTimerStyle" + value, () => SetStyle(value), 15);
+            var button = ToolWindow.CardButton(label, "DialTimerStyle" + value, () => SetStyle(value), 14);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            // Long names ("아날로그 시계") fit on two short lines instead of being cut off.
+            button.Padding = new Thickness(4, 6, 4, 6);
+            button.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 14 };
+            AutomationProperties.SetName(button, label);
             Grid.SetColumn(button, i % 3);
             Grid.SetRow(button, i / 3);
             scaleButtons[value] = button;
             scales.Children.Add(button);
         }
         side.Children.Add(scales);
+        side.Children.Add(new TextBlock { Text = Texts.Get("TimerQuick"), Foreground = white, Opacity = .8, Margin = new Thickness(0, 4, 0, 0) });
         var presets = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         for (int i = 0; i < 3; i++)
         {
@@ -170,7 +185,16 @@ internal sealed partial class DialTimerTool : ClassTool
             time.FontSize = value == 4 ? 150 : 44;
             time.VerticalAlignment = value == 4 ? VerticalAlignment.Center : VerticalAlignment.Top;
         }
-        if (dial is not null) dial.Visibility = value == 4 ? Visibility.Collapsed : Visibility.Visible;
+        bool faced = value is 5 or 6;
+        if (dial is not null) dial.Visibility = value >= 4 ? Visibility.Collapsed : Visibility.Visible;
+        if (faceHost is not null)
+        {
+            faceHost.Visibility = faced ? Visibility.Visible : Visibility.Collapsed;
+            face = value == 5 ? new ClockTool.SegmentFace(withSeconds: false) : value == 6 ? new ClockTool.FlipFace() : null;
+            faceHost.Child = face?.Root;
+        }
+        // LED and flip: the numbers show in the face; the plain text stays for screen readers, hidden.
+        if (time is not null && faced) time.Visibility = Visibility.Collapsed;
         if (dial is not null) AutomationProperties.SetName(dial, Texts.Get(value == 3 ? "DialTimerHourglass" : "DialTimerHint"));
         if (Current() > Max) SetTime(Max, true);
         dial?.Invalidate();
@@ -270,6 +294,7 @@ internal sealed partial class DialTimerTool : ClassTool
         if (time is not null)
         {
             time.Text = $"{seconds / 60:00}:{seconds % 60:00}";
+            face?.Show(time.Text, "", true);
             bool flashing = flashes > 0 && flashes % 10 >= 5;
             time.Foreground = new SolidColorBrush(flashing || (endsAt is not null && left <= TimeSpan.FromSeconds(10)) ? Color.FromArgb(255, 255, 120, 100) : Colors.White);
         }

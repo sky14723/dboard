@@ -111,7 +111,7 @@ internal sealed class ClockTool : ClassTool
 
     public override void Closed() => timer?.Stop();
 
-    private abstract class ClockFace
+    internal abstract class ClockFace
     {
         public abstract int Look { get; }
         public abstract FrameworkElement Root { get; }
@@ -119,7 +119,7 @@ internal sealed class ClockTool : ClassTool
         public abstract void Show(string clock, string seconds, bool tick);
     }
 
-    private sealed class PlainFace : ClockFace
+    internal sealed class PlainFace : ClockFace
     {
         private readonly TextBlock time = new() { Foreground = new SolidColorBrush(Colors.White), FontSize = 104, FontWeight = FontWeights.SemiBold, Padding = new Thickness(6, 0, 6, 0) };
         private readonly TextBlock seconds = new() { Foreground = new SolidColorBrush(Colors.White), Opacity = .7, FontSize = 40, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 0, 22) };
@@ -142,7 +142,7 @@ internal sealed class ClockTool : ClassTool
     }
 
     /// <summary>LED digits: lit segments bright, the unlit ones faintly visible, like a real segment display.</summary>
-    private sealed class SegmentFace : ClockFace
+    internal sealed class SegmentFace : ClockFace
     {
         private static readonly Color Lit = Color.FromArgb(255, 255, 255, 255);
         private static readonly Color Unlit = Color.FromArgb(14, 255, 255, 255);
@@ -155,14 +155,14 @@ internal sealed class ClockTool : ClassTool
         private readonly StackPanel bigRow = new() { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
         private string shown = "";
 
-        public SegmentFace()
+        public SegmentFace(bool withSeconds = true)
         {
             root.RenderTransform = new SkewTransform { AngleX = -6 };
             root.RenderTransformOrigin = new Windows.Foundation.Point(.5, .5);
             root.Children.Add(bigRow);
             var secondsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(4, 0, 0, 2) };
             for (int i = 0; i < 2; i++) secondsRow.Children.Add(Digit(28, 50, 6, small));
-            root.Children.Add(secondsRow);
+            if (withSeconds) root.Children.Add(secondsRow);
         }
 
         public override int Look => 1;
@@ -252,7 +252,7 @@ internal sealed class ClockTool : ClassTool
     }
 
     /// <summary>Flip cards: each digit on a dark card split across the middle; a changed card flips down.</summary>
-    private sealed class FlipFace : ClockFace
+    internal sealed class FlipFace : ClockFace
     {
         private readonly StackPanel root = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
         private readonly List<(TextBlock Text, Border Card)> cards = [];
@@ -263,7 +263,7 @@ internal sealed class ClockTool : ClassTool
 
         public override void Show(string clock, string seconds, bool tick)
         {
-            string text = clock + " " + seconds;
+            string text = seconds.Length > 0 ? clock + " " + seconds : clock;
             if (text.Length != shown.Length)
             {
                 root.Children.Clear();

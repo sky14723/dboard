@@ -639,6 +639,27 @@ try {
         Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) "tool-clock-look$clockLook"
     }
     Close-Tool $clockNames
+    # A wall clock with hands, and the world's time in a few cities.
+    $analogNames = Tool-Names 'AnalogClock'
+    Invoke-AppUi $tray.Id 'LauncherAnalogClock' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$analogNames) -ne [IntPtr]::Zero } 'The analog clock did not open.'
+    Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
+    # The card's "large" button fills the screen, and goes back.
+    $analogWindow = [DBoardWindowProbe]::Find($tray.Id,$analogNames)
+    $smallHeight = [DBoardWindowProbe]::WindowHeight($analogWindow)
+    Invoke-AppUi $tray.Id 'AnalogClockExpand' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::WindowHeight($analogWindow) -gt $smallHeight + 50 } 'The large button did not make the clock larger.'
+    Save-WindowPicture $analogWindow 'tool-analog-clock'
+    Invoke-AppUi $tray.Id 'AnalogClockExpand' 'Invoke'
+    Wait-For { [Math]::Abs([DBoardWindowProbe]::WindowHeight($analogWindow) - $smallHeight) -lt 4 } 'The clock did not go back to its size.'
+    Close-Tool $analogNames
+    $worldNames = Tool-Names 'WorldClock'
+    Invoke-AppUi $tray.Id 'LauncherWorldClock' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$worldNames) -ne [IntPtr]::Zero } 'The world clock did not open.'
+    $world = Invoke-AppUi $tray.Id 'WorldClockTime0' 'Read'
+    if (-not ($world -match '\d:\d\d|\d\d:\d\d')) { throw "The world clock did not show a time: $world" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$worldNames)) 'tool-world-clock'
+    Close-Tool $worldNames
     $dialNames = Tool-Names 'Timer'
     Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$dialNames) -ne [IntPtr]::Zero } 'The dial timer did not open.'
@@ -653,6 +674,9 @@ try {
     $dialTime
     if (-not ($dialTime -match 'name=\[02:5\d\]')) { throw "The dial timer did not count down: $dialTime" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$dialNames)) 'tool-dial-timer'
+    Invoke-AppUi $tray.Id 'DialTimerStyle5' 'Invoke'
+    Start-Sleep -Milliseconds 500
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$dialNames)) 'tool-timer-led'
     Invoke-AppUi $tray.Id 'DialTimerStyle3' 'Invoke'
     Start-Sleep -Milliseconds 500
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$dialNames)) 'tool-hourglass'

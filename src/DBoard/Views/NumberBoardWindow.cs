@@ -88,6 +88,8 @@ internal sealed class NumberBoardTool : ClassTool
     private Canvas board = null!;
     private Border frame = null!;
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? magnetPicture;
+    // One brush for every magnet, made once: a new brush per redraw made the pictures blink.
+    private ImageBrush? magnetBrush;
     private TextBlock count = null!;
     private Button clear = null!;
     private StackPanel legend = null!;
@@ -505,7 +507,7 @@ internal sealed class NumberBoardTool : ClassTool
             });
         face.Children.Add(new Ellipse
         {
-            Fill = new ImageBrush { ImageSource = magnetPicture, Stretch = Stretch.UniformToFill },
+            Fill = magnetBrush ??= new ImageBrush { ImageSource = magnetPicture, Stretch = Stretch.UniformToFill },
             Opacity = on ? 1 : .35,
         });
         face.Children.Add(new Ellipse
@@ -596,6 +598,7 @@ internal sealed class NumberBoardTool : ClassTool
             status = Texts.Format("NumberBoardPictureError", error.Message);
         }
         if (load != pictureLoads) return;
+        if (!ReferenceEquals(magnetPicture, magnet)) magnetBrush = null;
         magnetPicture = magnet;
         frame.Background = back is not null
             ? new ImageBrush { ImageSource = back, Stretch = Stretch.UniformToFill }
