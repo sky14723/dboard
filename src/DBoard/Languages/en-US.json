@@ -408,5 +408,6 @@
   "NumberBoardTabRename": "Board name (e.g. Homework, Milk)",
   "NumberBoardTabDelete": "Delete this board",
   "ScoreAsMagnets": "Show as magnets",
-  "ScoreAsNumbers": "Show as numbers"
+  "ScoreAsNumbers": "Show as numbers",
+  "PalmClusterOption": "Guess the palm (for boards that report no size: several touches close together erase)"
 }

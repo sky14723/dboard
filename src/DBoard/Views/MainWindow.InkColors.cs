@@ -32,6 +32,8 @@ public sealed partial class MainWindow
                 foreach(var text in palette.Take(14)) if(uint.TryParse(text,System.Globalization.NumberStyles.HexNumber,null,out var value)) savedInkColors.Add(FromColorValue(value));
             for(int i=0;i<3;i++) if(key?.GetValue("PenStyle"+i) is int style) penStyles[i]=Math.Clamp(style,0,3);
             touchHold=key?.GetValue("TouchHold") is not int hold || hold!=0;
+            palmCluster=key?.GetValue("PalmCluster") is int cluster && cluster!=0;
+            if(key?.GetValue("EraserSize") is int eraser) eraserSize=Math.Clamp(eraser,8,150);
             palmErase=key?.GetValue("PalmErase") is not int palm || palm!=0;
             inkSmoothing=key?.GetValue("Smoothing") is int smoothing ? Math.Clamp(smoothing,0,2) : 0;
             eraseWholeStrokes=key?.GetValue("EraseWholeStrokes") is int whole && whole!=0;
@@ -67,6 +69,8 @@ public sealed partial class MainWindow
             for(int i=0;i<3;i++) {key.SetValue("PenColor"+i,ColorValue(PenColor(i)).ToString("X8"));key.SetValue("PenWidth"+i,penWidths[i].ToString(System.Globalization.CultureInfo.InvariantCulture));}
             for(int i=0;i<3;i++) key.SetValue("PenStyle"+i,penStyles[i],RegistryValueKind.DWord);
             key.SetValue("TouchHold",touchHold?1:0,RegistryValueKind.DWord);
+            key.SetValue("PalmCluster",palmCluster?1:0,RegistryValueKind.DWord);
+            key.SetValue("EraserSize",(int)eraserSize,RegistryValueKind.DWord);
             key.SetValue("PalmErase",palmErase?1:0,RegistryValueKind.DWord);
             key.SetValue("Smoothing",inkSmoothing,RegistryValueKind.DWord);
             key.SetValue("EraseWholeStrokes",eraseWholeStrokes?1:0,RegistryValueKind.DWord);

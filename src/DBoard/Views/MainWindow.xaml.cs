@@ -30,7 +30,10 @@ public sealed partial class MainWindow : Window
     private int inkSmoothing;
     private int selectedPenColor;
     private int selectedMarkerColor;
-    private int selectedEraserSize = 1;
+    /// <summary>The eraser's side in DIPs: small 14, medium 30, large 58, or any size from the slider.</summary>
+    private float eraserSize = 30;
+    private static readonly float[] EraserPresets = [14, 30, 58];
+    private bool palmCluster;
 
     private OverlayWindow? overlay;
     private RectInt32 normalBounds;
@@ -455,7 +458,8 @@ public sealed partial class MainWindow : Window
         ink.TouchHold = touchHold;
         ink.PalmErase = palmErase;
         ink.Smoothing = inkSmoothing;
-        ink.EraserSize = selectedEraserSize switch { 0 => 14, 2 => 58, _ => 30 };
+        ink.EraserSize = eraserSize;
+        ink.PalmCluster = palmCluster;
         ink.EraseWholeStrokes = eraseWholeStrokes;
         ink.ShapeRecognition = shapeRecognition;
         RefreshInkPalette();
@@ -556,7 +560,7 @@ public sealed partial class MainWindow : Window
         else if (command >= 200 && command < 204) { selectedPenStyle = command - 200; selectedInkTool = 0; }
         else if (command >= 300 && command < 306) { selectedPenColor = command - 300; selectedInkTool = 0; }
         else if (command >= 400 && command < 404) { selectedMarkerColor = command - 400; selectedInkTool = 1; }
-        else if (command >= 500 && command < 503) { selectedEraserSize = command - 500; selectedInkTool = 2; }
+        else if (command >= 500 && command < 503) { eraserSize = EraserPresets[command - 500]; selectedInkTool = 2; }
         if(command>=300 && command<306) penColors[activePen] = selectedPenColor;
         ChangeInkTool();
     }

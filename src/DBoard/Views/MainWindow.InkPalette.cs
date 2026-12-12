@@ -266,6 +266,11 @@ public sealed partial class MainWindow
         else
         {
             var sizes=new StackPanel {Orientation=Orientation.Horizontal,Spacing=10};
+            var sizeLabel=new TextBlock {Text=Texts.Get("EraserSize")+" · "+(int)eraserSize};
+            var sizeSlider=new Slider {Minimum=8,Maximum=150,StepFrequency=1,Value=eraserSize};
+            AutomationProperties.SetName(sizeSlider,Texts.Get("EraserSize"));
+            AutomationProperties.SetAutomationId(sizeSlider,"EraserSizeSlider");
+            sizeSlider.ValueChanged+=(_,e)=>{selectedInkTool=2;eraserSize=(float)e.NewValue;sizeLabel.Text=Texts.Get("EraserSize")+" · "+(int)eraserSize;ChangeInkTool();SaveInkPreferences();};
             string[] names=["SmallEraser","MediumEraser","LargeEraser"];
             for(int i=0;i<3;i++)
             {
@@ -275,10 +280,12 @@ public sealed partial class MainWindow
                     Stroke=new SolidColorBrush(Colors.Gray),StrokeThickness=2}};
                 AutomationProperties.SetName(button,Texts.Get(names[i]));
                 ToolTipService.SetToolTip(button,Texts.Get(names[i]));
-                button.Click+=(_,_)=>{selectedInkTool=2; selectedEraserSize=value;ChangeInkTool();};
+                button.Click+=(_,_)=>{selectedInkTool=2; sizeSlider.Value=EraserPresets[value];eraserSize=EraserPresets[value];ChangeInkTool();SaveInkPreferences();};
                 sizes.Children.Add(button);
             }
             panel.Children.Add(sizes);
+            panel.Children.Add(sizeLabel);
+            panel.Children.Add(sizeSlider);
             panel.Children.Add(CreateEraserModeSetting());
         }
         return panel;

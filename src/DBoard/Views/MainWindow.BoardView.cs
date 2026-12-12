@@ -82,8 +82,12 @@ public sealed partial class MainWindow
         var palm = new ToggleMenuFlyoutItem { Text = Texts.Get("PalmEraseOption") };
         AutomationProperties.SetAutomationId(palm, "PalmEraseOption");
         palm.Click += (_, _) => { palmErase = palm.IsChecked; ChangeInkTool(); SaveInkPreferences(); };
+        var cluster = new ToggleMenuFlyoutItem { Text = Texts.Get("PalmClusterOption") };
+        AutomationProperties.SetAutomationId(cluster, "PalmClusterOption");
+        cluster.Click += (_, _) => { palmCluster = cluster.IsChecked; ChangeInkTool(); SaveInkPreferences(); };
         tuning.Items.Add(drawAtOnce);
         tuning.Items.Add(palm);
+        tuning.Items.Add(cluster);
         tuning.Items.Add(new MenuFlyoutSeparator());
         var smoothingItems = new List<RadioMenuFlyoutItem>();
         foreach (var (key, value) in new[] { ("SmoothingOff", 0), ("SmoothingLow", 1), ("SmoothingHigh", 2) })
@@ -148,6 +152,7 @@ public sealed partial class MainWindow
             straighten.IsChecked = shapeRecognition;
             drawAtOnce.IsChecked = !touchHold;
             palm.IsChecked = palmErase;
+            cluster.IsChecked = palmCluster;
             for (int i = 0; i < smoothingItems.Count; i++) smoothingItems[i].IsChecked = inkSmoothing == i;
             for (int i = 0; i < patternItems.Count; i++) patternItems[i].IsChecked = ink?.Pattern == i;
             // The transparent board sits on the desktop: no pattern, no moving or zooming.

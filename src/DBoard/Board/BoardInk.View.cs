@@ -122,6 +122,14 @@ internal sealed partial class BoardInk
             if (args.Pointer.PointerDeviceType == PointerDeviceType.Touch)
             {
                 touches[args.Pointer.PointerId] = screen;
+                // Panels that report no contact size: several touches close together are taken for a palm.
+                if (clusterPalm || (PalmCluster && PalmErase && IsCluster()))
+                {
+                    if (!clusterPalm) BeginClusterPalm();
+                    View.CapturePointer(args.Pointer);
+                    args.Handled = true;
+                    return;
+                }
                 if (touches.Count == 2)
                 {
                     BeginGesture();
@@ -166,6 +174,12 @@ internal sealed partial class BoardInk
             if (touches.ContainsKey(id))
             {
                 touches[id] = AsVector(args.GetCurrentPoint(View).Position);
+                if (clusterPalm)
+                {
+                    MoveClusterPalm();
+                    args.Handled = true;
+                    return;
+                }
                 if (gesture)
                 {
                     UpdateGesture();
@@ -216,6 +230,13 @@ internal sealed partial class BoardInk
             uint id = args.Pointer.PointerId;
             bool wasGesture = gesture;
             ReleaseTouch(id);
+            if (clusterPalm)
+            {
+                View.ReleasePointerCapture(args.Pointer);
+                if (touches.Count == 0) EndClusterPalm();
+                args.Handled = true;
+                return;
+            }
             if (panPointer == id)
             {
                 panPointer = null;
@@ -302,6 +323,7 @@ internal sealed partial class BoardInk
     private void CancelPointer(uint id)
     {
         ReleaseTouch(id);
+        if (clusterPalm && touches.Count == 0) EndClusterPalm();
         if (panPointer == id) panPointer = null;
         if (pointer != id) return;
         holdTimer.Stop();
@@ -347,6 +369,61 @@ internal sealed partial class BoardInk
     }
 
     public bool PalmActive => palmActive;
+
+    /// <summary>On: for panels that report no contact size, 2 touches very close or 3+ close together are a palm.</summary>
+    public bool PalmCluster { get; set; }
+    private bool clusterPalm;
+
+    private bool IsCluster()
+    {
+        if (touches.Count < 2) return false;
+        var points = touches.Values.ToArray();
+        float spread = 0;
+        for (int i = 0; i < points.Length; i++)
+            for (int j = i + 1; j < points.Length; j++) spread = Math.Max(spread, Vector2.Distance(points[i], points[j]));
+        return touches.Count == 2 ? spread < 60 : spread < 180;
+    }
+
+    private (Vector2 Center, float Size) Cluster()
+    {
+        var points = touches.Values.ToArray();
+        var center = Vector2.Zero;
+        foreach (var p in points) center += p;
+        center /= Math.Max(1, points.Length);
+        float spread = 0;
+        foreach (var p in points) spread = Math.Max(spread, Vector2.Distance(center, p) * 2);
+        return (center, spread + PalmSize);
+    }
+
+    private void BeginClusterPalm()
+    {
+        // Whatever the first finger began (a stroke, a board move) gives way to the palm.
+        holdTimer.Stop();
+        pendingHold = holdRecognized = false;
+        CancelStroke();
+        End();
+        pointer = null;
+        gesture = false;
+        clusterPalm = true;
+        var (center, size) = Cluster();
+        StartPalm(size);
+        Begin(ToWorld(center));
+    }
+
+    private void MoveClusterPalm()
+    {
+        if (touches.Count == 0) return;
+        var (center, size) = Cluster();
+        if (size > EraserSize) EraserSize = Math.Min(size, MaxPalm);
+        Move(ToWorld(center));
+    }
+
+    private void EndClusterPalm()
+    {
+        clusterPalm = false;
+        End();
+        StopPalm();
+    }
 
     /// <summary>Grid, lines or dots in world space, so they move and zoom with the board.</summary>
     private void DrawPattern(CanvasDrawingSession drawing)
