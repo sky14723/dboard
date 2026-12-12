@@ -144,8 +144,8 @@ internal sealed class ClockTool : ClassTool
     /// <summary>LED digits: lit segments bright, the unlit ones faintly visible, like a real segment display.</summary>
     private sealed class SegmentFace : ClockFace
     {
-        private static readonly Color Lit = Color.FromArgb(255, 255, 96, 72);
-        private static readonly Color Unlit = Color.FromArgb(34, 255, 255, 255);
+        private static readonly Color Lit = Color.FromArgb(255, 255, 255, 255);
+        private static readonly Color Unlit = Color.FromArgb(14, 255, 255, 255);
         // Segments a b c d e f g for 0-9 (bit 0 = a).
         private static readonly int[] Masks = [0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F];
 
