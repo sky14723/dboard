@@ -134,7 +134,7 @@ public sealed partial class MainWindow
         if(inkPaletteHost is { } tools)
         {
             tools.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
-            if(tools.DesiredSize.Height>0) Toolbar.MinHeight=tools.DesiredSize.Height+4;
+            if(tools.DesiredSize.Height>0) Toolbar.MinHeight=tools.DesiredSize.Height;
         }
         Toolbar.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
         var want=Toolbar.DesiredSize;
