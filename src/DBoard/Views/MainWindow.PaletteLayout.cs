@@ -140,21 +140,12 @@ public sealed partial class MainWindow
         var want=Toolbar.DesiredSize;
         // The desired size already holds the toolbar's margins: the grip on the left, the padding below.
         if(want.Width<200 || want.Height<40) want=new Windows.Foundation.Size(CompactPaletteWidth+16+OverlayGripWidth,80+OverlayBottomPadding);
-        // Size the window from the tool card itself: the bar's own measure can come out wider than the tools
-        // (an empty stretch on the right) or shorter (the tools' bottom cut off).
-        double wantWidth=want.Width, wantHeight=want.Height;
-        if(inkPaletteHost is { } card)
-        {
-            card.Measure(new Windows.Foundation.Size(double.PositiveInfinity,double.PositiveInfinity));
-            var cardSize=card.DesiredSize; // margins included
-            if(cardSize.Width>100 && cardSize.Height>30)
-            {
-                wantWidth=OverlayGripWidth+cardSize.Width+12;
-                wantHeight=Math.Max(want.Height,cardSize.Height+OverlayBottomPadding+6);
-            }
-        }
+        // Never wider than the tool card needs: the bar's own measure can come out far wider than the tools
+        // (an empty stretch on the right on a high-DPI screen).
+        double wantWidth=want.Width+8;
+        if(inkPaletteHost is { } card && card.DesiredSize.Width>100) wantWidth=Math.Min(wantWidth,OverlayGripWidth+card.DesiredSize.Width+16);
         int width=(int)Math.Min(work.Width-16,Math.Ceiling(wantWidth*scale));
-        int height=(int)Math.Ceiling(wantHeight*scale);
+        int height=(int)Math.Ceiling((want.Height+2)*scale);
         int x,y;
         if(overlayAnchor is { } pen)
         {
