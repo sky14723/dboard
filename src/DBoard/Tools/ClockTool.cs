@@ -17,6 +17,7 @@ internal sealed class ClockTool : ClassTool
 {
     private TextBlock? date, meridiem;
     private ContentControl? face;
+    private StackPanel? timeLine;
     private DispatcherQueueTimer? timer;
     private bool twentyFour;
     private int look;
@@ -37,7 +38,7 @@ internal sealed class ClockTool : ClassTool
         AutomationProperties.SetAutomationId(date, "ClockDate");
         panel.Children.Add(date);
 
-        var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 10, Background = new SolidColorBrush(Colors.Transparent) };
+        var line = timeLine = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 10, Background = new SolidColorBrush(Colors.Transparent) };
         meridiem = new TextBlock { Foreground = white, Opacity = .8, FontSize = 28, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         face = new ContentControl { IsTabStop = false, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAutomationId(face, "ClockTime");
@@ -86,11 +87,10 @@ internal sealed class ClockTool : ClassTool
         string clock = now.ToString(twentyFour ? "HH:mm" : "h:mm", culture);
         string tt = twentyFour ? "" : now.ToString("tt", culture);
         bool ttFirst = culture.TwoLetterISOLanguageName is "ko" or "ja" or "zh";
-        if (meridiem is not null && face is not null)
+        if (meridiem is not null && face is not null && timeLine is { } line)
         {
             meridiem.Text = tt;
             meridiem.Visibility = tt.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-            var line = (StackPanel)face.Parent;
             int at = line.Children.IndexOf(meridiem), want = ttFirst ? 0 : 1;
             if (at != want) { line.Children.RemoveAt(at); line.Children.Insert(want, meridiem); }
             if (current is null || current.Look != look)
@@ -235,15 +235,18 @@ internal sealed class ClockTool : ClassTool
             return canvas;
         }
 
-        private static Polygon Horizontal(double x0, double x1, double y, double t) => new()
-        {
-            Points = [P(x0, y), P(x0 + t / 2, y - t / 2), P(x1 - t / 2, y - t / 2), P(x1, y), P(x1 - t / 2, y + t / 2), P(x0 + t / 2, y + t / 2)],
-        };
+        private static Polygon Horizontal(double x0, double x1, double y, double t) =>
+            Shape(P(x0, y), P(x0 + t / 2, y - t / 2), P(x1 - t / 2, y - t / 2), P(x1, y), P(x1 - t / 2, y + t / 2), P(x0 + t / 2, y + t / 2));
 
-        private static Polygon Vertical(double x, double y0, double y1, double t) => new()
+        private static Polygon Vertical(double x, double y0, double y1, double t) =>
+            Shape(P(x, y0), P(x + t / 2, y0 + t / 2), P(x + t / 2, y1 - t / 2), P(x, y1), P(x - t / 2, y1 - t / 2), P(x - t / 2, y0 + t / 2));
+
+        private static Polygon Shape(params Windows.Foundation.Point[] corners)
         {
-            Points = [P(x, y0), P(x + t / 2, y0 + t / 2), P(x + t / 2, y1 - t / 2), P(x, y1), P(x - t / 2, y1 - t / 2), P(x - t / 2, y0 + t / 2)],
-        };
+            var points = new PointCollection();
+            foreach (var corner in corners) points.Add(corner);
+            return new Polygon { Points = points };
+        }
 
         private static Windows.Foundation.Point P(double x, double y) => new(x, y);
     }
