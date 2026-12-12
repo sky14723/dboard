@@ -331,7 +331,7 @@ internal sealed partial class DialTimerTool : ClassTool
                 FontSize = radius * .3f, FontWeight = FontWeights.SemiBold,
                 HorizontalAlignment = CanvasHorizontalAlignment.Center, VerticalAlignment = CanvasVerticalAlignment.Center,
             };
-            drawing.FillRoundedRectangle(center.X - radius * .5f, center.Y + radius * .1f, radius, radius * .38f, radius * .08f, Color.FromArgb(235, 245, 245, 245));
+            drawing.FillRoundedRectangle(center.X - radius * .5f, center.Y + radius * .1f, radius, radius * .38f, radius * .08f, radius * .08f, Color.FromArgb(235, 245, 245, 245));
             drawing.DrawText($"{seconds / 60:00}:{seconds % 60:00}", new Vector2(center.X, center.Y + radius * .29f), Ink, digits);
         }
         // The hand at the end of the red part, and the knob.
@@ -347,7 +347,7 @@ internal sealed partial class DialTimerTool : ClassTool
         float h = radius * 1.9f, w = h * .62f, top = center.Y - h / 2, bottom = center.Y + h / 2, neck = w * .07f;
         float cap = h * .055f, glassTop = top + cap, glassBottom = bottom - cap, middle = center.Y;
         double fraction = Math.Clamp(Current() / (set > TimeSpan.Zero ? set : Max), 0, 1);
-        if (flashes > 0 && flashes % 10 >= 5) drawing.FillRoundedRectangle(center.X - w * .6f, top - 4, w * 1.2f, h + 8, 16, Color.FromArgb(90, 255, 220, 214));
+        if (flashes > 0 && flashes % 10 >= 5) drawing.FillRoundedRectangle(center.X - w * .6f, top - 4, w * 1.2f, h + 8, 16, 16, Color.FromArgb(90, 255, 220, 214));
         CanvasGeometry Bulb(bool upper)
         {
             using var b = new CanvasPathBuilder(drawing);
@@ -383,10 +383,10 @@ internal sealed partial class DialTimerTool : ClassTool
         float stroke = Math.Max(3, radius * .025f);
         drawing.DrawGeometry(upperBulb, Ink, stroke);
         drawing.DrawGeometry(lowerBulb, Ink, stroke);
-        drawing.FillRoundedRectangle(center.X - w * .58f, top, w * 1.16f, cap, cap / 2, Color.FromArgb(255, 225, 225, 225));
-        drawing.DrawRoundedRectangle(center.X - w * .58f, top, w * 1.16f, cap, cap / 2, Ink, stroke);
-        drawing.FillRoundedRectangle(center.X - w * .58f, bottom - cap, w * 1.16f, cap, cap / 2, Color.FromArgb(255, 225, 225, 225));
-        drawing.DrawRoundedRectangle(center.X - w * .58f, bottom - cap, w * 1.16f, cap, cap / 2, Ink, stroke);
+        drawing.FillRoundedRectangle(center.X - w * .58f, top, w * 1.16f, cap, cap / 2, cap / 2, Color.FromArgb(255, 225, 225, 225));
+        drawing.DrawRoundedRectangle(center.X - w * .58f, top, w * 1.16f, cap, cap / 2, cap / 2, Ink, stroke);
+        drawing.FillRoundedRectangle(center.X - w * .58f, bottom - cap, w * 1.16f, cap, cap / 2, cap / 2, Color.FromArgb(255, 225, 225, 225));
+        drawing.DrawRoundedRectangle(center.X - w * .58f, bottom - cap, w * 1.16f, cap, cap / 2, cap / 2, Ink, stroke);
     }
 
     public override void Closed() => tick?.Stop();
