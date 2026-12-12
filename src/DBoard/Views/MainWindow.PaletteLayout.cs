@@ -124,8 +124,27 @@ public sealed partial class MainWindow
         else if(normalRootBackground is not null) Root.Background=normalRootBackground;
     }
 
+    private bool watchingPaletteSize;
+
+    /// <summary>The first time the transparent board opens, the tools may not be laid out yet when the window is
+    /// sized (it came out too short and cut them off): size it again once they have their real size.</summary>
+    private void WatchPaletteSize()
+    {
+        if (watchingPaletteSize || inkPaletteHost is null) return;
+        watchingPaletteSize = true;
+        inkPaletteHost.SizeChanged += (_, e) =>
+        {
+            if (overlay is null || placingOverlayBar || draggingToolbar) return;
+            double needed = e.NewSize.Height + inkPaletteHost.Margin.Top + inkPaletteHost.Margin.Bottom;
+            double scale = Root.XamlRoot?.RasterizationScale ?? 1;
+            if (Toolbar.MinHeight + .5 < needed || AppWindow.Size.Height < (needed + OverlayBottomPadding) * scale - 1)
+                DispatcherQueue.TryEnqueue(ResizeOverlayToolbar);
+        };
+    }
+
     private void ResizeOverlayToolbar()
     {
+        WatchPaletteSize();
         double scale=Root.XamlRoot?.RasterizationScale??1;
         var work=DisplayArea.GetFromWindowId(AppWindow.Id,DisplayAreaFallback.Nearest).WorkArea;
         UpdatePaletteLayout();
