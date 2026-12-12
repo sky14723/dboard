@@ -158,6 +158,9 @@ public sealed partial class MainWindow
     {
         cameraCompactHeader ??= CreateCameraCompactHeader();
         cameraCompactHeader.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        // The small window's button bar sits at the bottom: the pen bar goes to the top and the status above the buttons, so nothing overlaps.
+        if (cameraPenBar is not null) cameraPenBar.VerticalAlignment = on ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        if (cameraStatus?.Parent is Border status) status.Margin = on ? new Thickness(12, 12, 12, 72) : new Thickness(12); // above the button bar
         TitleBar.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         Root.RowDefinitions[0].Height = on ? GridLength.Auto : new GridLength(40);
         if (on)
