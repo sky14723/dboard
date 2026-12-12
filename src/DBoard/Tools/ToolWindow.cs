@@ -101,7 +101,12 @@ public sealed partial class ToolWindow : Window
 
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
         if (scale <= 0) scale = 1;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)((tool.DesignSize.Width + 16) * scale), (int)((tool.DesignSize.Height + 56) * scale)));
+        // Never taller or wider than most of the screen (a small classroom screen still shows the whole card,
+        // with room left for the "large" button to make it larger).
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        double fit = Math.Min(1, Math.Min(area.Width * .9 / ((tool.DesignSize.Width + 16) * scale), area.Height * .88 / ((tool.DesignSize.Height + 56) * scale)));
+        if (fit <= 0) fit = 1;
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)((tool.DesignSize.Width + 16) * scale * fit), (int)((tool.DesignSize.Height + 56) * scale * fit)));
         DisplayPlacement.CenterOnTarget(AppWindow);
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         Closed += (_, _) => tool.Closed();

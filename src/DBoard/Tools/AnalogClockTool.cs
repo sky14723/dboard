@@ -35,7 +35,7 @@ internal sealed class AnalogClockTool : ClassTool
     private int turning;
 
     public override string TitleKey => "AnalogClock";
-    public override Windows.Foundation.Size DesignSize => new(460, 660);
+    public override Windows.Foundation.Size DesignSize => new(460, 620);
 
     public override FrameworkElement Build(ToolWindow window)
     {
