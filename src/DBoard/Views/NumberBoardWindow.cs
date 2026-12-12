@@ -40,36 +40,30 @@ internal partial class NumberBoardJsonContext : JsonSerializerContext { }
 /// Touch a number to put its magnet on (or take it off). The board is remembered for next time.
 /// The settings choose the numbers, boys and girls apart (each with their own first number) and the look.
 /// </summary>
-public sealed partial class NumberBoardWindow : Window
+public static class NumberBoardWindow
+{
+    public static void Open() => Open(false);
+
+    /// <summary>On top: opened from a classroom screen or the board, which may be full screen or over everything.</summary>
+    public static void Open(bool onTop) => ToolWindow.Open("NumberBoard", () => new NumberBoardTool(), onTop);
+}
+
+/// <summary>The number magnet board in a card window like the other class tools.</summary>
+internal sealed class NumberBoardTool : ClassTool
 {
     private const int MaxNumber = 999, MaxMagnets = 150;
     private static readonly Color Blue = Color.FromArgb(255, 47, 111, 219);
     private static readonly Color Pink = Color.FromArgb(255, 226, 82, 122);
     private static readonly Color Green = Color.FromArgb(255, 31, 150, 90);
-    private static readonly Color OffFill = Color.FromArgb(36, 128, 128, 128);
-    private static readonly Color OffStroke = Color.FromArgb(150, 128, 128, 128);
+    private static readonly Color OffFill = Color.FromArgb(60, 255, 255, 255);
+    private static readonly Color OffStroke = Color.FromArgb(150, 255, 255, 255);
     private static string Folder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard");
     private static string DataFile => System.IO.Path.Combine(Folder, "numberboard.json");
 
-    private static NumberBoardWindow? open;
-
-    public static void Open() => Open(false);
-
-    /// <summary>On top: opened from a classroom screen or the board, which may be full screen or over everything.</summary>
-    public static void Open(bool onTop)
-    {
-        var window = open;
-        if (window is null)
-        {
-            window = new NumberBoardWindow();
-            open = window;
-            App.Track(window);
-            window.Closed += (_, _) => open = null;
-        }
-        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop;
-        window.AppWindow.Show();
-        window.Activate();
-    }
+    public override string TitleKey => "NumberBoard";
+    public override Windows.Foundation.Size DesignSize => new(860, 560);
+    public override bool Scaled => false;
+    private ToolWindow? window;
 
     private sealed class Magnet
     {
@@ -79,21 +73,21 @@ public sealed partial class NumberBoardWindow : Window
         public required Grid Face;
     }
 
-    private NumberBoardData data;
-    private readonly Canvas board;
-    private readonly Border frame;
+    private NumberBoardData data = new();
+    private Canvas board = null!;
+    private Border frame = null!;
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? magnetPicture;
-    private readonly TextBlock count;
-    private readonly Button clear;
-    private readonly StackPanel legend;
+    private TextBlock count = null!;
+    private Button clear = null!;
+    private StackPanel legend = null!;
     private readonly List<Magnet> magnets = [];
     private List<int>? undo;
 
-    private NumberBoardWindow()
+    public override FrameworkElement Build(ToolWindow window)
     {
-        Title = $"DBoard · {Texts.Get("NumberBoard")}";
+        this.window = window;
         data = Load();
-        var root = new Grid { Padding = new Thickness(16), RowSpacing = 12 };
+        var root = new Grid { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 12 };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
 
@@ -140,8 +134,8 @@ public sealed partial class NumberBoardWindow : Window
         {
             Child = board,
             CornerRadius = new CornerRadius(12),
-            Background = new SolidColorBrush(Color.FromArgb(18, 128, 128, 128)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(50, 128, 128, 128)),
+            Background = new SolidColorBrush(Color.FromArgb(24, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
             BorderThickness = new Thickness(1),
         };
         ToolTipService.SetToolTip(frame, Texts.Get("NumberBoardHelp"));
@@ -149,14 +143,9 @@ public sealed partial class NumberBoardWindow : Window
         Grid.SetRow(frame, 1);
         root.Children.Add(frame);
 
-        Content = root;
         LoadPictures();
-        Build();
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 640));
-        DisplayPlacement.CenterOnTarget(AppWindow);
-        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
-        Appearance.Register(this);
-        Appearance.ApplyCurrent(this);
+        Rebuild();
+        return root;
     }
 
     private static StackPanel LegendItem(Color color, string text) => new()
@@ -187,7 +176,7 @@ public sealed partial class NumberBoardWindow : Window
     }
 
     /// <summary>Makes the magnets for the current numbers, keeping the ones that are on.</summary>
-    private void Build()
+    private void Rebuild()
     {
         board.Children.Clear();
         magnets.Clear();
@@ -452,7 +441,7 @@ public sealed partial class NumberBoardWindow : Window
         magnetPicture = Picture(data.MagnetPicture);
         frame.Background = Picture(data.BoardPicture) is { } boardPicture
             ? new ImageBrush { ImageSource = boardPicture, Stretch = Stretch.UniformToFill }
-            : new SolidColorBrush(Color.FromArgb(18, 128, 128, 128));
+            : new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
     }
 
     /// <summary>Copies the chosen picture into the DBoard folder (a new name each time, so it shows at once) and forgets the old one.</summary>
@@ -460,7 +449,7 @@ public sealed partial class NumberBoardWindow : Window
     {
         try
         {
-            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
+            var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(window!.AppWindow.Id);
             foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }) picker.FileTypeFilter.Add(extension);
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
@@ -532,7 +521,7 @@ public sealed partial class NumberBoardWindow : Window
             data.SplitGender = split.IsOn;
             ShowRanges();
             Save();
-            Build();
+            Rebuild();
         };
         ShowRanges();
         panel.Children.Add(PictureRow(Texts.Get("NumberBoardMagnetPicture"), "NumberBoardMagnetPicture", true));
@@ -599,7 +588,7 @@ public sealed partial class NumberBoardWindow : Window
                 setFrom(first);
                 setTo(last);
                 Save();
-                Build();
+                Rebuild();
             }
             finally { busy = false; }
         }

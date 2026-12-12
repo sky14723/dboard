@@ -548,6 +548,16 @@ try {
     $lot
     if (-not ($lot -match 'name=\[\d+\]')) { throw "Draw lots did not show a number: $lot" }
     Invoke-AppUi $tray.Id 'LotteryLeft' 'Read'
+    # Boys and girls apart: draw only from the girls (51 to 62 by default).
+    Invoke-AppUi $tray.Id 'LotterySettings' 'Invoke'
+    Invoke-AppUi $tray.Id 'LotterySplit' 'Invoke'
+    Invoke-AppUi $tray.Id 'LotteryApply' 'Invoke'
+    Invoke-AppUi $tray.Id 'LotteryPool2' 'Invoke'
+    Invoke-AppUi $tray.Id 'LotteryDraw' 'Invoke'
+    Start-Sleep -Seconds 2
+    $girl = Invoke-AppUi $tray.Id 'LotteryCard' 'Read'
+    $girl
+    if (-not ($girl -match 'name=\[(5[1-9]|6[0-2])\]')) { throw "Draw lots did not draw a girl's number: $girl" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$lotteryNames)) 'tool-lottery'
     Close-Tool $lotteryNames
     $diceNames = Tool-Names 'Dice'

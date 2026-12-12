@@ -387,5 +387,6 @@
   "MagnifierHold": "Hold here",
   "MagnifierFollow": "Follow the mouse",
   "CloseTool": "Close",
-  "ToolItemsTooFew": "Please enter at least 2 (one per line or separated by commas)"
+  "ToolItemsTooFew": "Please enter at least 2 (one per line or separated by commas)",
+  "LotteryPoolAll": "Everyone"
 }

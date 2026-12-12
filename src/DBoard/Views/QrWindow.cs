@@ -14,39 +14,35 @@ namespace DBoard;
 /// "Make a QR code" on its own, from the start window or the tray: type a link, show the code big
 /// on the screen (maximize the window), copy it or save it as a picture.
 /// </summary>
-public sealed partial class QrWindow : Window
+public static class QrWindow
 {
-    private static QrWindow? open;
-
     public static void Open() => Open(false);
 
     /// <summary>On top: opened from a classroom screen or the board, which may be full screen.</summary>
-    public static void Open(bool onTop)
-    {
-        var window = open;
-        if (window is null)
-        {
-            window = new QrWindow();
-            open = window;
-            App.Track(window);
-            window.Closed += (_, _) => open = null;
-        }
-        if (window.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop;
-        window.AppWindow.Show();
-        window.Activate();
-    }
+    public static void Open(bool onTop) => ToolWindow.Open("Qr", () => new QrTool(), onTop);
+
+    internal static CanvasRenderTarget Render(bool[,] code) => QrTool.Render(code);
+}
+
+/// <summary>The QR code maker in a card window like the other class tools.</summary>
+internal sealed class QrTool : ClassTool
+{
+    public override string TitleKey => "QrCode";
+    public override Windows.Foundation.Size DesignSize => new(520, 620);
+    public override bool Scaled => false;
+    private ToolWindow? window;
 
     private static string lastText = "";
     private bool[,]? code;
-    private readonly CanvasControl preview;
-    private readonly TextBox input;
-    private readonly TextBlock note;
-    private readonly Button copy, save;
+    private CanvasControl preview = null!;
+    private TextBox input = null!;
+    private TextBlock note = null!;
+    private Button copy = null!, save = null!;
 
-    private QrWindow()
+    public override FrameworkElement Build(ToolWindow window)
     {
-        Title = $"DBoard · {Texts.Get("QrCode")}";
-        var root = new Grid { Padding = new Thickness(20), RowSpacing = 12 };
+        this.window = window;
+        var root = new Grid { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 12 };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -95,13 +91,8 @@ public sealed partial class QrWindow : Window
 
         input.TextChanged += (_, _) => Update();
         Update();
-        Content = root;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(560, 680));
-        DisplayPlacement.CenterOnTarget(AppWindow);
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
-        Appearance.Register(this);
-        Appearance.ApplyCurrent(this);
-        Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) input.Focus(FocusState.Programmatic); };
+        window.Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) input.Focus(FocusState.Programmatic); };
+        return root;
     }
 
     private void Update()
@@ -158,7 +149,7 @@ public sealed partial class QrWindow : Window
         if (code is null) return;
         try
         {
-            var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = "QR" };
+            var picker = new FileSavePicker(window!.AppWindow.Id) { SuggestedFileName = "QR" };
             picker.FileTypeChoices.Add("PNG", new List<string> { ".png" });
             var result = await picker.PickSaveFileAsync();
             if (result is null) return;

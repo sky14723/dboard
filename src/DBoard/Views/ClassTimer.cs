@@ -56,7 +56,7 @@ internal sealed partial class ClassTimer
     public void Reset() { Pause(); SetRemaining(set); }
 
     /// <param name="floating">True over a board: a close button, a "large" button and dragging. False: it fills its window.</param>
-    public ClassTimer(DispatcherQueue queue, bool floating)
+    public ClassTimer(DispatcherQueue queue, bool floating, bool showTitle = true)
     {
         this.floating = floating;
         var white = new SolidColorBrush(Colors.White);
@@ -64,7 +64,7 @@ internal sealed partial class ClassTimer
         var panel = new StackPanel { Spacing = 8, Padding = new Thickness(16, 10, 16, 14), UseLayoutRounding = false };
 
         var header = new Grid();
-        header.Children.Add(new TextBlock { Text = Texts.Get("Timer"), Foreground = white, Opacity = .8, VerticalAlignment = VerticalAlignment.Center });
+        if (showTitle) header.Children.Add(new TextBlock { Text = Texts.Get("Timer"), Foreground = white, Opacity = .8, VerticalAlignment = VerticalAlignment.Center });
         if (floating)
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
@@ -76,7 +76,7 @@ internal sealed partial class ClassTimer
             buttons.Children.Add(close);
             header.Children.Add(buttons);
         }
-        panel.Children.Add(header);
+        if (showTitle || floating) panel.Children.Add(header);
 
         // MM:SS with ▲/▼ above and below the minutes and the seconds.
         var clock = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
