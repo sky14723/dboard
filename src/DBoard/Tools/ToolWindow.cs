@@ -191,6 +191,7 @@ internal static class ClassTools
     public static readonly (string Key, string Glyph, string Id, Action<bool> Open)[] All =
     [
         ("Timer", "", "Timer", TimerWindow.Open),
+        ("DialTimer", "\uE121", "DialTimer", onTop => ToolWindow.Open("DialTimer", () => new DialTimerTool(), onTop)),
         ("NumberBoard", "", "NumberBoard", NumberBoardWindow.Open),
         ("Roulette", "", "Roulette", onTop => ToolWindow.Open("Roulette", () => new RouletteTool(), onTop)),
         ("Lottery", "", "Lottery", onTop => ToolWindow.Open("Lottery", () => new LotteryTool(), onTop)),
@@ -203,4 +204,11 @@ internal static class ClassTools
     public static bool IsCommand(byte command) => command >= FirstCommand && command < FirstCommand + All.Length;
 
     public static void Run(byte command) => All[command - FirstCommand].Open(true);
+
+    /// <summary>Opens a tool by its id, as from the start window or the tray (not on top).</summary>
+    public static void Open(string id)
+    {
+        foreach (var tool in All)
+            if (tool.Id == id) { tool.Open(false); return; }
+    }
 }

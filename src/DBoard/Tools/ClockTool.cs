@@ -14,9 +14,10 @@ internal sealed class ClockTool : ClassTool
     private TextBlock? time, seconds, date;
     private DispatcherQueueTimer? timer;
     private bool twentyFour;
+    private readonly List<(Button Button, bool TwentyFour)> formatButtons = [];
 
     public override string TitleKey => "DigitalClock";
-    public override Windows.Foundation.Size DesignSize => new(460, 220);
+    public override Windows.Foundation.Size DesignSize => new(460, 260);
 
     public override FrameworkElement Build(ToolWindow window)
     {
@@ -40,6 +41,15 @@ internal sealed class ClockTool : ClassTool
         };
         ToolTipService.SetToolTip(line, Texts.Get("ClockSwitchHint"));
         panel.Children.Add(line);
+        var formats = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        foreach (var (key, value) in new[] { ("Clock12", false), ("Clock24", true) })
+        {
+            bool captured = value;
+            var button = ToolWindow.CardButton(Texts.Get(key), key == "Clock12" ? "ClockFormat12" : "ClockFormat24", () => { twentyFour = captured; ToolSettings.Set("Clock24", twentyFour ? 1 : 0); Show(); }, 15);
+            formatButtons.Add((button, value));
+            formats.Children.Add(button);
+        }
+        panel.Children.Add(formats);
         timer = window.Queue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(250);
         timer.Tick += (_, _) => Show();
@@ -58,6 +68,8 @@ internal sealed class ClockTool : ClassTool
         if (time is not null && time.Text != hours) time.Text = hours;
         if (seconds is not null) seconds.Text = now.ToString("ss", culture);
         if (date is not null) date.Text = now.ToString(Texts.Get("ClockDateFormat"), culture);
+        foreach (var (button, value) in formatButtons)
+            button.Style = value == twentyFour ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
     }
 
     public override void Closed() => timer?.Stop();

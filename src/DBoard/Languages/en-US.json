@@ -388,5 +388,18 @@
   "MagnifierFollow": "Follow the mouse",
   "CloseTool": "Close",
   "ToolItemsTooFew": "Please enter at least 2 (one per line or separated by commas)",
-  "LotteryPoolAll": "Everyone"
+  "LotteryPoolAll": "Everyone",
+  "DialTimer": "Dial timer",
+  "DialTimerHint": "Drag the hand (the red part) to set the time",
+  "DialTimerStart": "Start",
+  "DialTimerPause": "Pause",
+  "DialTimerReset": "Reset",
+  "DialTimerScale": "{0}-minute dial",
+  "DialTimerAdjust": "Add or take time (also while running)",
+  "DialTimerWarn": "10 s warning",
+  "DialTimerEndSound": "End sound",
+  "DialTimerClock": "Clock face",
+  "DialTimerHourglass": "Hourglass",
+  "Clock12": "12-hour",
+  "Clock24": "24-hour"
 }

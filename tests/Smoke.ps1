@@ -519,7 +519,7 @@ try {
     }
     function Tool-Names([string]$Key) { [string[]]@("DBoard · $($english.$Key)","DBoard · $($korean.$Key)") }
     $rouletteNames = Tool-Names 'Roulette'
-    Send-Mode 226
+    Send-Mode 227 # 0xE0 + 3: the roulette, the fourth class tool
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$rouletteNames) -ne [IntPtr]::Zero } 'The roulette did not open from the board command.'
     Invoke-AppUi $tray.Id 'RouletteSpin' 'Invoke'
     Start-Sleep -Seconds 5
@@ -578,6 +578,23 @@ try {
     if (-not ($clock -match '\d:\d\d')) { throw "The clock did not show the time: $clock" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) 'tool-clock'
     Close-Tool $clockNames
+    $dialNames = Tool-Names 'DialTimer'
+    Invoke-AppUi $tray.Id 'LauncherDialTimer' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$dialNames) -ne [IntPtr]::Zero } 'The dial timer did not open.'
+    Invoke-AppUi $tray.Id 'DialTimerPreset3' 'Invoke'
+    $dialTime = Invoke-AppUi $tray.Id 'DialTimerTime' 'Read'
+    $dialTime
+    if (-not ($dialTime -match 'name=\[03:00\]')) { throw "The dial timer preset did not set 3 minutes: $dialTime" }
+    Invoke-AppUi $tray.Id 'DialTimerStart' 'Invoke'
+    Start-Sleep -Seconds 2
+    $dialTime = Invoke-AppUi $tray.Id 'DialTimerTime' 'Read'
+    $dialTime
+    if (-not ($dialTime -match 'name=\[02:5\d\]')) { throw "The dial timer did not count down: $dialTime" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$dialNames)) 'tool-dial-timer'
+    Invoke-AppUi $tray.Id 'DialTimerStyle3' 'Invoke'
+    Start-Sleep -Milliseconds 500
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$dialNames)) 'tool-hourglass'
+    Close-Tool $dialNames
     $magnifierNames = Tool-Names 'Magnifier'
     Invoke-AppUi $tray.Id 'LauncherMagnifier' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$magnifierNames) -ne [IntPtr]::Zero } 'The magnifier did not open.'

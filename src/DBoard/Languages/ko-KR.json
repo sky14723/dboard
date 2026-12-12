@@ -388,5 +388,18 @@
   "MagnifierFollow": "마우스 따라가기",
   "CloseTool": "닫기",
   "ToolItemsTooFew": "2개 이상 넣어 주세요 (줄바꿈이나 쉼표로 나눠요)",
-  "LotteryPoolAll": "모두"
+  "LotteryPoolAll": "모두",
+  "DialTimer": "원형 타이머",
+  "DialTimerHint": "바늘(빨간 부분)을 끌어서 시간을 맞춰요",
+  "DialTimerStart": "시작",
+  "DialTimerPause": "일시정지",
+  "DialTimerReset": "다시 맞추기",
+  "DialTimerScale": "{0}분 판",
+  "DialTimerAdjust": "시간 늘리기·줄이기 (실행 중에도 돼요)",
+  "DialTimerWarn": "10초 전 알림",
+  "DialTimerEndSound": "종료음",
+  "DialTimerClock": "시계판",
+  "DialTimerHourglass": "모래시계",
+  "Clock12": "12시간제",
+  "Clock24": "24시간제"
 }
