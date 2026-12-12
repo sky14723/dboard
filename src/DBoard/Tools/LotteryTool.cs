@@ -200,7 +200,7 @@ internal sealed class LotteryTool : ClassTool
         }
         apart.Toggled += (_, _) => ShowRanges();
         ShowRanges();
-        var list = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 120, Width = 268, Header = Texts.Get("LotteryNamesHelp"), Text = string.Join("\r", names) };
+        var list = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 100, Width = 268, Header = Texts.Get("LotteryNamesHelp"), Text = string.Join("\r", names) };
         AutomationProperties.SetAutomationId(list, "LotteryNames");
         var flyout = new Flyout();
         var apply = new Button { Content = Texts.Get("ToolApply"), Style = (Style)Application.Current.Resources["AccentButtonStyle"], HorizontalAlignment = HorizontalAlignment.Right };
@@ -219,10 +219,15 @@ internal sealed class LotteryTool : ClassTool
             Restart();
             flyout.Hide();
         };
-        flyout.Content = new ScrollViewer
+        // "Apply" first, so it is always in view, however tall the settings get on a small screen.
+        flyout.Content = new StackPanel
         {
-            MaxHeight = 560,
-            Content = new StackPanel { Spacing = 10, Children = { apart, together, boys, girls, list, apply } },
+            Spacing = 10,
+            Children =
+            {
+                apply,
+                new ScrollViewer { MaxHeight = 440, Content = new StackPanel { Spacing = 10, Children = { apart, together, boys, girls, list } } },
+            },
         };
         return flyout;
     }
