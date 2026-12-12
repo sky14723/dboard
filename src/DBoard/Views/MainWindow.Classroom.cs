@@ -31,6 +31,8 @@ internal sealed class ClassroomData
     public List<string> Steps { get; set; } = [];
     public int Current { get; set; }
     public List<int> Scores { get; set; } = [0, 0, 0, 0];
+    /// <summary>The scoreboard shows each point as a magnet instead of a number.</summary>
+    public bool ScoreMagnets { get; set; }
     public string Notice { get; set; } = "";
     /// <summary>Monday to Friday, one subject per period.</summary>
     public List<List<string>> Week { get; set; } = [[], [], [], [], []];
@@ -511,7 +513,8 @@ public sealed partial class MainWindow
                 score.HorizontalAlignment = HorizontalAlignment.Center;
                 var face = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
                 face.Children.Add(name);
-                face.Children.Add(score);
+                if (large && classroom.ScoreMagnets) face.Children.Add(ScoreMagnetsPanel(group, lines > 1 ? 34 : 48, perLine));
+                else face.Children.Add(score);
                 if (large && group < classroom.Groups.Count && classroom.Groups[group].Count > 0)
                 {
                     var members = Label(string.Join(" · ", classroom.Groups[group]), lines > 1 ? 18 : 22, brush: classTextSecondary);
@@ -541,6 +544,45 @@ public sealed partial class MainWindow
             }
         };
         return row;
+    }
+
+    private static readonly Windows.UI.Color[] MagnetColors =
+    [
+        Windows.UI.Color.FromArgb(255, 231, 76, 60), Windows.UI.Color.FromArgb(255, 52, 152, 219), Windows.UI.Color.FromArgb(255, 46, 174, 96),
+        Windows.UI.Color.FromArgb(255, 243, 156, 18), Windows.UI.Color.FromArgb(255, 155, 89, 182), Windows.UI.Color.FromArgb(255, 26, 188, 156),
+        Windows.UI.Color.FromArgb(255, 236, 112, 160), Windows.UI.Color.FromArgb(255, 127, 140, 141), Windows.UI.Color.FromArgb(255, 211, 84, 0),
+        Windows.UI.Color.FromArgb(255, 41, 128, 185), Windows.UI.Color.FromArgb(255, 192, 57, 43), Windows.UI.Color.FromArgb(255, 22, 160, 133),
+    ];
+
+    /// <summary>A group's points as round magnets in rows (the count below, past what fits).</summary>
+    private FrameworkElement ScoreMagnetsPanel(int group, double size, int groupsPerLine)
+    {
+        int points = classroom.Scores[group];
+        int perRow = groupsPerLine <= 2 ? 8 : groupsPerLine <= 4 ? 5 : 4, maxShown = perRow * 5;
+        var color = MagnetColors[group % MagnetColors.Length];
+        var rows = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6), MinHeight = size };
+        StackPanel? row = null;
+        for (int p = 0; p < Math.Min(points, maxShown); p++)
+        {
+            if (p % perRow == 0) { row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center }; rows.Children.Add(row); }
+            var shine = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(.2, 0), EndPoint = new Windows.Foundation.Point(.8, 1) };
+            shine.GradientStops.Add(new GradientStop { Color = Windows.UI.Color.FromArgb(255, (byte)Math.Min(255, color.R + 70), (byte)Math.Min(255, color.G + 70), (byte)Math.Min(255, color.B + 70)), Offset = 0 });
+            shine.GradientStops.Add(new GradientStop { Color = color, Offset = .6 });
+            row!.Children.Add(new Grid
+            {
+                Width = size, Height = size,
+                Children =
+                {
+                    new Ellipse { Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(60, 0, 0, 0)), RenderTransform = new TranslateTransform { X = size * .04, Y = size * .07 } },
+                    new Ellipse { Fill = shine, Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(90, 0, 0, 0)), StrokeThickness = 1.5 },
+                    new Ellipse { Width = size * .32, Height = size * .2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(size * .2, size * .12, 0, 0), Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(110, 255, 255, 255)) },
+                },
+            });
+        }
+        var count = Label(points > maxShown ? $"+{points - maxShown} · {points}" : points.ToString(CultureInfo.CurrentCulture), size * .55, true, classAccent);
+        count.HorizontalAlignment = HorizontalAlignment.Center;
+        AutomationProperties.SetAutomationId(count, $"ScoreboardMagnetCount{group + 1}");
+        return new StackPanel { Children = { rows, count } };
     }
 
     /// <summary>More or fewer groups. With a grouping, a removed group's members become "no group".</summary>
@@ -768,6 +810,17 @@ public sealed partial class MainWindow
         var header = new Grid { Margin = new Thickness(8, 0, 8, 0) };
         header.Children.Add(Label(Texts.Get("GroupScoreboard"), 34, true, classAccent));
         var actions = ScoreActions("Scoreboard");
+        // Numbers or magnets: each point a magnet stuck on the group's card.
+        var look = new Button { Padding = new Thickness(12, 6, 12, 6), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 8, 0) };
+        AutomationProperties.SetAutomationId(look, "ScoreboardMagnets");
+        void ShowLook()
+        {
+            look.Content = Texts.Get(classroom.ScoreMagnets ? "ScoreAsNumbers" : "ScoreAsMagnets");
+            AutomationProperties.SetName(look, (string)look.Content);
+        }
+        look.Click += (_, _) => { classroom.ScoreMagnets = !classroom.ScoreMagnets; ShowLook(); ClassroomChanged(); };
+        ShowLook();
+        actions.Children.Insert(0, look);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         actions.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(actions);

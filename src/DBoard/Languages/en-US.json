@@ -406,5 +406,7 @@
   "NumberBoardAddTab": "Add a board",
   "NumberBoardTabMenu": "Rename or delete this board",
   "NumberBoardTabRename": "Board name (e.g. Homework, Milk)",
-  "NumberBoardTabDelete": "Delete this board"
+  "NumberBoardTabDelete": "Delete this board",
+  "ScoreAsMagnets": "Show as magnets",
+  "ScoreAsNumbers": "Show as numbers"
 }
