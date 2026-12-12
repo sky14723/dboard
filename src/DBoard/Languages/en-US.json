@@ -99,6 +99,7 @@
   "ReplaceBoard": "Save changes to this board before opening another file?",
   "BoardFileError": "Could not open or save the file.\n\n{0}",
   "Theme": "Theme",
+  "AppSettings": "Settings",
   "ThemeSystem": "Use system setting",
   "ThemeLight": "Light",
   "ThemeDark": "Dark",

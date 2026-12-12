@@ -67,6 +67,7 @@ internal sealed class TrayHost : IDisposable
     public void Start()
     {
         Update.UpdateService.PrepareForUpdateAsync = PrepareUpdateAsync;
+        SettingsWindow.PenButtonChanged += UpdatePen;
         // The updater replaces this exe: take the icon out of the notification area before leaving.
         Update.UpdateService.ExitingForUpdate = () => { closing = true; penTimer.Stop(); pen?.Dispose(); pen = null; icon.Dispose(); };
         Listen();
@@ -170,7 +171,6 @@ internal sealed class TrayHost : IDisposable
             launcher = new LauncherWindow();
             launcher.ModeSelected += OpenMode;
             launcher.ScoreboardSelected += OpenScoreboard;
-            launcher.PenButtonChanged += UpdatePen;
             launcher.Closed += (_, _) => launcher = null;
         }
         Appearance.ApplyCurrent(launcher);

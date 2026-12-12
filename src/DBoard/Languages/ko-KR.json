@@ -99,6 +99,7 @@
   "ReplaceBoard": "다른 파일을 열기 전에 현재 판서를 저장할까요?",
   "BoardFileError": "파일을 열거나 저장할 수 없습니다.\n\n{0}",
   "Theme": "테마",
+  "AppSettings": "설정",
   "ThemeSystem": "시스템 설정 따르기",
   "ThemeLight": "밝게",
   "ThemeDark": "어둡게",

@@ -479,6 +479,20 @@ try {
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$timerNames) -eq [IntPtr]::Zero } 'The timer window did not close.'
     if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the timer window ended the tray.' }
     'Timer window: opened from the start window, preset, closed.'
+    # Theme, monitor and the pen button live in a settings window opened from the start window.
+    $settingsNames = [string[]]@("DBoard · $($english.AppSettings)","DBoard · $($korean.AppSettings)")
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the settings.'
+    Invoke-AppUi $tray.Id 'LauncherMonitor' 'Hidden'
+    Invoke-AppUi $tray.Id 'LauncherSettings' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$settingsNames) -ne [IntPtr]::Zero } 'The settings window did not open.'
+    Invoke-AppUi $tray.Id 'LauncherMonitor'
+    Invoke-AppUi $tray.Id 'SettingsTheme'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$settingsNames)) 'settings'
+    $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$settingsNames))
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$settingsNames) -eq [IntPtr]::Zero } 'The settings window did not close.'
+    if (-not (Get-Process -Id $tray.Id -ErrorAction SilentlyContinue)) { throw 'Closing the settings window ended the tray.' }
+    'Settings window: opened from the start window, closed.'
     $qrNames = [string[]]@("DBoard · $($english.QrCode)","DBoard · $($korean.QrCode)")
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the QR code.'
