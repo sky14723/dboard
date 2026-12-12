@@ -1,0 +1,79 @@
+using System.Runtime.InteropServices;
+using Microsoft.UI.Input;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+
+namespace DBoard;
+
+/// <summary>
+/// The Windows touch keyboard for text boxes touched with a finger or pen. Windows only shows it by itself
+/// when no hardware keyboard is attached (and not always then); electronic boards usually have one plugged in,
+/// so touching a text box often showed nothing. Here: ask Windows (InputPane), and if it says no, start the
+/// touch keyboard ourselves (TabTip), then the on-screen keyboard as a last resort.
+/// </summary>
+internal static unsafe partial class TouchKeyboard
+{
+    private static PointerDeviceType s_lastPointer = PointerDeviceType.Mouse;
+
+    /// <summary>Text boxes under <paramref name="root"/> bring up the keyboard when touched or tapped with a pen.</summary>
+    public static void Attach(UIElement root, Func<nint> window)
+    {
+        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => s_lastPointer = e.Pointer.PointerDeviceType), true);
+        root.GotFocus += (_, e) =>
+        {
+            if (s_lastPointer == PointerDeviceType.Mouse) return;
+            if (e.OriginalSource is TextBox or PasswordBox or AutoSuggestBox) Show(window());
+        };
+    }
+
+    /// <summary>Shows the touch keyboard for the focused text box of <paramref name="window"/>.</summary>
+    public static void Show(nint window)
+    {
+        try
+        {
+            if (Windows.UI.ViewManagement.InputPaneInterop.GetForWindow(window).TryShow()) return;
+        }
+        catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { }
+        if (ToggleTabTip()) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "osk.exe")) { UseShellExecute = true }); }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { CrashLog.Append(Guid.Empty, "Touch keyboard", error.Message); }
+    }
+
+    /// <summary>Starts the touch keyboard (TabTip.exe) if needed, then asks it to show through its COM interface.</summary>
+    private static bool ToggleTabTip()
+    {
+        try
+        {
+            if (FindWindowW("IPTip_Main_Window", null) == 0)
+            {
+                string tabTip = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "microsoft shared", "ink", "TabTip.exe");
+                if (!File.Exists(tabTip)) return false;
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tabTip) { UseShellExecute = true });
+                // Started fresh it shows itself; give it a moment and do not toggle it closed again.
+                for (int i = 0; i < 20 && FindWindowW("IPTip_Main_Window", null) == 0; i++) Thread.Sleep(50);
+                return true;
+            }
+            var clsid = new Guid("4ce576fa-83dc-4f88-951c-9d0782b4e376");
+            var iid = new Guid("37c994e7-432b-4834-a2f7-dce1f13b834b");
+            if (CoCreateInstance(&clsid, 0, 4 /* CLSCTX_LOCAL_SERVER */, &iid, out nint tip) != 0 || tip == 0) return false;
+            try
+            {
+                // ITipInvocation::Toggle(HWND) is the first method after IUnknown's three.
+                var vtable = *(nint**)tip;
+                var toggle = (delegate* unmanaged[Stdcall]<nint, nint, int>)vtable[3];
+                return toggle(tip, GetDesktopWindow()) >= 0;
+            }
+            finally { Marshal.Release(tip); }
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or COMException)
+        {
+            CrashLog.Append(Guid.Empty, "Touch keyboard", error.Message);
+            return false;
+        }
+    }
+
+    [LibraryImport("ole32.dll")] private static partial int CoCreateInstance(Guid* clsid, nint outer, uint context, Guid* iid, out nint instance);
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)] private static partial nint FindWindowW(string? className, string? windowName);
+    [LibraryImport("user32.dll")] private static partial nint GetDesktopWindow();
+}

@@ -60,6 +60,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         if (Appearance.UseMica(this)) Root.Background = new SolidColorBrush(Colors.Transparent);
         Appearance.Register(this);
+        TouchKeyboard.Attach(Root, () => WinRT.Interop.WindowNative.GetWindowHandle(this));
         SwitchButton.Label = Texts.Get("SwitchMode");
         ThemeButton.Label = Texts.Get("Theme");
         BuildModeMenu();

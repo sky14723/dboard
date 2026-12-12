@@ -97,6 +97,7 @@ public sealed partial class ToolWindow : Window
         Grid.SetRow(body, 1);
         root.Children.Add(body);
         Content = root;
+        TouchKeyboard.Attach(root, () => WinRT.Interop.WindowNative.GetWindowHandle(this));
 
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
         if (scale <= 0) scale = 1;

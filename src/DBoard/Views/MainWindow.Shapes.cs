@@ -99,13 +99,7 @@ public sealed partial class MainWindow
     private void ShowTouchKeyboard(TextBox editor)
     {
         editor.Focus(FocusState.Programmatic);
-        try
-        {
-            if(Windows.UI.ViewManagement.InputPaneInterop.GetForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)).TryShow()) return;
-        }
-        catch(Exception error) {((App)Application.Current).LogOperation("Touch keyboard",error.Message);}
-        try {System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"osk.exe")) {UseShellExecute=true});}
-        catch(Exception error) {_=ShowErrorAsync(Texts.Format("BoardFileError",error.Message));}
+        TouchKeyboard.Show(WinRT.Interop.WindowNative.GetWindowHandle(this));
     }
 
     private UIElement PaintEditor(string label,Color first,Color second,bool gradient,Action<Color> setFirst,Action<Color> setSecond,Action<bool> setGradient)
