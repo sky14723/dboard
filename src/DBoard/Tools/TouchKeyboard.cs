@@ -14,18 +14,39 @@ namespace DBoard;
 /// </summary>
 internal static unsafe partial class TouchKeyboard
 {
-    private static PointerDeviceType s_lastPointer = PointerDeviceType.Mouse;
+    [ThreadStatic] private static bool t_hooked;
+    [ThreadStatic] private static PointerDeviceType t_lastPointer;
 
-    /// <summary>Text boxes under <paramref name="root"/> bring up the keyboard when touched or tapped with a pen.</summary>
+    /// <summary>Text boxes of this window (flyouts included) bring up the keyboard when touched or tapped with a pen.</summary>
     public static void Attach(UIElement root, Func<nint> window)
     {
-        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => s_lastPointer = e.Pointer.PointerDeviceType), true);
-        root.GotFocus += (_, e) =>
+        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => t_lastPointer = e.Pointer.PointerDeviceType), true);
+        if (t_hooked) return;
+        t_hooked = true;
+        // Flyout and popup contents are outside the window's tree: listen for focus on the whole UI thread.
+        FocusManager.GotFocus += (_, e) =>
         {
-            if (s_lastPointer == PointerDeviceType.Mouse) return;
-            if (e.OriginalSource is TextBox or PasswordBox or AutoSuggestBox) Show(window());
+            if (e.NewFocusedElement is not (TextBox or PasswordBox or NumberBox)) return;
+            if (!FromTouchOrPen()) return;
+            if (e.NewFocusedElement is UIElement { XamlRoot.ContentIslandEnvironment.AppWindowId: var id })
+                Show(Microsoft.UI.Win32Interop.GetWindowFromWindowId(id));
+            else Show(window());
         };
     }
+
+    /// <summary>Was the input that moved the focus a finger or a pen? (The message being handled says so.)</summary>
+    private static bool FromTouchOrPen()
+    {
+        try
+        {
+            if (GetCurrentInputMessageSource(out var source) && source.deviceType is 4 /* touch */ or 8 /* pen */) return true;
+        }
+        catch (EntryPointNotFoundException) { }
+        return t_lastPointer is PointerDeviceType.Touch or PointerDeviceType.Pen;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct INPUT_MESSAGE_SOURCE { public int deviceType, originId; }
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCurrentInputMessageSource(out INPUT_MESSAGE_SOURCE source);
 
     /// <summary>Shows the touch keyboard for the focused text box of <paramref name="window"/>.</summary>
     public static void Show(nint window)
