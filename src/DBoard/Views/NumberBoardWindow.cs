@@ -172,7 +172,6 @@ internal sealed class NumberBoardTool : ClassTool
         root.Children.Add(tabScroller);
         root.Children.Add(frame);
 
-        AutomationProperties.SetAutomationId(frame, "NumberBoardFrame");
         ShowTabs();
         Rebuild();
         _ = LoadPicturesAsync();
@@ -601,7 +600,7 @@ internal sealed class NumberBoardTool : ClassTool
         frame.Background = back is not null
             ? new ImageBrush { ImageSource = back, Stretch = Stretch.UniformToFill }
             : new SolidColorBrush(Color.FromArgb(24, 255, 255, 255));
-        AutomationProperties.SetItemStatus(frame, $"magnet={(magnet is not null ? 1 : 0)} board={(back is not null ? 1 : 0)}");
+        AutomationProperties.SetItemStatus(count, $"magnet={(magnet is not null ? 1 : 0)} board={(back is not null ? 1 : 0)}");
         ShowPictureStatus(status);
         Refresh();
     }

@@ -552,7 +552,7 @@ try {
     # Opened again the way the classroom screens and the board ask for it (the tray's "number board" command).
     Send-Mode 252
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$numberNames) -ne [IntPtr]::Zero } 'The number board window did not open again from the board command.'
-    Wait-For { "$(Invoke-AppUi $tray.Id 'NumberBoardFrame' 'Read')" -like '*status=`[magnet=1 board=1`]*' } 'The chosen pictures did not show on the number board.'
+    Wait-For { "$(Invoke-AppUi $tray.Id 'NumberBoardCount' 'Read')" -like '*status=`[magnet=1 board=1`]*' } 'The chosen pictures did not show on the number board.'
     Invoke-AppUi $tray.Id 'NumberBoard3' 'Read'
     Invoke-AppUi $tray.Id 'NumberBoard51' 'Visible'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$numberNames)) 'number-board-split'
