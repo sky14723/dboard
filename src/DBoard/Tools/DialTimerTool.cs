@@ -30,6 +30,8 @@ internal sealed partial class DialTimerTool : ClassTool
     private TextBlock? time;
     private Button? start;
     private readonly List<Button> scaleButtons = [];
+    private readonly Button?[] pomodoroButtons = new Button?[2];
+    private Grid? pomodoroScales;
     private ToggleButton? warnToggle, endToggle;
     private DispatcherQueueTimer? tick;
     private int dialMinutes = 60;
@@ -89,17 +91,18 @@ internal sealed partial class DialTimerTool : ClassTool
         var scales = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         for (int i = 0; i < 3; i++) scales.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < 2; i++) scales.RowDefinitions.Add(new RowDefinition());
+        // The 60- and 20-minute dials are one look, "pomodoro": its scale is chosen just below.
         var looks = new[]
         {
             (Texts.Get("TimerLookClock"), 2), (Texts.Get("DialTimerHourglass"), 3), (Texts.Get("TimerLookDigital"), 4),
-            (Texts.Get("ClockLookSegment"), 5), (Texts.Get("ClockLookFlip"), 6), (Texts.Format("DialTimerScale", 60), 0), (Texts.Format("DialTimerScale", 20), 1),
+            (Texts.Get("ClockLookSegment"), 5), (Texts.Get("ClockLookFlip"), 6), (Texts.Get("TimerLookPomodoro"), 0),
         };
         scaleButtons.AddRange(new Button[7]);
-        for (int i = 2; i < 3; i++) scales.RowDefinitions.Add(new RowDefinition());
         for (int i = 0; i < looks.Length; i++)
         {
             var (label, value) = looks[i];
-            var button = ToolWindow.CardButton(label, "DialTimerStyle" + value, () => SetStyle(value), 14);
+            var button = ToolWindow.CardButton(label, value == 0 ? "DialTimerPomodoro" : "DialTimerStyle" + value,
+                () => SetStyle(value == 0 ? Math.Clamp(ToolSettings.Int("PomodoroScale", 0), 0, 1) : value), 14);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             // Long names ("아날로그 시계") fit on two short lines instead of being cut off.
             button.Padding = new Thickness(4, 6, 4, 6);
@@ -111,6 +114,21 @@ internal sealed partial class DialTimerTool : ClassTool
             scales.Children.Add(button);
         }
         side.Children.Add(scales);
+        pomodoroScales = new Grid { ColumnSpacing = 6 };
+        pomodoroScales.ColumnDefinitions.Add(new ColumnDefinition());
+        pomodoroScales.ColumnDefinitions.Add(new ColumnDefinition());
+        foreach (int minutes in new[] { 60, 20 })
+        {
+            int value = minutes == 60 ? 0 : 1;
+            var button = ToolWindow.CardButton(Texts.Format("DialTimerScale", minutes), "DialTimerStyle" + value, () => SetStyle(value), 14);
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.MinHeight = 36;
+            button.Padding = new Thickness(4, 4, 4, 4);
+            Grid.SetColumn(button, value);
+            pomodoroButtons[value] = button;
+            pomodoroScales.Children.Add(button);
+        }
+        side.Children.Add(pomodoroScales);
         side.Children.Add(new TextBlock { Text = Texts.Get("TimerQuick"), Foreground = white, Opacity = .8, Margin = new Thickness(0, 4, 0, 0) });
         var presets = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         for (int i = 0; i < 3; i++)
@@ -175,28 +193,35 @@ internal sealed partial class DialTimerTool : ClassTool
         style = value;
         dialMinutes = value == 1 ? 20 : 60;
         ToolSettings.Set("DialStyle", value);
+        if (value is 0 or 1) ToolSettings.Set("PomodoroScale", value);
+        var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
+        bool pomodoro = value is 0 or 1;
         for (int i = 0; i < scaleButtons.Count; i++)
-            scaleButtons[i].Style = i == value ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
-        if (time is not null)
-        {
-            time.Visibility = value == 2 ? Visibility.Collapsed : Visibility.Visible;
-            // Digital: only the numbers, as big as the card allows.
-            Grid.SetRow(time, value == 4 ? 0 : 1);
-            time.FontSize = value == 4 ? 150 : 44;
-            time.VerticalAlignment = value == 4 ? VerticalAlignment.Center : VerticalAlignment.Top;
-        }
-        bool faced = value is 5 or 6;
-        if (dial is not null) dial.Visibility = value >= 4 ? Visibility.Collapsed : Visibility.Visible;
+            if (scaleButtons[i] is { } button) button.Style = i == value || (i == 0 && pomodoro) ? accent : null;
+        for (int i = 0; i < 2; i++)
+            if (pomodoroButtons[i] is { } button) button.Style = i == value ? accent : null;
+        if (pomodoroScales is not null) pomodoroScales.Visibility = pomodoro ? Visibility.Visible : Visibility.Collapsed;
+
+        // What each look shows, all in one place: the dial (Win2D), the LED/flip face, the plain time.
+        bool drawn = value <= 3, faced = value is 5 or 6, big = value == 4;
+        if (dial is not null) dial.Visibility = drawn ? Visibility.Visible : Visibility.Collapsed;
         if (faceHost is not null)
         {
-            faceHost.Visibility = faced ? Visibility.Visible : Visibility.Collapsed;
             face = value == 5 ? new ClockTool.SegmentFace(withSeconds: false) : value == 6 ? new ClockTool.FlipFace() : null;
             faceHost.Child = face?.Root;
+            faceHost.Visibility = faced ? Visibility.Visible : Visibility.Collapsed;
         }
-        // LED and flip: the numbers show in the face; the plain text stays for screen readers, hidden.
-        if (time is not null && faced) time.Visibility = Visibility.Collapsed;
+        if (time is not null)
+        {
+            // The clock face draws its own digital time; LED and flip show it in their face.
+            time.Visibility = value == 2 || faced ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetRow(time, big ? 0 : 1);
+            time.FontSize = big ? 150 : 44;
+            time.VerticalAlignment = big ? VerticalAlignment.Center : VerticalAlignment.Top;
+        }
         if (dial is not null) AutomationProperties.SetName(dial, Texts.Get(value == 3 ? "DialTimerHourglass" : "DialTimerHint"));
         if (Current() > Max) SetTime(Max, true);
+        Show(); // a new face is empty until it is shown the time
         dial?.Invalidate();
     }
 

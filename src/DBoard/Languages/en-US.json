@@ -458,6 +458,7 @@
   "TimerLook": "Look",
   "TimerLookClock": "Analog clock",
   "TimerLookDigital": "Digital clock",
+  "TimerLookPomodoro": "Pomodoro timer",
   "Clock12": "12-hour",
   "Clock24": "24-hour",
   "ClockLookPlain": "Numbers",

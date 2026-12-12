@@ -458,6 +458,7 @@
   "TimerLook": "모양 선택",
   "TimerLookClock": "아날로그 시계",
   "TimerLookDigital": "디지털 시계",
+  "TimerLookPomodoro": "뽀모도로 타이머",
   "Clock12": "12시간제",
   "Clock24": "24시간제",
   "ClockLookPlain": "기본",
