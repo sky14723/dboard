@@ -89,9 +89,11 @@ internal sealed unsafe partial class TrayIcon : IDisposable
         return Shell_NotifyIconW(message, &data);
     }
 
-    private void ShowMenu()
+    private void ShowMenu() => ShowMenu(MenuItems?.Invoke(), TPM_BOTTOMALIGN);
+
+    /// <summary>A small menu at the cursor (the tray's, or the pen button's long-press menu).</summary>
+    public void ShowMenu(IReadOnlyList<(string? Text, bool Enabled, Action? Action)>? items, uint align = 0)
     {
-        var items = MenuItems?.Invoke();
         if (items is null || items.Count == 0) return;
 
         nint menu = CreatePopupMenu();
@@ -106,7 +108,7 @@ internal sealed unsafe partial class TrayIcon : IDisposable
 
             GetCursorPos(out var pt);
             SetForegroundWindow(_hwnd); // so the menu closes when clicking elsewhere
-            int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.X, pt.Y, 0, _hwnd, 0);
+            int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | align, pt.X, pt.Y, 0, _hwnd, 0);
             if (cmd > 0 && cmd <= items.Count) items[cmd - 1].Action?.Invoke();
         }
         finally

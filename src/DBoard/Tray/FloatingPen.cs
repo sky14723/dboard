@@ -35,6 +35,14 @@ internal sealed unsafe partial class FloatingPen : IDisposable
     /// <summary>Tapped (not dragged).</summary>
     public event Action? Clicked;
 
+    /// <summary>Held down without moving (or right-clicked): the pen button's menu.</summary>
+    public event Action? MenuRequested;
+
+    private const uint WM_TIMER = 0x0113, WM_RBUTTONUP = 0x0205;
+    private const nuint HoldTimer = 1;
+    private const uint HoldMilliseconds = 600;
+    private bool _held;
+
     public FloatingPen()
     {
         nint module = GetModuleHandleW(null);
@@ -204,6 +212,8 @@ internal sealed unsafe partial class FloatingPen : IDisposable
             case WM_LBUTTONDOWN:
                 _down = true;
                 _dragged = false;
+                _held = false;
+                SetTimer(_hwnd, HoldTimer, HoldMilliseconds, 0);
                 _downCursor = cursor;
                 GetWindowRect(_hwnd, out var rect);
                 _downWindow = new PointInt32(rect.Left, rect.Top);
@@ -222,14 +232,17 @@ internal sealed unsafe partial class FloatingPen : IDisposable
                 int dx = cursor.X - _downCursor.X, dy = cursor.Y - _downCursor.Y;
                 if (!_dragged && dx * dx + dy * dy < 36) break;
                 _dragged = true;
+                KillTimer(_hwnd, HoldTimer);
                 var at = Clamp(new PointInt32(_downWindow.X + dx, _downWindow.Y + dy), Display().WorkArea);
                 SetWindowPos(_hwnd, -1, at.X, at.Y, 0, 0, 0x1 /* SWP_NOSIZE */ | 0x10);
                 break;
             case WM_LBUTTONUP:
+                KillTimer(_hwnd, HoldTimer);
                 if (!_down) break;
                 _down = false;
                 ReleaseCapture();
-                if (_dragged)
+                if (_held) { }
+                else if (_dragged)
                 {
                     var work = Display().WorkArea;
                     GetWindowRect(_hwnd, out var placed);
@@ -244,6 +257,20 @@ internal sealed unsafe partial class FloatingPen : IDisposable
                 break;
             case WM_CAPTURECHANGED:
                 _down = false;
+                KillTimer(_hwnd, HoldTimer);
+                break;
+            case WM_TIMER:
+                KillTimer(_hwnd, HoldTimer);
+                if (!_down || _dragged) break;
+                // Held: the menu instead of a tap.
+                _held = true;
+                _down = false;
+                ReleaseCapture();
+                Present();
+                MenuRequested?.Invoke();
+                break;
+            case WM_RBUTTONUP:
+                MenuRequested?.Invoke();
                 break;
         }
     }
@@ -253,7 +280,7 @@ internal sealed unsafe partial class FloatingPen : IDisposable
     {
         try
         {
-            if (s_instance is { } self && hwnd == self._hwnd && msg is WM_MOUSEMOVE or WM_LBUTTONDOWN or WM_LBUTTONUP or WM_MOUSELEAVE or WM_CAPTURECHANGED)
+            if (s_instance is { } self && hwnd == self._hwnd && msg is WM_MOUSEMOVE or WM_LBUTTONDOWN or WM_LBUTTONUP or WM_MOUSELEAVE or WM_CAPTURECHANGED or WM_TIMER or WM_RBUTTONUP)
             {
                 self.OnMessage(msg);
                 if (msg != WM_CAPTURECHANGED) return 0;
@@ -314,6 +341,8 @@ internal sealed unsafe partial class FloatingPen : IDisposable
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint hwnd, out RECT rect);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCursorPos(out POINT point);
     [LibraryImport("user32.dll")] private static partial nint SetCapture(nint hwnd);
+    [LibraryImport("user32.dll")] private static partial nuint SetTimer(nint hwnd, nuint id, uint elapse, nint proc);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool KillTimer(nint hwnd, nuint id);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool ReleaseCapture();
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool TrackMouseEvent(TRACKMOUSEEVENT* track);
     [LibraryImport("user32.dll")] private static partial nint MonitorFromPoint(POINT point, uint flags);

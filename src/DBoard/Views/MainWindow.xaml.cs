@@ -193,17 +193,19 @@ public sealed partial class MainWindow : Window
         if (message != ModeWindows.RevealMessage) return false;
         if (cameraCompact) { LeaveCameraCompact(); return true; }
         if (mode == BoardMode.Classroom) ApplyClassroomStartView();
-        // Opened from the floating pen button: draw over the screen (transparent mode).
-        if (mode == BoardMode.Touch && TakeTransparentStart())
+        // Opened from the floating pen button: draw over the screen (transparent mode), or the board its menu chose.
+        int startBackground = mode == BoardMode.Touch ? TakeStartBackground() : -1;
+        if (startBackground >= 0)
         {
+            if (startBackground != 2) overlayAnchor = null;
             if (revealed)
             {
                 bool wasTransparent = overlay is not null;
-                SetBoardBackground(2);
-                if (wasTransparent) ResizeOverlayToolbar(); // already open: still move beside the pen button
+                SetBoardBackground(startBackground);
+                if (wasTransparent && startBackground == 2) ResizeOverlayToolbar(); // already open: still move beside the pen button
                 return true;
             }
-            boardBackgroundMode = 2;
+            boardBackgroundMode = startBackground;
         }
         // The digital board opens on the background it was last used with (transparent included).
         else if (mode == BoardMode.Touch && !revealed && !boardPresentationInitialized) boardBackgroundMode = SavedBoardBackground();
@@ -240,12 +242,13 @@ public sealed partial class MainWindow : Window
     private RectInt32? overlayAnchor;
 
     /// <summary>Called in the tray process before it opens the board from the pen button at <paramref name="near"/>.</summary>
-    internal static void RequestTransparentStart(RectInt32? near = null)
+    /// <param name="background">0 blackboard, 1 whiteboard, 2 transparent (draw over the screen), 3 green board.</param>
+    internal static void RequestTransparentStart(RectInt32? near = null, int background = 2)
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
-            key.SetValue(TransparentStartName, 1, Microsoft.Win32.RegistryValueKind.DWord);
+            key.SetValue(TransparentStartName, Math.Clamp(background, 0, 3) + 1, Microsoft.Win32.RegistryValueKind.DWord);
             if (near is { } r) key.SetValue(TransparentNearName, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.X},{r.Y},{r.Width},{r.Height}"));
             else key.DeleteValue(TransparentNearName, false);
         }
@@ -253,12 +256,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Reads and clears the pen button's one-time request (and where the button was).</summary>
-    private bool TakeTransparentStart()
+    private int TakeStartBackground()
     {
         try
         {
             using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey, writable: true);
-            if (key?.GetValue(TransparentStartName) is not int value) return false;
+            if (key?.GetValue(TransparentStartName) is not int value) return -1;
             key.DeleteValue(TransparentStartName, false);
             overlayAnchor = null;
             if (key.GetValue(TransparentNearName) is string near)
@@ -271,9 +274,10 @@ public sealed partial class MainWindow : Window
                     overlayAnchor = new RectInt32(v[0], v[1], v[2], v[3]);
                 }
             }
-            return value == 1;
+            // Stored as background + 1.
+            return value is >= 1 and <= 4 ? value - 1 : -1;
         }
-        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return false; }
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return -1; }
     }
 
     /// <summary>

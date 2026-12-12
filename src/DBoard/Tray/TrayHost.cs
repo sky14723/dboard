@@ -75,6 +75,7 @@ internal sealed class TrayHost : IDisposable
         {
             pen = new FloatingPen();
             pen.Clicked += OpenBoardOverScreen;
+            pen.MenuRequested += ShowPenMenu;
         }
         catch (Exception error)
         {
@@ -96,11 +97,29 @@ internal sealed class TrayHost : IDisposable
         if (show) pen.Refresh();
     }
 
-    /// <summary>The pen button: the digital board opens in its transparent mode, to draw over what is on screen.</summary>
-    private void OpenBoardOverScreen()
+    /// <summary>Holding the pen button: which board to open, hide the button, or quit DBoard.</summary>
+    private void ShowPenMenu()
     {
         if (closing || showingCrash) return;
-        MainWindow.RequestTransparentStart(pen?.Bounds);
+        icon.ShowMenu(new (string? Text, bool Enabled, Action? Action)[]
+        {
+            (Texts.Get("PenMenuTransparent"), true, () => OpenBoardOverScreen(2)),
+            (Texts.Get("Blackboard"), true, () => OpenBoardOverScreen(0)),
+            (Texts.Get("Greenboard"), true, () => OpenBoardOverScreen(3)),
+            (Texts.Get("Whiteboard"), true, () => OpenBoardOverScreen(1)),
+            (null, false, null),
+            (Texts.Get("PenMenuHide"), true, () => { DisplayPlacement.PenButton = false; UpdatePen(); }),
+            (Texts.Get("Exit"), true, () => _ = ExitAsync()),
+        });
+    }
+
+    /// <summary>The pen button: the digital board opens in its transparent mode, to draw over what is on screen.</summary>
+    private void OpenBoardOverScreen() => OpenBoardOverScreen(2);
+
+    private void OpenBoardOverScreen(int background)
+    {
+        if (closing || showingCrash) return;
+        MainWindow.RequestTransparentStart(pen?.Bounds, background);
         OpenMode(BoardMode.Touch);
         UpdatePen();
     }
