@@ -118,6 +118,18 @@ internal static class DisplayPlacement
         set => Write("PenButton", value ? "1" : "0");
     }
 
+    /// <summary>A small window (timer, class tools, QR, number board, updates) opens in the middle of the chosen monitor.</summary>
+    public static void CenterOnTarget(AppWindow window)
+    {
+        try
+        {
+            var size = window.Size;
+            var place = Centered(Target(), size.Width, size.Height);
+            window.MoveAndResize(place);
+        }
+        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ArgumentException) { }
+    }
+
     /// <summary>A window of this size in the middle of the display's work area.</summary>
     public static RectInt32 Centered(DisplayArea display, int width, int height)
     {

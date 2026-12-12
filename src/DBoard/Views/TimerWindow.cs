@@ -36,6 +36,7 @@ public sealed partial class TimerWindow : Window
         root.Children.Add(timer.Element);
         Content = root;
         AppWindow.Resize(new Windows.Graphics.SizeInt32(460, 420));
+        DisplayPlacement.CenterOnTarget(AppWindow);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         Appearance.Register(this);
         Appearance.ApplyCurrent(this);

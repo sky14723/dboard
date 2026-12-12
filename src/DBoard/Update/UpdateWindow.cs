@@ -54,6 +54,7 @@ public sealed partial class UpdateWindow : Window
         if (File.Exists(AppInfo.IconPath)) AppWindow.SetIcon(AppInfo.IconPath);
         Appearance.UseMica(this);
         AppWindow.Resize(new Windows.Graphics.SizeInt32(Scale(540), Scale(500)));
+        DisplayPlacement.CenterOnTarget(AppWindow);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsMaximizable = false;

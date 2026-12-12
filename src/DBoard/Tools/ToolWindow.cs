@@ -88,6 +88,7 @@ public sealed partial class ToolWindow : Window
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
         if (scale <= 0) scale = 1;
         AppWindow.Resize(new Windows.Graphics.SizeInt32((int)((tool.DesignSize.Width + 16) * scale), (int)((tool.DesignSize.Height + 56) * scale)));
+        DisplayPlacement.CenterOnTarget(AppWindow);
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         Closed += (_, _) => tool.Closed();
     }

@@ -97,6 +97,7 @@ public sealed partial class QrWindow : Window
         Update();
         Content = root;
         AppWindow.Resize(new Windows.Graphics.SizeInt32(560, 680));
+        DisplayPlacement.CenterOnTarget(AppWindow);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         Appearance.Register(this);
         Appearance.ApplyCurrent(this);

@@ -40,6 +40,25 @@ public sealed partial class MainWindow
         }
         catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
     }
+    /// <summary>The digital board's last background: 0 blackboard, 1 whiteboard, 2 transparent, 3 green board.</summary>
+    private static int SavedBoardBackground()
+    {
+        try
+        {
+            using var key=Registry.CurrentUser.OpenSubKey(InkPreferenceKey);
+            return key?.GetValue("Background") is int value && value is >= 0 and <= 3 ? value : 0;
+        }
+        catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return 0; }
+    }
+    private static void SaveBoardBackground(int value)
+    {
+        try
+        {
+            using var key=Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            key.SetValue("Background",value,RegistryValueKind.DWord);
+        }
+        catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+    }
     private void SaveInkPreferences()
     {
         try

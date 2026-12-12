@@ -202,6 +202,8 @@ public sealed partial class MainWindow : Window
             }
             boardBackgroundMode = 2;
         }
+        // The digital board opens on the background it was last used with (transparent included).
+        else if (mode == BoardMode.Touch && !revealed && !boardPresentationInitialized) boardBackgroundMode = SavedBoardBackground();
         if (revealed) return true;
         Appearance.ApplyCurrent(this);
         if (!windowPlaced) { windowPlaced = true; PlaceWindow(); }
@@ -281,12 +283,9 @@ public sealed partial class MainWindow : Window
         {
             var saved = DisplayPlacement.LastBounds(mode);
             var size = AppWindow.Size;
-            if (mode is BoardMode.Touch or BoardMode.Lesson or BoardMode.Classroom)
-            {
-                var target = DisplayPlacement.Target(saved);
-                AppWindow.MoveAndResize(saved is { } last && DisplayPlacement.IsOn(last, target) ? last : DisplayPlacement.Centered(target, size.Width, size.Height));
-            }
-            else AppWindow.MoveAndResize(saved ?? DisplayPlacement.Centered(DisplayPlacement.Target(), size.Width, size.Height));
+            // Every mode opens on the monitor chosen in the start window; its last place is used only if it is on that monitor.
+            var target = DisplayPlacement.Target(saved);
+            AppWindow.MoveAndResize(saved is { } last && DisplayPlacement.IsOn(last, target) ? last : DisplayPlacement.Centered(target, size.Width, size.Height));
         }
         catch (Exception error) when (error is System.Runtime.InteropServices.COMException or ArgumentException)
         {
@@ -467,6 +466,7 @@ public sealed partial class MainWindow : Window
     {
         if(boardBackgroundMode!=value && ink is not null) ink.Dirty=true;
         boardBackgroundMode = value;
+        if (mode == BoardMode.Touch) SaveBoardBackground(value);
         ApplyBackground();
     }
 

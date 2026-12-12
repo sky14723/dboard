@@ -153,6 +153,7 @@ public sealed partial class NumberBoardWindow : Window
         LoadPictures();
         Build();
         AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 640));
+        DisplayPlacement.CenterOnTarget(AppWindow);
         AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
         Appearance.Register(this);
         Appearance.ApplyCurrent(this);
