@@ -91,8 +91,8 @@ public sealed partial class MainWindow
             : DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         var work = area.WorkArea;
         int margin = Math.Max(16, work.Width / 80);
-        int width = Math.Clamp(work.Width * 28 / 100, 320, 760);
-        int height = Math.Min(work.Height - 2 * margin, width * 3 / 4 + 96); // 4:3 picture, title bar and buttons
+        int width = Math.Clamp(work.Width * 30 / 100, Math.Min(480, work.Width - 2 * margin), 760); // room for the camera buttons
+        int height = Math.Min(work.Height - 2 * margin, width * 3 / 4 + 120); // 4:3 picture, title row and buttons
         return new RectInt32(work.X + work.Width - width - margin, work.Y + work.Height - height - margin, width, height);
     }
 
@@ -101,7 +101,7 @@ public sealed partial class MainWindow
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         Button Action(string glyph, string key, string id, Action click)
         {
-            var button = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 18 }, Padding = new Thickness(10, 6, 10, 6), MinHeight = 40 };
+            var button = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 18 }, Padding = new Thickness(8, 6, 8, 6), MinHeight = 40 };
             AutomationProperties.SetName(button, Texts.Get(key));
             AutomationProperties.SetAutomationId(button, id);
             ToolTipService.SetToolTip(button, Texts.Get(key));
@@ -109,7 +109,7 @@ public sealed partial class MainWindow
             return button;
         }
 
-        compactFreeze = new ToggleButton { Content = new FontIcon { Glyph = "", FontSize = 18 }, Padding = new Thickness(10, 6, 10, 6), MinHeight = 40 };
+        compactFreeze = new ToggleButton { Content = new FontIcon { Glyph = "", FontSize = 18 }, Padding = new Thickness(8, 6, 8, 6), MinHeight = 40 };
         AutomationProperties.SetName(compactFreeze, Texts.Get("Freeze"));
         AutomationProperties.SetAutomationId(compactFreeze, "CameraCompactFreeze");
         ToolTipService.SetToolTip(compactFreeze, Texts.Get("Freeze"));
@@ -121,6 +121,24 @@ public sealed partial class MainWindow
         };
         row.Children.Add(compactFreeze);
         row.Children.Add(Action("", "SendToBoard", "CameraCompactSend", () => _ = SendCaptureToBoardAsync()));
+        // The same camera controls as the full camera window, in small: switch camera, zoom, picture, draw.
+        row.Children.Add(Action("\uE89E", "SwitchCamera", "CameraCompactSwitch", SwitchCamera));
+        row.Children.Add(Action("\uE71F", "ZoomOut", "CameraCompactZoomOut", () => ChangeZoom(-1)));
+        row.Children.Add(Action("\uE8A3", "ZoomIn", "CameraCompactZoomIn", () => ChangeZoom(1)));
+        var adjust = Action("\uE793", "Adjust", "CameraCompactAdjust", () => { });
+        if (adjustButton?.Flyout is { } adjustFlyout) adjust.Flyout = adjustFlyout;
+        row.Children.Add(adjust);
+        var draw = new ToggleButton { Content = new FontIcon { Glyph = "\uE70F", FontSize = 18 }, Padding = new Thickness(8, 6, 8, 6), MinHeight = 40, IsChecked = cameraDrawButton?.IsChecked == true };
+        AutomationProperties.SetName(draw, Texts.Get("CameraDraw"));
+        AutomationProperties.SetAutomationId(draw, "CameraCompactDraw");
+        ToolTipService.SetToolTip(draw, Texts.Get("CameraDraw"));
+        draw.Click += (_, _) => { if (cameraDrawButton is not null) cameraDrawButton.IsChecked = draw.IsChecked == true; };
+        if (cameraDrawButton is not null)
+        {
+            cameraDrawButton.Checked += (_, _) => draw.IsChecked = true;
+            cameraDrawButton.Unchecked += (_, _) => draw.IsChecked = false;
+        }
+        row.Children.Add(draw);
 
         var bar = new Border
         {
@@ -208,6 +226,13 @@ public sealed partial class MainWindow
         header.DoubleTapped += (_, _) => _ = ExpandCameraAsync();
         Root.Children.Add(header);
         return header;
+    }
+
+    /// <summary>The next connected camera (the full window's camera list follows).</summary>
+    private void SwitchCamera()
+    {
+        if (cameraPicker is null || cameraPicker.Items.Count < 2) return;
+        cameraPicker.SelectedIndex = (Math.Max(0, cameraPicker.SelectedIndex) + 1) % cameraPicker.Items.Count;
     }
 
     private void SetTopMost(bool topMost) =>

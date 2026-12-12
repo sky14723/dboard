@@ -297,6 +297,12 @@ try {
     $cameraWindow = [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3])
     Wait-For { [DBoardWindowProbe]::IsTopMost($cameraWindow) } 'The camera beside the board is not always on top.'
     if ([DBoardWindowProbe]::Find($touch.Id,[string[]]$names[2]) -eq [IntPtr]::Zero) { throw 'Opening the camera beside the board hid the board.' }
+    # The small camera has the camera controls too: switch camera, zoom, picture adjustments, drawing.
+    foreach ($cameraControl in 'CameraCompactSwitch','CameraCompactZoomIn','CameraCompactAdjust','CameraCompactDraw') {
+        & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $cameraId -AutomationId $cameraControl -Action Visible
+        if ($LASTEXITCODE -ne 0) { throw "The small camera has no $cameraControl button." }
+    }
+    Save-WindowPicture $cameraWindow 'camera-beside'
     & "$env:WINDIR/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'UiAction.ps1') -ProcessId $cameraId -AutomationId 'CameraCompactClose' -Action Invoke
     if ($LASTEXITCODE -ne 0) { throw 'Could not close the camera beside the board.' }
     Wait-For { [DBoardWindowProbe]::Find($cameraId,[string[]]$names[3]) -eq [IntPtr]::Zero } 'The small camera window did not close.'
