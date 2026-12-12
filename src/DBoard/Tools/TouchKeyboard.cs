@@ -15,12 +15,10 @@ namespace DBoard;
 internal static unsafe partial class TouchKeyboard
 {
     [ThreadStatic] private static bool t_hooked;
-    [ThreadStatic] private static PointerDeviceType t_lastPointer;
 
     /// <summary>Text boxes of this window (flyouts included) bring up the keyboard when touched or tapped with a pen.</summary>
     public static void Attach(UIElement root, Func<nint> window)
     {
-        root.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => t_lastPointer = e.Pointer.PointerDeviceType), true);
         if (t_hooked) return;
         t_hooked = true;
         // Flyout and popup contents are outside the window's tree: listen for focus on the whole UI thread.
@@ -28,6 +26,7 @@ internal static unsafe partial class TouchKeyboard
         {
             if (e.NewFocusedElement is not (TextBox or PasswordBox or NumberBox)) return;
             if (!FromTouchOrPen()) return;
+            automatic = true;
             if (e.NewFocusedElement is UIElement { XamlRoot.ContentIslandEnvironment.AppWindowId: var id })
                 Show(Microsoft.UI.Win32Interop.GetWindowFromWindowId(id));
             else Show(window());
@@ -39,24 +38,29 @@ internal static unsafe partial class TouchKeyboard
     {
         try
         {
-            if (GetCurrentInputMessageSource(out var source) && source.deviceType is 4 /* touch */ or 8 /* pen */) return true;
+            // A real finger or pen on the screen (not injected input, not focus moved by a program).
+            return GetCurrentInputMessageSource(out var source) && source.deviceType is 4 /* touch */ or 8 /* pen */ && source.originId == 1 /* hardware */;
         }
-        catch (EntryPointNotFoundException) { }
-        return t_lastPointer is PointerDeviceType.Touch or PointerDeviceType.Pen;
+        catch (EntryPointNotFoundException) { return false; }
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct INPUT_MESSAGE_SOURCE { public int deviceType, originId; }
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCurrentInputMessageSource(out INPUT_MESSAGE_SOURCE source);
 
     /// <summary>Shows the touch keyboard for the focused text box of <paramref name="window"/>.</summary>
+    [ThreadStatic] private static bool automatic;
+
     public static void Show(nint window)
     {
+        bool asked = !automatic;
+        automatic = false;
         try
         {
             if (Windows.UI.ViewManagement.InputPaneInterop.GetForWindow(window).TryShow()) return;
         }
         catch (Exception error) when (error is COMException or InvalidOperationException or ArgumentException) { }
-        if (ToggleTabTip()) return;
+        if (ToggleTabTip() || !asked) return;
+        // The on-screen keyboard is a big window of its own: only when the "touch keyboard" button asked for it.
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "osk.exe")) { UseShellExecute = true }); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { CrashLog.Append(Guid.Empty, "Touch keyboard", error.Message); }
     }
