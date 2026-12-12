@@ -655,18 +655,22 @@ try {
     Invoke-AppUi $tray.Id 'ToolScoreSubtract1' 'Invoke'
     Invoke-AppUi $tray.Id 'ToolScoreNumbers' 'Invoke'
     Close-Tool $scoreNames
-    # D-day cards, and sticky notes in windows of their own that remember their text.
+    # D-days as widgets of their own, like sticky notes: a new one asks for its name and date, then counts.
     $ddayNames = Tool-Names 'DDay'
+    $ddayFile = Join-Path $env:LOCALAPPDATA 'DBoard/ddays.json'
     Invoke-AppUi $tray.Id 'LauncherDDay' 'Invoke'
-    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$ddayNames) -ne [IntPtr]::Zero } 'The D-day window did not open.'
-    Invoke-AppUi $tray.Id 'DDayAdd' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$ddayNames) -ne [IntPtr]::Zero } 'The D-day widget did not open.'
     Invoke-AppUi $tray.Id 'DDayName' 'Text' 'Field trip'
     Invoke-AppUi $tray.Id 'DDaySave' 'Invoke'
-    $dday = Invoke-AppUi $tray.Id 'DDayCount0' 'Read'
+    $dday = Invoke-AppUi $tray.Id 'DDayCount' 'Read'
     if (-not ($dday -match 'name=\[D-7\]')) { throw "The D-day did not count 7 days: $dday" }
+    Wait-For { try { (Get-Content $ddayFile -Raw) -match 'Field trip' } catch { $false } } 'The D-day was not kept.'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$ddayNames)) 'tool-dday'
-    Invoke-AppUi $tray.Id 'DDayRemove0' 'Invoke'
-    Close-Tool $ddayNames
+    Invoke-AppUi $tray.Id 'DDayClose' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$ddayNames) -eq [IntPtr]::Zero } 'The D-day widget did not close.'
+    Wait-For { try { -not ((Get-Content $ddayFile -Raw | ConvertFrom-Json)[0].Open) } catch { $false } } 'The closed D-day was not remembered as closed.'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen after the D-day.'
     $noteNames = Tool-Names 'StickyNotes'
     $notesFile = Join-Path $env:LOCALAPPDATA 'DBoard/notes.json'
     Invoke-AppUi $tray.Id 'LauncherStickyNotes' 'Invoke'
@@ -684,6 +688,17 @@ try {
     Invoke-AppUi $tray.Id 'LauncherAnalogClock' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$analogNames) -ne [IntPtr]::Zero } 'The analog clock did not open.'
     Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
+    # Clock practice: the hands stop and turn by taps (or a drag), with the time read out below.
+    Invoke-AppUi $tray.Id 'AnalogClockLearn' 'Invoke'
+    Invoke-AppUi $tray.Id 'AnalogClockNow' 'Invoke'
+    $before = Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
+    Invoke-AppUi $tray.Id 'AnalogClockForward' 'Invoke'
+    Invoke-AppUi $tray.Id 'AnalogClockHourForward' 'Invoke'
+    $after = Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
+    $after
+    if (-not ($after -match 'status=\[[^\]]*\d') -or "$after" -eq "$before") { throw "Clock practice did not turn the hands: $before / $after" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$analogNames)) 'tool-analog-practice'
+    Invoke-AppUi $tray.Id 'AnalogClockLearn' 'Invoke'
     # The card's "large" button fills the screen, and goes back.
     $analogWindow = [DBoardWindowProbe]::Find($tray.Id,$analogNames)
     $smallHeight = [DBoardWindowProbe]::WindowHeight($analogWindow)

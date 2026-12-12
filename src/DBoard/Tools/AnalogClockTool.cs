@@ -12,7 +12,11 @@ using Windows.UI;
 
 namespace DBoard;
 
-/// <summary>A big classroom wall clock: numbers 1 to 12, minute marks, hour, minute and second hands, and the date.</summary>
+/// <summary>
+/// A big classroom wall clock: numbers 1 to 12, minute marks, hour, minute and second hands, and the date.
+/// "Clock practice" stops it and lets the children turn the hands themselves (the hour hand follows the
+/// minute hand like a real clock), with the time read out below, or hidden for a quiz.
+/// </summary>
 internal sealed class AnalogClockTool : ClassTool
 {
     private static readonly Color Ink = Color.FromArgb(255, 30, 30, 30);
@@ -22,10 +26,16 @@ internal sealed class AnalogClockTool : ClassTool
     private DispatcherQueueTimer? timer;
     private int shownSecond = -1;
     private bool showSeconds;
-    private Button? secondsButton;
+    private Button? secondsButton, learnButton, answerButton;
+    private StackPanel? learnRow;
+    /// <summary>Practice mode: the hands show <see cref="learnMinutes"/> (0 to 719 minutes past 12) instead of now.</summary>
+    private bool learning, answerShown = true;
+    private int learnMinutes;
+    /// <summary>The hand being turned: 0 none, 1 hour, 2 minute.</summary>
+    private int turning;
 
     public override string TitleKey => "AnalogClock";
-    public override Windows.Foundation.Size DesignSize => new(440, 520);
+    public override Windows.Foundation.Size DesignSize => new(460, 660);
 
     public override FrameworkElement Build(ToolWindow window)
     {
@@ -34,14 +44,33 @@ internal sealed class AnalogClockTool : ClassTool
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         face = new CanvasControl { Width = 400, Height = 400, ClearColor = Colors.Transparent };
         face.Draw += (_, args) => Draw(args.DrawingSession);
         AutomationProperties.SetAutomationId(face, "AnalogClockFace");
+        face.PointerPressed += (_, e) =>
+        {
+            if (!learning || face is null) return;
+            turning = PickHand(e.GetCurrentPoint(face).Position);
+            if (turning != 0 && face.CapturePointer(e.Pointer)) { Turn(e.GetCurrentPoint(face).Position); e.Handled = true; }
+            else turning = 0;
+        };
+        face.PointerMoved += (_, e) => { if (turning != 0 && face is not null) { Turn(e.GetCurrentPoint(face).Position); e.Handled = true; } };
+        face.PointerReleased += (_, e) => { turning = 0; face?.ReleasePointerCapture(e.Pointer); };
+        face.PointerCaptureLost += (_, _) => turning = 0;
         root.Children.Add(face);
         date = new TextBlock { Foreground = new SolidColorBrush(Colors.White), Opacity = .85, FontSize = 24, HorizontalAlignment = HorizontalAlignment.Center };
         AutomationProperties.SetAutomationId(date, "AnalogClockDate");
         Grid.SetRow(date, 1);
         root.Children.Add(date);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        learnButton = ToolWindow.CardButton(Texts.Get("AnalogClockLearn"), "AnalogClockLearn", () =>
+        {
+            learning = !learning;
+            if (learning) { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; }
+            ShowButton();
+            ShowTime();
+        }, 15);
         secondsButton = ToolWindow.CardButton(Texts.Get("AnalogClockSeconds"), "AnalogClockSeconds", () =>
         {
             showSeconds = !showSeconds;
@@ -49,8 +78,26 @@ internal sealed class AnalogClockTool : ClassTool
             ShowButton();
             face?.Invalidate();
         }, 15);
-        Grid.SetRow(secondsButton, 2);
-        root.Children.Add(secondsButton);
+        buttons.Children.Add(secondsButton);
+        buttons.Children.Add(learnButton);
+        Grid.SetRow(buttons, 2);
+        root.Children.Add(buttons);
+        // Practice: turn by 5 minutes or an hour with a tap, show or hide the answer, back to now.
+        learnRow = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
+        var turnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        var answerRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+        learnRow.Children.Add(turnRow);
+        learnRow.Children.Add(answerRow);
+        foreach (var (label, id, minutes) in new[] { ("−1" + Texts.Get("AnalogClockHourUnit"), "AnalogClockHourBack", -60), ("−5" + Texts.Get("AnalogClockMinuteUnit"), "AnalogClockBack", -5), ("+5" + Texts.Get("AnalogClockMinuteUnit"), "AnalogClockForward", 5), ("+1" + Texts.Get("AnalogClockHourUnit"), "AnalogClockHourForward", 60) })
+        {
+            int step = minutes;
+            turnRow.Children.Add(ToolWindow.CardButton(label, id, () => { learnMinutes = ((learnMinutes + step) % 720 + 720) % 720; ShowTime(); }, 15));
+        }
+        answerButton = ToolWindow.CardButton(Texts.Get("AnalogClockAnswer"), "AnalogClockAnswer", () => { answerShown = !answerShown; ShowButton(); ShowTime(); }, 15);
+        answerRow.Children.Add(answerButton);
+        answerRow.Children.Add(ToolWindow.CardButton(Texts.Get("AnalogClockNow"), "AnalogClockNow", () => { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; ShowTime(); }, 15));
+        Grid.SetRow(learnRow, 3);
+        root.Children.Add(learnRow);
         ShowButton();
         timer = window.Queue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(200);
@@ -62,12 +109,50 @@ internal sealed class AnalogClockTool : ClassTool
 
     private void ShowButton()
     {
+        var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
         if (secondsButton is not null)
-            secondsButton.Style = showSeconds ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
+        {
+            secondsButton.Style = showSeconds && !learning ? accent : null;
+            secondsButton.IsEnabled = !learning;
+        }
+        if (learnButton is not null) learnButton.Style = learning ? accent : null;
+        if (answerButton is not null) answerButton.Style = answerShown ? accent : null;
+        if (learnRow is not null) learnRow.Visibility = learning ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>"3시 25분" / "3:25" for the practice time; "3시 정각" on the hour.</summary>
+    internal static string Spoken(int minutes)
+    {
+        int hour = minutes / 60 % 12, minute = minutes % 60;
+        if (hour == 0) hour = 12;
+        return minute == 0 ? Texts.Format("AnalogClockOClock", hour) : Texts.Format("AnalogClockTime", hour, minute.ToString("00", System.Globalization.CultureInfo.InvariantCulture), minute);
+    }
+
+    private void ShowTime()
+    {
+        shownSecond = -1;
+        if (learning && date is not null)
+        {
+            date.Text = answerShown ? Spoken(learnMinutes) : "?";
+            date.FontSize = 34;
+            date.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            date.Opacity = 1;
+            if (face is not null) AutomationProperties.SetName(face, Spoken(learnMinutes));
+            AutomationProperties.SetItemStatus(date, Spoken(learnMinutes));
+            face?.Invalidate();
+        }
+        else if (date is not null)
+        {
+            date.FontSize = 24;
+            date.FontWeight = Microsoft.UI.Text.FontWeights.Normal;
+            date.Opacity = .85;
+            Tick();
+        }
     }
 
     private void Tick()
     {
+        if (learning) return;
         var now = DateTime.Now;
         if (now.Second == shownSecond) return;
         shownSecond = now.Second;
@@ -75,6 +160,58 @@ internal sealed class AnalogClockTool : ClassTool
         if (date is not null) date.Text = now.ToString(Texts.Get("ClockDateFormat"), culture);
         if (face is not null) AutomationProperties.SetName(face, now.ToString("t", culture));
         face?.Invalidate();
+    }
+
+    /// <summary>Angle of a point on the face, in degrees clockwise from 12.</summary>
+    private double AngleOf(Windows.Foundation.Point point)
+    {
+        if (face is null) return 0;
+        double dx = point.X - face.ActualWidth / 2, dy = point.Y - face.ActualHeight / 2;
+        double degrees = Math.Atan2(dx, -dy) * 180 / Math.PI;
+        return degrees < 0 ? degrees + 360 : degrees;
+    }
+
+    private static double Apart(double a, double b)
+    {
+        double d = Math.Abs(a - b) % 360;
+        return d > 180 ? 360 - d : d;
+    }
+
+    /// <summary>Which hand a press grabs: the one nearest in angle; near the middle, the hour hand wins a close call.</summary>
+    private int PickHand(Windows.Foundation.Point point)
+    {
+        if (face is null) return 0;
+        double radius = Math.Min(face.ActualWidth, face.ActualHeight) / 2;
+        double distance = Math.Sqrt(Math.Pow(point.X - face.ActualWidth / 2, 2) + Math.Pow(point.Y - face.ActualHeight / 2, 2));
+        if (distance > radius) return 0;
+        double angle = AngleOf(point);
+        double hour = Apart(angle, learnMinutes / 2.0), minute = Apart(angle, learnMinutes % 60 * 6);
+        if (distance < radius * .55 && hour < 30) return 1;
+        return hour + 10 < minute ? 1 : 2;
+    }
+
+    private void Turn(Windows.Foundation.Point point)
+    {
+        double angle = AngleOf(point);
+        int delta;
+        if (turning == 2)
+        {
+            // The minute hand carries the hour hand along, past 12 too, like a real clock.
+            int minute = (int)Math.Round(angle / 6) % 60;
+            delta = minute - learnMinutes % 60;
+            if (delta > 30) delta -= 60;
+            else if (delta < -30) delta += 60;
+        }
+        else
+        {
+            int target = (int)Math.Round(angle * 2) % 720;
+            delta = target - learnMinutes;
+            if (delta > 360) delta -= 720;
+            else if (delta < -360) delta += 720;
+        }
+        if (delta == 0) return;
+        learnMinutes = ((learnMinutes + delta) % 720 + 720) % 720;
+        ShowTime();
     }
 
     private static Vector2 At(Vector2 center, float radius, double degrees)
@@ -113,15 +250,17 @@ internal sealed class AnalogClockTool : ClassTool
         }
         var now = DateTime.Now;
         double seconds = now.Second, minutes = now.Minute + seconds / 60, hours = now.Hour % 12 + minutes / 60;
+        if (learning) { seconds = 0; minutes = learnMinutes % 60; hours = learnMinutes / 60.0; }
         void Hand(double degrees, float length, float width, Color color)
         {
             using var style = new Microsoft.Graphics.Canvas.Geometry.CanvasStrokeStyle { StartCap = Microsoft.Graphics.Canvas.Geometry.CanvasCapStyle.Round, EndCap = Microsoft.Graphics.Canvas.Geometry.CanvasCapStyle.Round };
             drawing.DrawLine(At(center, -length * .14f, degrees), At(center, length, degrees), color, width, style);
         }
-        Hand(hours * 30, radius * .5f, radius * .06f, Ink);
-        Hand(minutes * 6, radius * .76f, radius * .04f, Ink);
-        if (showSeconds) Hand(seconds * 6, radius * .82f, radius * .015f, Red);
-        drawing.FillCircle(center, radius * .045f, showSeconds ? Red : Ink);
+        // In practice the hands are colored like a teaching clock: hour hand red, minute hand blue.
+        Hand(hours * 30, radius * .5f, radius * .06f, learning ? Red : Ink);
+        Hand(minutes * 6, radius * .76f, radius * .04f, learning ? Color.FromArgb(255, 40, 110, 220) : Ink);
+        if (showSeconds && !learning) Hand(seconds * 6, radius * .82f, radius * .015f, Red);
+        drawing.FillCircle(center, radius * .045f, showSeconds || learning ? Red : Ink);
     }
 
     public override void Closed() => timer?.Stop();

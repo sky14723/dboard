@@ -213,7 +213,7 @@ internal static class ClassTools
         ("DigitalClock", "", "Clock", onTop => ToolWindow.Open("Clock", () => new ClockTool(), onTop)),
         ("AnalogClock", "\uE823", "AnalogClock", onTop => ToolWindow.Open("AnalogClock", () => new AnalogClockTool(), onTop)),
         ("WorldClock", "\uE909", "WorldClock", onTop => ToolWindow.Open("WorldClock", () => new WorldClockTool(), onTop)),
-        ("DDay", "\uE787", "DDay", onTop => ToolWindow.Open("DDay", () => new DDayTool(), onTop)),
+        ("DDay", "\uE787", "DDay", DDayWindow.OpenAll),
         ("StickyNotes", "\uE70B", "StickyNotes", StickyNoteWindow.OpenAll),
         ("Magnifier", "", "Magnifier", onTop => ToolWindow.Open("Magnifier", () => new MagnifierTool(), onTop)),
         ("QrCode", "", "Qr", QrWindow.Open),

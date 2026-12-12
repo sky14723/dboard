@@ -46,7 +46,7 @@ internal sealed partial class DialTimerTool : ClassTool
     private int flashes;
 
     public override string TitleKey => "Timer";
-    public override Windows.Foundation.Size DesignSize => new(720, 470);
+    public override Windows.Foundation.Size DesignSize => new(740, 600);
     public override bool Scaled => false;
 
     public override FrameworkElement Build(ToolWindow window)
@@ -86,7 +86,7 @@ internal sealed partial class DialTimerTool : ClassTool
         left.Children.Add(actions);
         root.Children.Add(left);
 
-        var side = new StackPanel { Spacing = 8, Width = 280, VerticalAlignment = VerticalAlignment.Center };
+        var side = new StackPanel { Spacing = 8, Width = 280, Padding = new Thickness(0, 0, 0, 4) };
         side.Children.Add(new TextBlock { Text = Texts.Get("TimerLook"), Foreground = white, Opacity = .8 });
         var scales = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
         for (int i = 0; i < 3; i++) scales.ColumnDefinitions.Add(new ColumnDefinition());
@@ -164,18 +164,24 @@ internal sealed partial class DialTimerTool : ClassTool
                 adjust.Children.Add(button);
             }
         side.Children.Add(adjust);
-        var sounds = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var sounds = new Grid { ColumnSpacing = 6 };
+        sounds.ColumnDefinitions.Add(new ColumnDefinition());
+        sounds.ColumnDefinitions.Add(new ColumnDefinition());
         warnToggle = new ToggleButton { Content = Texts.Get("DialTimerWarn"), IsChecked = ToolSettings.Int("DialWarn", 1) != 0, CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 10, 6) };
         warnToggle.Click += (_, _) => ToolSettings.Set("DialWarn", warnToggle.IsChecked == true ? 1 : 0);
         AutomationProperties.SetAutomationId(warnToggle, "DialTimerWarn");
         endToggle = new ToggleButton { Content = Texts.Get("DialTimerEndSound"), IsChecked = ToolSettings.Int("DialEndSound", 1) != 0, CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 10, 6) };
         endToggle.Click += (_, _) => ToolSettings.Set("DialEndSound", endToggle.IsChecked == true ? 1 : 0);
         AutomationProperties.SetAutomationId(endToggle, "DialTimerEndSound");
+        warnToggle.HorizontalAlignment = endToggle.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Grid.SetColumn(endToggle, 1);
         sounds.Children.Add(warnToggle);
         sounds.Children.Add(endToggle);
         side.Children.Add(sounds);
-        Grid.SetColumn(side, 1);
-        root.Children.Add(side);
+        // On a small or short window the buttons scroll instead of being cut off at the bottom.
+        var sideScroll = new ScrollViewer { Content = side, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Disabled, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(sideScroll, 1);
+        root.Children.Add(sideScroll);
 
         tick = window.Queue.CreateTimer();
         tick.Interval = TimeSpan.FromMilliseconds(100);

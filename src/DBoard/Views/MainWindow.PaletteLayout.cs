@@ -68,7 +68,10 @@ public sealed partial class MainWindow
             foreach(var button in layout.First) button.Visibility=first?Visibility.Visible:Visibility.Collapsed;
             if(first) budget-=layout.First.Count*52;
             int count=Math.Clamp((int)Math.Floor((budget-CompactPaletteWidth)/52),0,layout.Shapes.Count);
-            if(layout.Card.MaxWidth!=budget) layout.Card.MaxWidth=budget;
+            // The floating toolbar's window is sized to the card, so the card must never be squeezed: a cap
+            // there cut off the "more" button under the close button when buttons came out wider than planned.
+            double cap=!layout.Popup && overlay is not null?double.PositiveInfinity:budget;
+            if(layout.Card.MaxWidth!=cap) layout.Card.MaxWidth=cap;
             if(layout.Shapes.Count>0 && layout.Shapes[0].Parent is StackPanel group)
             {
                 group.Visibility=count>0?Visibility.Visible:Visibility.Collapsed;
