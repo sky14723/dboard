@@ -66,6 +66,11 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("NoiseMeter"), true, () => ClassTools.Open("NoiseMeter")),
             (Texts.Get("Seats"), true, () => ClassTools.Open("Seats")),
             (Texts.Get(PointerHighlight.IsOn ? "PointerHighlightOff" : "PointerHighlightOn"), true, PointerHighlight.Toggle),
+            (Texts.Get("Vote"), true, () => ClassTools.Open("Vote")),
+            (Texts.Get("Sign"), true, () => ClassTools.Open("Sign")),
+            (Texts.Get("Attention"), true, () => ClassTools.Open("Attention")),
+            (Texts.Get("Shade"), true, () => ClassTools.Open("Shade")),
+            (Texts.Get("MathTools"), true, () => ClassTools.Open("MathTools")),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
         };

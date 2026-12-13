@@ -782,6 +782,73 @@ try {
     Invoke-AppUi $tray.Id 'PointerHighlightToggle' 'Invoke'
     Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPointer') -eq [IntPtr]::Zero } 'The pointer highlight did not go away.'
     Close-Tool $pointerNames
+    # Quick vote and O/X quiz: taps count, the result can be hidden, reset starts again.
+    $voteNames = Tool-Names 'Vote'
+    Invoke-AppUi $tray.Id 'LauncherVote' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$voteNames) -ne [IntPtr]::Zero } 'The vote tool did not open.'
+    Invoke-AppUi $tray.Id 'VoteModeOx' 'Invoke'
+    Invoke-AppUi $tray.Id 'VoteOption0' 'Invoke'
+    Invoke-AppUi $tray.Id 'VoteOption0' 'Invoke'
+    Invoke-AppUi $tray.Id 'VoteOption1' 'Invoke'
+    $vote = Invoke-AppUi $tray.Id 'VoteCount0' 'Read'
+    if (-not ($vote -match 'status=\[2\]')) { throw "The vote did not count two O votes: $vote" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$voteNames)) 'tool-vote'
+    Invoke-AppUi $tray.Id 'VoteModeChoices' 'Invoke'
+    Invoke-AppUi $tray.Id 'VoteOption3' 'Visible'
+    Invoke-AppUi $tray.Id 'VoteModeOx' 'Invoke'
+    Close-Tool $voteNames
+    # The activity sign shows the chosen sign big.
+    $signNames = Tool-Names 'Sign'
+    Invoke-AppUi $tray.Id 'LauncherSign' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$signNames) -ne [IntPtr]::Zero } 'The activity sign did not open.'
+    Invoke-AppUi $tray.Id 'Sign2' 'Invoke'
+    $sign = Invoke-AppUi $tray.Id 'SignText' 'Read'
+    if (-not ($sign -match [regex]::Escape($english.SignGroups) -or $sign -match [regex]::Escape($korean.SignGroups))) { throw "The sign did not change: $sign" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$signNames)) 'tool-sign'
+    Close-Tool $signNames
+    # Math tools: base-ten blocks count, the fraction circle and bars shade, the number line hops.
+    $mathNames = Tool-Names 'MathTools'
+    Invoke-AppUi $tray.Id 'LauncherMathTools' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$mathNames) -ne [IntPtr]::Zero } 'The math tools did not open.'
+    Invoke-AppUi $tray.Id 'MathTab3' 'Invoke'
+    Invoke-AppUi $tray.Id 'MathHundredsMore' 'Invoke'
+    $blocks = Invoke-AppUi $tray.Id 'MathBlocksStatus' 'Read'
+    if (-not ($blocks -match 'name=\[123\]')) { throw "The base-ten blocks did not count 123: $blocks" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$mathNames)) 'tool-math-blocks'
+    Invoke-AppUi $tray.Id 'MathTab2' 'Invoke'
+    Invoke-AppUi $tray.Id 'MathCircleMore' 'Invoke'
+    $circle = Invoke-AppUi $tray.Id 'MathCircleStatus' 'Read'
+    if (-not ($circle -match 'name=\[0/5\]')) { throw "The fraction circle did not have five parts: $circle" }
+    Invoke-AppUi $tray.Id 'MathTab1' 'Invoke'
+    Invoke-AppUi $tray.Id 'MathBar8' 'Invoke'
+    Invoke-AppUi $tray.Id 'MathBarValue4' 'Read'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$mathNames)) 'tool-math-bars'
+    Invoke-AppUi $tray.Id 'MathTab0' 'Invoke'
+    Invoke-AppUi $tray.Id 'MathLineStatus' 'Read'
+    Close-Tool $mathNames
+    # The shade covers the screen and opens a step at a time.
+    $shadeNames = Tool-Names 'Shade'
+    Invoke-AppUi $tray.Id 'LauncherShade' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$shadeNames) -ne [IntPtr]::Zero } 'The screen shade did not open.'
+    $shadeWindow = [DBoardWindowProbe]::Find($tray.Id,$shadeNames)
+    $coverHeight = [DBoardWindowProbe]::WindowHeight($shadeWindow)
+    Invoke-AppUi $tray.Id 'ShadeStep' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::WindowHeight($shadeWindow) -lt $coverHeight - 20 } 'The shade did not open a step.'
+    Save-WindowPicture $shadeWindow 'tool-shade'
+    Invoke-AppUi $tray.Id 'ShadeClose' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$shadeNames) -eq [IntPtr]::Zero } 'The screen shade did not close.'
+    # Eyes on me: the whole screen, closed by its button.
+    $attentionNames = Tool-Names 'Attention'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen for the attention screen.'
+    Invoke-AppUi $tray.Id 'LauncherAttention' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$attentionNames) -ne [IntPtr]::Zero } 'The attention screen did not open.'
+    Invoke-AppUi $tray.Id 'AttentionMessage' 'Read'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$attentionNames)) 'tool-attention'
+    Invoke-AppUi $tray.Id 'AttentionClose' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$attentionNames) -eq [IntPtr]::Zero } 'The attention screen did not close.'
+    Send-Mode 0
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen after the attention screen.'
     $dialNames = Tool-Names 'Timer'
     Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$dialNames) -ne [IntPtr]::Zero } 'The dial timer did not open.'

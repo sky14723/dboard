@@ -226,6 +226,11 @@ internal static class ClassTools
         ("NoiseMeter", "\uE720", "NoiseMeter", NoiseMeterTool.Open),
         ("Seats", "\uE902", "Seats", onTop => ToolWindow.Open("Seats", () => new SeatsTool(), onTop)),
         ("PointerHighlight", "\uE8B0", "PointerHighlight", onTop => ToolWindow.Open("PointerHighlight", () => new PointerHighlightTool(), onTop)),
+        ("Vote", "\uE9D2", "Vote", onTop => ToolWindow.Open("Vote", () => new VoteTool(), onTop)),
+        ("Sign", "\uE7E7", "Sign", onTop => ToolWindow.Open("Sign", () => new SignTool(), onTop)),
+        ("Attention", "\uE7B3", "Attention", AttentionWindow.Open),
+        ("Shade", "\uE8A0", "Shade", ShadeWindow.Open),
+        ("MathTools", "\uE8EF", "MathTools", onTop => ToolWindow.Open("MathTools", () => new MathTool(), onTop)),
     ];
 
     public static bool IsCommand(byte command) => command >= FirstCommand && command < FirstCommand + All.Length;
