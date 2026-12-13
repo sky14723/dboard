@@ -1,0 +1,27 @@
+<Window x:Class="DBoard.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="40"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+  </Grid.RowDefinitions>
+  <Grid x:Name="TitleBar" Background="Transparent">
+   <TextBlock x:Name="TitleText" Margin="16,0,140,0" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
+  </Grid>
+  <CommandBar x:Name="Toolbar" Grid.Row="1" DefaultLabelPosition="Right"
+   HorizontalContentAlignment="Left" IsDynamicOverflowEnabled="True"
+   Background="{ThemeResource LayerFillColorDefaultBrush}">
+   <CommandBar.SecondaryCommands>
+    <AppBarButton x:Name="SwitchButton">
+     <AppBarButton.Icon><FontIcon Glyph="&#xE8A7;"/></AppBarButton.Icon>
+     <AppBarButton.Flyout><MenuFlyout x:Name="ModeMenu"/></AppBarButton.Flyout>
+    </AppBarButton>
+    <AppBarButton x:Name="ThemeButton">
+     <AppBarButton.Icon><FontIcon Glyph="&#xE790;"/></AppBarButton.Icon>
+     <AppBarButton.Flyout><MenuFlyout x:Name="ThemeMenu"/></AppBarButton.Flyout>
+    </AppBarButton>
+   </CommandBar.SecondaryCommands>
+  </CommandBar>
+  <Grid x:Name="Body" Grid.Row="2" Padding="16"/>
+ </Grid>
+</Window>
