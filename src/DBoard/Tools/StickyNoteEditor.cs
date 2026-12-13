@@ -181,7 +181,7 @@ public sealed partial class StickyNoteWindow
             var (color, key) = TextColors[i];
             var swatch = new Button
             {
-                Width = 32, Height = 32, Padding = new Thickness(0), CornerRadius = new CornerRadius(16),
+                Width = 24, Height = 24, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(12),
                 Background = new SolidColorBrush(color), BorderThickness = new Thickness(0),
             };
             AutomationProperties.SetName(swatch, Texts.Get(key));
@@ -337,7 +337,7 @@ public sealed partial class StickyNoteWindow
                 if (query.Length > 0 && !n.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase)) continue;
                 string first = n.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
                 var (body, stripColor, _) = Colors[Math.Clamp(n.Color, 0, Colors.Length - 1)];
-                bool dark = n.Color == Colors.Length - 1;
+                bool dark = IsDark(n.Color);
                 var ink = new SolidColorBrush(dark ? Microsoft.UI.Colors.White : Color.FromArgb(255, 30, 30, 30));
                 var card = new Button
                 {

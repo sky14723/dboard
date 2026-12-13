@@ -613,5 +613,11 @@
   "NoteTextPurple": "Purple",
   "NoteSearch": "Search notes",
   "NoteEmpty": "(empty note)",
-  "NoteNoneFound": "No notes found."
+  "NoteNoneFound": "No notes found.",
+  "NoteOrange": "Orange",
+  "NoteCoral": "Coral",
+  "NoteLime": "Lime",
+  "NoteMint": "Mint",
+  "NoteBeige": "Beige",
+  "NoteNavy": "Navy"
 }

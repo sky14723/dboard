@@ -48,7 +48,19 @@ public sealed partial class StickyNoteWindow : Window
         (Color.FromArgb(255, 226, 241, 255), Color.FromArgb(255, 196, 225, 252), "NoteBlue"),
         (Color.FromArgb(255, 243, 242, 241), Color.FromArgb(255, 224, 222, 220), "NoteGray"),
         (Color.FromArgb(255, 105, 105, 105), Color.FromArgb(255, 80, 80, 80), "NoteCharcoal"),
+        // Added later: kept after the first seven, so saved notes keep their color.
+        (Color.FromArgb(255, 255, 234, 214), Color.FromArgb(255, 255, 200, 150), "NoteOrange"),
+        (Color.FromArgb(255, 255, 226, 220), Color.FromArgb(255, 255, 180, 165), "NoteCoral"),
+        (Color.FromArgb(255, 241, 250, 208), Color.FromArgb(255, 214, 236, 140), "NoteLime"),
+        (Color.FromArgb(255, 218, 246, 238), Color.FromArgb(255, 160, 228, 208), "NoteMint"),
+        (Color.FromArgb(255, 235, 228, 216), Color.FromArgb(255, 212, 196, 170), "NoteBeige"),
+        (Color.FromArgb(255, 52, 66, 96), Color.FromArgb(255, 36, 46, 70), "NoteNavy"),
     ];
+
+    /// <summary>The colors in the menu's order: light ones by hue, then the dark ones.</summary>
+    private static readonly int[] ColorOrder = [0, 7, 8, 2, 9, 1, 10, 4, 3, 11, 5, 6, 12];
+
+    private static bool IsDark(int color) => Colors[Math.Clamp(color, 0, Colors.Length - 1)].Key is "NoteCharcoal" or "NoteNavy";
 
     private static string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "notes.json");
     private static readonly Dictionary<string, StickyNoteWindow> openNotes = [];
@@ -235,7 +247,7 @@ public sealed partial class StickyNoteWindow : Window
     private void ApplyColor()
     {
         var (body, stripColor, _) = Colors[Math.Clamp(note.Color, 0, Colors.Length - 1)];
-        bool dark = note.Color == Colors.Length - 1;
+        bool dark = IsDark(note.Color);
         root.Background = new SolidColorBrush(body);
         root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         strip.Background = new SolidColorBrush(stripColor);
@@ -263,18 +275,24 @@ public sealed partial class StickyNoteWindow : Window
     private Flyout Menu()
     {
         var flyout = new Flyout();
-        var colors = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        for (int i = 0; i < Colors.Length; i++)
+        // Small swatches, seven to a row.
+        var colors = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
+        for (int c = 0; c < 7; c++) colors.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int r = 0; r < (Colors.Length + 6) / 7; r++) colors.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int place = 0; place < ColorOrder.Length; place++)
         {
-            int index = i;
+            int i = ColorOrder[place], index = i;
             var swatch = new Button
             {
-                Width = 36, Height = 36, Padding = new Thickness(0), CornerRadius = new CornerRadius(18),
+                Width = 24, Height = 24, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), CornerRadius = new CornerRadius(12),
                 Background = new SolidColorBrush(Colors[i].Strip), BorderBrush = new SolidColorBrush(Color.FromArgb(80, 0, 0, 0)), BorderThickness = new Thickness(1),
             };
             AutomationProperties.SetName(swatch, Texts.Get(Colors[i].Key));
             AutomationProperties.SetAutomationId(swatch, "StickyNoteColor" + i);
             swatch.Click += (_, _) => { note.Color = index; ApplyColor(); Store(); flyout.Hide(); };
+            ToolTipService.SetToolTip(swatch, Texts.Get(Colors[i].Key));
+            Grid.SetColumn(swatch, place % 7);
+            Grid.SetRow(swatch, place / 7);
             colors.Children.Add(swatch);
         }
         // Save this note as a text file, all the notes in one file (to keep or take to another computer), or bring them back.
