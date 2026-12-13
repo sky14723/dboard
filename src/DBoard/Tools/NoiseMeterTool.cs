@@ -21,7 +21,6 @@ internal sealed partial class NoiseMeterTool : ClassTool
 {
     private static readonly Color Green = Color.FromArgb(255, 72, 199, 116), Yellow = Color.FromArgb(255, 255, 196, 0), Red = Color.FromArgb(255, 235, 72, 47);
     private static readonly Color Off = Color.FromArgb(50, 255, 255, 255);
-    private static bool 
     private Microphone? microphone;
     private DispatcherQueueTimer? timer;
     private readonly Ellipse[] lights = new Ellipse[3];
