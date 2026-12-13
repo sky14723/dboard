@@ -57,7 +57,8 @@ internal sealed class WirelessMicTool : ClassTool
     public override FrameworkElement Build(ToolWindow window)
     {
         var white = new SolidColorBrush(Colors.White);
-        var root = new StackPanel { Spacing = 14, Padding = new Thickness(12, 0, 12, 8) };
+        // A fixed width: in the scaled card, text would otherwise run on in one long line and shrink everything.
+        var root = new StackPanel { Spacing = 14, Padding = new Thickness(12, 0, 12, 8), Width = 540 };
 
         toggle = new Button
         {
@@ -85,7 +86,7 @@ internal sealed class WirelessMicTool : ClassTool
         for (int i = 0; i < 3; i++) form.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void Label(string key, int row)
         {
-            var label = new TextBlock { Text = Texts.Get(key), Foreground = white, Opacity = .85, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = Texts.Get(key), Foreground = white, Opacity = .85, FontSize = 16, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetRow(label, row);
             form.Children.Add(label);
         }
@@ -138,7 +139,7 @@ internal sealed class WirelessMicTool : ClassTool
         Put(volume, 2);
         root.Children.Add(form);
 
-        root.Children.Add(new TextBlock { Text = Texts.Get("WirelessMicHint"), Foreground = white, Opacity = .7, FontSize = 13, TextWrapping = TextWrapping.Wrap });
+        root.Children.Add(new TextBlock { Text = Texts.Get("WirelessMicHint"), Foreground = white, Opacity = .75, FontSize = 14, TextWrapping = TextWrapping.Wrap });
         var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         var bluetooth = ToolWindow.CardButton(Texts.Get("OpenBluetoothSettings"), "WirelessMicBluetooth", () => AudioDevices.OpenSettings("bluetooth"), 13);
         var privacy = ToolWindow.CardButton(Texts.Get("OpenMicPrivacy"), "WirelessMicPrivacy", () => AudioDevices.OpenSettings("privacy-microphone"), 13);

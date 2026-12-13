@@ -67,7 +67,7 @@ internal sealed partial class NoiseMeterTool : ClassTool
     public override FrameworkElement Build(ToolWindow window)
     {
         var white = new SolidColorBrush(Colors.White);
-        var root = new Grid { RowSpacing = 12, Padding = new Thickness(8, 0, 8, 8) };
+        var root = new Grid { RowSpacing = 12, Padding = new Thickness(8, 0, 8, 8), Width = 520 }; // fixed: a long microphone name must not widen it
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
