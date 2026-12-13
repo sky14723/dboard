@@ -284,6 +284,22 @@ internal sealed class AnalogClockTool : ClassTool
             var at = At(center, radius * .68f, h * 30);
             drawing.DrawText(h.ToString(System.Globalization.CultureInfo.InvariantCulture), new Windows.Foundation.Rect(at.X - radius * .2f, at.Y - radius * .15f, radius * .4f, radius * .3f), Ink, numbers);
         }
+        if (practice)
+        {
+            // The afternoon hours, smaller, inside the numbers: 13 under 1 … 24 under 12, as on a teaching clock.
+            using var afternoon = new CanvasTextFormat
+            {
+                FontSize = radius * .085f,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                HorizontalAlignment = CanvasHorizontalAlignment.Center,
+                VerticalAlignment = CanvasVerticalAlignment.Center,
+            };
+            for (int h = 1; h <= 12; h++)
+            {
+                var at = At(center, radius * .5f, h * 30);
+                drawing.DrawText((h + 12).ToString(System.Globalization.CultureInfo.InvariantCulture), new Windows.Foundation.Rect(at.X - radius * .1f, at.Y - radius * .07f, radius * .2f, radius * .14f), Color.FromArgb(255, 40, 110, 220), afternoon);
+            }
+        }
         var now = DateTime.Now;
         double seconds = now.Second, minutes = now.Minute + seconds / 60, hours = now.Hour % 12 + minutes / 60;
         if (learning)
