@@ -30,7 +30,10 @@ internal sealed class AnalogClockTool : ClassTool
     private StackPanel? learnRow;
     /// <summary>Practice mode: the hands show <see cref="learnMinutes"/> (0 to 719 minutes past 12) instead of now.</summary>
     private bool learning, answerShown = true;
-    private int learnMinutes;
+    private int learnMinutes, learnSeconds;
+    /// <summary>Practice with the second hand too (kept).</summary>
+    private bool practiceSeconds;
+    private Button? practiceSecondsButton;
     /// <summary>The hand being turned: 0 none, 1 hour, 2 minute.</summary>
     private int turning;
 
@@ -97,7 +100,17 @@ internal sealed class AnalogClockTool : ClassTool
         }
         answerButton = ToolWindow.CardButton(Texts.Get("AnalogClockAnswer"), "AnalogClockAnswer", () => { answerShown = !answerShown; ShowButton(); ShowTime(); }, 15);
         answerRow.Children.Add(answerButton);
-        answerRow.Children.Add(ToolWindow.CardButton(Texts.Get("AnalogClockNow"), "AnalogClockNow", () => { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; ShowTime(); }, 15));
+        answerRow.Children.Add(ToolWindow.CardButton(Texts.Get("AnalogClockNow"), "AnalogClockNow", () => { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; learnSeconds = now.Second; ShowTime(); }, 15));
+        // The second hand: shown, turned like the others, and read out.
+        practiceSeconds = ToolSettings.Int("ClockLearnSeconds", 0) != 0;
+        practiceSecondsButton = ToolWindow.CardButton(Texts.Get("AnalogClockSeconds"), "AnalogClockLearnSeconds", () =>
+        {
+            practiceSeconds = !practiceSeconds;
+            ToolSettings.Set("ClockLearnSeconds", practiceSeconds ? 1 : 0);
+            ShowButton();
+            ShowTime();
+        }, 15);
+        answerRow.Children.Add(practiceSecondsButton);
         Grid.SetRow(learnRow, 3);
         root.Children.Add(learnRow);
         ShowButton();
@@ -118,6 +131,7 @@ internal sealed class AnalogClockTool : ClassTool
             secondsButton.IsEnabled = !learning;
         }
         if (answerButton is not null) answerButton.Style = answerShown ? accent : null;
+        if (practiceSecondsButton is not null) practiceSecondsButton.Style = practiceSeconds ? accent : null;
         if (learnRow is not null) learnRow.Visibility = learning ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -129,17 +143,21 @@ internal sealed class AnalogClockTool : ClassTool
         return minute == 0 ? Texts.Format("AnalogClockOClock", hour) : Texts.Format("AnalogClockTime", hour, minute.ToString("00", System.Globalization.CultureInfo.InvariantCulture), minute);
     }
 
+    private string SpokenNow() => practiceSeconds
+        ? Texts.Format("AnalogClockTimeSeconds", learnMinutes / 60 % 12 == 0 ? 12 : learnMinutes / 60 % 12, learnMinutes % 60, learnSeconds)
+        : Spoken(learnMinutes);
+
     private void ShowTime()
     {
         shownSecond = -1;
         if (learning && date is not null)
         {
-            date.Text = answerShown ? Spoken(learnMinutes) : "?";
+            date.Text = answerShown ? SpokenNow() : "?";
             date.FontSize = 34;
             date.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             date.Opacity = 1;
-            if (face is not null) AutomationProperties.SetName(face, Spoken(learnMinutes));
-            AutomationProperties.SetItemStatus(date, Spoken(learnMinutes));
+            if (face is not null) AutomationProperties.SetName(face, SpokenNow());
+            AutomationProperties.SetItemStatus(date, SpokenNow());
             face?.Invalidate();
         }
         else if (date is not null)
@@ -187,7 +205,9 @@ internal sealed class AnalogClockTool : ClassTool
         if (distance > radius) return 0;
         double angle = AngleOf(point);
         double hour = Apart(angle, learnMinutes / 2.0), minute = Apart(angle, learnMinutes % 60 * 6);
+        double second = practiceSeconds ? Apart(angle, learnSeconds * 6) : double.MaxValue;
         if (distance < radius * .55 && hour < 30) return 1;
+        if (second < minute && second + 10 < hour) return 3;
         return hour + 10 < minute ? 1 : 2;
     }
 
@@ -195,6 +215,21 @@ internal sealed class AnalogClockTool : ClassTool
     {
         double angle = AngleOf(point);
         int delta;
+        if (turning == 3)
+        {
+            // The second hand carries the minute hand over 12, like a real clock.
+            int second = (int)Math.Round(angle / 6) % 60;
+            int step = second - learnSeconds;
+            if (step > 30) step -= 60;
+            else if (step < -30) step += 60;
+            if (step == 0) return;
+            int total = learnSeconds + step;
+            if (total >= 60) learnMinutes = (learnMinutes + 1) % 720;
+            else if (total < 0) learnMinutes = (learnMinutes + 719) % 720;
+            learnSeconds = (total % 60 + 60) % 60;
+            ShowTime();
+            return;
+        }
         if (turning == 2)
         {
             // The minute hand carries the hour hand along, past 12 too, like a real clock.
@@ -251,7 +286,12 @@ internal sealed class AnalogClockTool : ClassTool
         }
         var now = DateTime.Now;
         double seconds = now.Second, minutes = now.Minute + seconds / 60, hours = now.Hour % 12 + minutes / 60;
-        if (learning) { seconds = 0; minutes = learnMinutes % 60; hours = learnMinutes / 60.0; }
+        if (learning)
+        {
+            seconds = practiceSeconds ? learnSeconds : 0;
+            minutes = learnMinutes % 60 + seconds / 60;
+            hours = (learnMinutes + seconds / 60) / 60.0;
+        }
         void Hand(double degrees, float length, float width, Color color)
         {
             using var style = new Microsoft.Graphics.Canvas.Geometry.CanvasStrokeStyle { StartCap = Microsoft.Graphics.Canvas.Geometry.CanvasCapStyle.Round, EndCap = Microsoft.Graphics.Canvas.Geometry.CanvasCapStyle.Round };
@@ -261,6 +301,7 @@ internal sealed class AnalogClockTool : ClassTool
         Hand(hours * 30, radius * .5f, radius * .06f, learning ? Red : Ink);
         Hand(minutes * 6, radius * .76f, radius * .04f, learning ? Color.FromArgb(255, 40, 110, 220) : Ink);
         if (showSeconds && !learning) Hand(seconds * 6, radius * .82f, radius * .015f, Red);
+        if (learning && practiceSeconds) Hand(seconds * 6, radius * .84f, radius * .018f, Color.FromArgb(255, 245, 150, 0));
         drawing.FillCircle(center, radius * .045f, showSeconds || learning ? Red : Ink);
     }
 
