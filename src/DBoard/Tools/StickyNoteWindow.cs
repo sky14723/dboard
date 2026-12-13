@@ -274,6 +274,7 @@ public sealed partial class StickyNoteWindow : Window
         foreach (string key in new[] { "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused", "TextControlForegroundDisabled" })
             text.Resources[key] = ink;
         text.Foreground = ink;
+        ShowToggleInk(dark);
     }
 
     internal static Button StripButton(string glyph, string key, string id)
@@ -342,10 +343,14 @@ public sealed partial class StickyNoteWindow : Window
             string first = note.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
             string name = string.Concat(first.Take(30).Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
             var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = name.Length > 0 ? name : Texts.Get("StickyNotes") };
+            // The kind of file is chosen in the save box: plain text, or Markdown keeping the formatting.
             picker.FileTypeChoices.Add(Texts.Get("NoteTextFile"), new List<string> { ".txt" });
+            picker.FileTypeChoices.Add(Texts.Get("NoteMarkdownFile"), new List<string> { ".md" });
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
-            await File.WriteAllTextAsync(file.Path, note.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n"), new System.Text.UTF8Encoding(true));
+            bool markdown = string.Equals(Path.GetExtension(file.Path), ".md", StringComparison.OrdinalIgnoreCase);
+            string content = markdown ? ToMarkdown() : note.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
+            await File.WriteAllTextAsync(file.Path, content, new System.Text.UTF8Encoding(!markdown));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {

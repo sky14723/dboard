@@ -626,5 +626,10 @@
   "ClockTabDigital": "디지털",
   "ClockTabAnalog": "아날로그",
   "ClockTabWorld": "세계 시간",
-  "WorkTools": "업무 도구"
+  "WorkTools": "업무 도구",
+  "NoteMarkdownFile": "마크다운 파일",
+  "NoteAlign": "정렬",
+  "NoteAlignLeft": "왼쪽 정렬",
+  "NoteAlignRight": "오른쪽 정렬",
+  "NoteAlignJustify": "양쪽 정렬"
 }

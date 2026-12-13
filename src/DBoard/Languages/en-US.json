@@ -626,5 +626,10 @@
   "ClockTabDigital": "Digital",
   "ClockTabAnalog": "Analog",
   "ClockTabWorld": "World time",
-  "WorkTools": "Teacher tools"
+  "WorkTools": "Teacher tools",
+  "NoteMarkdownFile": "Markdown file",
+  "NoteAlign": "Alignment",
+  "NoteAlignLeft": "Align left",
+  "NoteAlignRight": "Align right",
+  "NoteAlignJustify": "Justify"
 }

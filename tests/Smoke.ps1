@@ -695,6 +695,10 @@ try {
     # Formatting like Windows Sticky Notes, and the list of every note.
     Invoke-AppUi $tray.Id 'StickyNoteBold' 'Invoke'
     Invoke-AppUi $tray.Id 'StickyNoteBullets'
+    Invoke-AppUi $tray.Id 'StickyNoteAlign' 'Invoke'
+    Invoke-AppUi $tray.Id 'StickyNoteAlignRight' 'Invoke'
+    $align = Invoke-AppUi $tray.Id 'StickyNoteAlign' 'Read'
+    if (-not ($align -match 'status=\[StickyNoteAlignRight\]')) { throw "The note's line was not aligned right: $align" }
     # The list of every note: a window of its own, with a search box.
     $noteListNames = Tool-Names 'NoteList'
     Invoke-AppUi $tray.Id 'StickyNoteList' 'Invoke'

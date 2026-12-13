@@ -93,8 +93,7 @@ public sealed partial class StickyNoteWindow
             s => s.CharacterFormat.Strikethrough = FormatEffect.Toggle, strike: true));
         row.Children.Add(GlyphToggle("", "NoteBullets", "StickyNoteBullets", s => s.ParagraphFormat.ListType == MarkerType.Bullet,
             s => s.ParagraphFormat.ListType = s.ParagraphFormat.ListType == MarkerType.Bullet ? MarkerType.None : MarkerType.Bullet));
-        row.Children.Add(GlyphToggle("", "NoteCenter", "StickyNoteCenter", s => s.ParagraphFormat.Alignment == ParagraphAlignment.Center,
-            s => s.ParagraphFormat.Alignment = s.ParagraphFormat.Alignment == ParagraphAlignment.Center ? ParagraphAlignment.Left : ParagraphAlignment.Center));
+        row.Children.Add(AlignButton());
         row.Children.Add(ColorButton());
         var picture = BarButton("", "NotePicture", "StickyNotePicture");
         picture.Click += async (_, _) => await InsertPictureAsync();
@@ -123,6 +122,66 @@ public sealed partial class StickyNoteWindow
         AutomationProperties.SetAutomationId(button, id);
         ToolTipService.SetToolTip(button, Texts.Get(key));
         return button;
+    }
+
+    /// <summary>Left, center, right or justified: one button showing the paragraph's alignment, the four under it.</summary>
+    private Button AlignButton()
+    {
+        var choices = new (ParagraphAlignment Value, string Glyph, string Key, string Id)[]
+        {
+            (ParagraphAlignment.Left, "\uE8E4", "NoteAlignLeft", "StickyNoteAlignLeft"),
+            (ParagraphAlignment.Center, "\uE8E3", "NoteCenter", "StickyNoteAlignCenter"),
+            (ParagraphAlignment.Right, "\uE8E2", "NoteAlignRight", "StickyNoteAlignRight"),
+            (ParagraphAlignment.Justify, "\uE700", "NoteAlignJustify", "StickyNoteAlignJustify"),
+        };
+        var icon = new FontIcon { Glyph = "\uE8E4", FontSize = 16 };
+        var button = Plain(new Button { Content = icon }, "NoteAlign", "StickyNoteAlign");
+        var menu = new MenuFlyout();
+        foreach (var (value, glyph, key, id) in choices)
+        {
+            var item = new MenuFlyoutItem { Text = Texts.Get(key), Icon = new FontIcon { Glyph = glyph } };
+            AutomationProperties.SetAutomationId(item, id);
+            item.Click += (_, _) =>
+            {
+                text.Document.Selection.ParagraphFormat.Alignment = value;
+                ShowFormat();
+                text.Focus(FocusState.Programmatic);
+                OnEditorChanged();
+            };
+            menu.Items.Add(item);
+        }
+        button.Flyout = menu;
+        showAlignment = () =>
+        {
+            var alignment = text.Document.Selection?.ParagraphFormat.Alignment ?? ParagraphAlignment.Left;
+            int at = Array.FindIndex(choices, c => c.Value == alignment);
+            icon.Glyph = choices[Math.Max(at, 0)].Glyph;
+            AutomationProperties.SetItemStatus(button, choices[Math.Max(at, 0)].Id);
+        };
+        return button;
+    }
+
+    private Action? showAlignment;
+
+    /// <summary>A pressed format button shows as a light shade in the note's ink, not the accent blue.</summary>
+    private void ShowToggleInk(bool dark)
+    {
+        var ink = new SolidColorBrush(dark ? Microsoft.UI.Colors.White : Color.FromArgb(255, 30, 30, 30));
+        var shade = new SolidColorBrush(dark ? Color.FromArgb(50, 255, 255, 255) : Color.FromArgb(34, 0, 0, 0));
+        var deeper = new SolidColorBrush(dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(52, 0, 0, 0));
+        var none = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        foreach (var (button, _) in formatToggles)
+        {
+            button.Resources["ToggleButtonBackgroundChecked"] = shade;
+            button.Resources["ToggleButtonBackgroundCheckedPointerOver"] = deeper;
+            button.Resources["ToggleButtonBackgroundCheckedPressed"] = deeper;
+            button.Resources["ToggleButtonForegroundChecked"] = ink;
+            button.Resources["ToggleButtonForegroundCheckedPointerOver"] = ink;
+            button.Resources["ToggleButtonForegroundCheckedPressed"] = ink;
+            button.Resources["ToggleButtonBorderBrushChecked"] = none;
+            button.Resources["ToggleButtonBorderBrushCheckedPointerOver"] = none;
+            button.Resources["ToggleButtonBorderBrushCheckedPressed"] = none;
+        }
     }
 
     private static Button BarButton(string glyph, string key, string id) =>
@@ -169,6 +228,8 @@ public sealed partial class StickyNoteWindow
             try { button.IsChecked = isOn(selection); }
             catch (System.Runtime.InteropServices.COMException) { }
         }
+        try { showAlignment?.Invoke(); }
+        catch (System.Runtime.InteropServices.COMException) { }
     }
 
     private Button ColorButton()
@@ -232,6 +293,70 @@ public sealed partial class StickyNoteWindow
         {
             Notify(error.Message);
         }
+    }
+
+    // ---- Saving as Markdown ----
+
+    /// <summary>The note as Markdown: bold, italic, crossed out and underlined words, titles, bullets, numbers and quotes.</summary>
+    private string ToMarkdown()
+    {
+        var document = text.Document;
+        var all = document.GetRange(0, int.MaxValue);
+        int end = all.EndPosition;
+        var lines = new List<string>();
+        int position = 0, number = 0;
+        while (position < end)
+        {
+            var paragraph = document.GetRange(position, position);
+            paragraph.Expand(TextRangeUnit.Paragraph);
+            int paragraphEnd = Math.Min(paragraph.EndPosition, end);
+            if (paragraphEnd <= position) break;
+            var line = new System.Text.StringBuilder();
+            int at = position;
+            while (at < paragraphEnd)
+            {
+                var run = document.GetRange(at, at);
+                run.Expand(TextRangeUnit.CharacterFormat);
+                int runEnd = Math.Min(Math.Max(run.EndPosition, at + 1), paragraphEnd);
+                run.SetRange(at, runEnd);
+                run.GetText(TextGetOptions.None, out string piece);
+                piece = piece.Replace("\r", "").Replace("\n", "").Replace("\uFFFC", "");
+                if (piece.Trim().Length > 0)
+                {
+                    var format = run.CharacterFormat;
+                    string lead = piece[..(piece.Length - piece.TrimStart().Length)], tail = piece[piece.TrimEnd().Length..];
+                    string core = piece.Trim();
+                    if (format.Underline is not UnderlineType.None and not UnderlineType.Undefined) core = "<u>" + core + "</u>";
+                    if (format.Strikethrough == FormatEffect.On) core = "~~" + core + "~~";
+                    if (format.Italic == FormatEffect.On) core = "*" + core + "*";
+                    if (format.Bold == FormatEffect.On && format.Size < 21) core = "**" + core + "**";
+                    piece = lead + core + tail;
+                }
+                line.Append(piece);
+                at = runEnd;
+            }
+            var paragraphFormat = paragraph.ParagraphFormat;
+            float size = document.GetRange(position, Math.Min(position + 1, paragraphEnd)).CharacterFormat.Size;
+            string prefix = paragraphFormat.ListType switch
+            {
+                MarkerType.Bullet => "- ",
+                MarkerType.Arabic => $"{++number}. ",
+                _ => "",
+            };
+            if (paragraphFormat.ListType != MarkerType.Arabic) number = 0;
+            if (prefix.Length == 0)
+            {
+                if (size >= 29) prefix = "# ";
+                else if (size >= 24) prefix = "## ";
+                else if (size >= 21) prefix = "### ";
+                else if (paragraphFormat.LeftIndent >= 20) prefix = "> ";
+            }
+            string body = line.ToString();
+            lines.Add(body.Length > 0 ? prefix + body : "");
+            position = paragraphEnd;
+        }
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        return string.Join("\r\n", lines);
     }
 
     // ---- Markdown as you type ----
