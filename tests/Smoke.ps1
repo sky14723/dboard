@@ -736,7 +736,7 @@ try {
         Close-Tool $noiseNames
         'Noise meter: a microphone was found and the meter opened.'
     } else {
-        $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),1)
+        $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),2) # an OK-only box's button has id 2
         Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -eq [IntPtr]::Zero } 'The no-microphone message did not close.'
         if ([DBoardWindowProbe]::Find($tray.Id,$noiseNames) -ne [IntPtr]::Zero) { throw 'The noise meter opened without a microphone.' }
         'Noise meter: no microphone, a message instead of the meter.'
