@@ -528,7 +528,7 @@
   "PointerColor4": "Red",
   "PointerColor5": "White",
   "PointerSizeLabel": "Size",
-  "NoteSaveText": "Save this note as a text file",
+  "NoteSaveText": "Save note",
   "NoteExport": "Export all notes",
   "NoteImport": "Import notes",
   "NoteTextFile": "Text file",

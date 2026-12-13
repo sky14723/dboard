@@ -528,7 +528,7 @@
   "PointerColor4": "빨강",
   "PointerColor5": "흰색",
   "PointerSizeLabel": "크기",
-  "NoteSaveText": "이 메모를 텍스트 파일로 저장",
+  "NoteSaveText": "메모 저장",
   "NoteExport": "모든 메모 내보내기",
   "NoteImport": "메모 불러오기",
   "NoteTextFile": "텍스트 파일",
