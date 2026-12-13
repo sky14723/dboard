@@ -63,14 +63,19 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("StickyNotes"), true, () => ClassTools.Open("StickyNotes")),
             (Texts.Get("Magnifier"), true, () => ClassTools.Open("Magnifier")),
             (Texts.Get("QrCode"), true, QrWindow.Open),
+            (Texts.Get("NoiseMeter"), true, () => ClassTools.Open("NoiseMeter")),
+            (Texts.Get("Seats"), true, () => ClassTools.Open("Seats")),
+            (Texts.Get(PointerHighlight.IsOn ? "PointerHighlightOff" : "PointerHighlightOn"), true, PointerHighlight.Toggle),
             (null, false, null),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
         };
     }
 
-    public void Start()
+    /// <param name="startup">Started with Windows: the start window may stay hidden, and D-days and sticky notes may come up.</param>
+    public void Start(bool startup = false)
     {
         Update.UpdateService.PrepareForUpdateAsync = PrepareUpdateAsync;
+        AutoStart.Refresh();
         SettingsWindow.PenButtonChanged += UpdatePen;
         // The updater replaces this exe: take the icon out of the notification area before leaving.
         Update.UpdateService.ExitingForUpdate = () => { closing = true; penTimer.Stop(); pen?.Dispose(); pen = null; icon.Dispose(); };
@@ -89,7 +94,9 @@ internal sealed class TrayHost : IDisposable
         }
         UpdatePen();
         penTimer.Start();
-        ShowLauncher();
+        if (!startup || !AutoStart.HideLauncher) ShowLauncher();
+        if (startup && AutoStart.OpenDDays) DDayWindow.OpenSaved();
+        if (startup && AutoStart.OpenNotes) StickyNoteWindow.OpenSaved();
     }
 
     /// <summary>The pen button shows while the digital board is closed or hidden; it follows the chosen monitor.</summary>

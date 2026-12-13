@@ -20,6 +20,8 @@ internal sealed class DDayItem
     /// <summary>yyyy-MM-dd; empty until the teacher sets it.</summary>
     public string Date { get; set; } = "";
     public bool Open { get; set; } = true;
+    /// <summary>Pinned: stays on top of other windows.</summary>
+    public bool OnTop { get; set; }
     /// <summary>Where the widget was, in screen pixels (0 size: not placed yet).</summary>
     public int X { get; set; }
     public int Y { get; set; }
@@ -49,6 +51,7 @@ public sealed partial class DDayWindow : Window
     private readonly CalendarDatePicker datePicker;
     private readonly DispatcherQueueTimer saveTimer, dayTimer;
     private DateTime shownDate;
+    private readonly Button pin;
     private bool dragging, deleted;
     private Windows.Graphics.PointInt32 dragCursor, dragWindow;
 
@@ -67,6 +70,15 @@ public sealed partial class DDayWindow : Window
         foreach (var d in shown) Show(d, onTop);
     }
 
+    /// <summary>Started with Windows: the D-days left open come back (none open: all of them); no new empty one.</summary>
+    internal static void OpenSaved()
+    {
+        var days = Load().Where(d => d.Date.Length > 0).ToList();
+        var shown = days.Where(d => d.Open).ToList();
+        if (shown.Count == 0) shown = days;
+        foreach (var d in shown) Show(d, false);
+    }
+
     private static void Show(DDayItem d, bool onTop)
     {
         if (!openDays.TryGetValue(d.Id, out var window))
@@ -75,7 +87,7 @@ public sealed partial class DDayWindow : Window
             openDays[d.Id] = window;
             App.Track(window);
         }
-        if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop;
+        if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop || d.OnTop;
         window.AppWindow.Show();
         window.Activate();
     }
@@ -165,6 +177,10 @@ public sealed partial class DDayWindow : Window
         add.Click += (_, _) => NewDay();
         strip.Children.Add(add);
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        // The pin: this D-day stays on top of other windows.
+        pin = StripButton("\uE718", "DDayPin", "DDayPin");
+        pin.Click += (_, _) => { day.OnTop = !day.OnTop; ShowPin(); Store(); };
+        right.Children.Add(pin);
         var more = StripButton("", "DDayMenu", "DDayMenu");
         more.Flyout = Menu();
         right.Children.Add(more);
@@ -211,6 +227,7 @@ public sealed partial class DDayWindow : Window
         dayTimer.Tick += (_, _) => { if (DateTime.Today != shownDate) ShowDay(); };
         dayTimer.Start();
         Edit(When is null);
+        ShowPin();
 
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
         if (scale <= 0) scale = 1;
@@ -241,6 +258,17 @@ public sealed partial class DDayWindow : Window
             if (!deleted) Store();
             openDays.Remove(day.Id);
         };
+    }
+
+    private void ShowPin()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = day.OnTop;
+        ((FontIcon)pin.Content).Glyph = day.OnTop ? "\uE841" : "\uE718";
+        pin.Background = new SolidColorBrush(day.OnTop ? Color.FromArgb(255, 60, 110, 88) : Colors.Transparent);
+        string label = Texts.Get(day.OnTop ? "DDayUnpin" : "DDayPin");
+        AutomationProperties.SetName(pin, label);
+        AutomationProperties.SetItemStatus(pin, day.OnTop ? "pinned" : "");
+        ToolTipService.SetToolTip(pin, label);
     }
 
     private void Edit(bool editing)

@@ -38,7 +38,7 @@ internal sealed partial class SettingsWindow : Window
         if (File.Exists(AppInfo.IconPath)) AppWindow.SetIcon(AppInfo.IconPath);
         Appearance.UseMica(this);
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) is var dpi and > 0 ? dpi / 96.0 : 1;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(520 * scale), (int)(460 * scale)));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(520 * scale), (int)(640 * scale)));
         DisplayPlacement.CenterOnTarget(AppWindow);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -85,6 +85,38 @@ internal sealed partial class SettingsWindow : Window
         penOnTop.IsEnabled = DisplayPlacement.PenButton;
         penButton.Click += (_, _) => penOnTop.IsEnabled = penButton.IsChecked == true;
         panel.Children.Add(penOnTop);
+
+        // Starting with Windows, and what comes up then.
+        var autoStart = new CheckBox { Content = Texts.Get("AutoStart"), IsChecked = AutoStart.Enabled };
+        AutomationProperties.SetAutomationId(autoStart, "SettingsAutoStart");
+        var startHidden = new CheckBox { Content = Texts.Get("AutoStartHidden"), IsChecked = AutoStart.HideLauncher, Margin = new Thickness(28, -12, 0, 0) };
+        AutomationProperties.SetAutomationId(startHidden, "SettingsStartHidden");
+        ToolTipService.SetToolTip(startHidden, Texts.Get("AutoStartHiddenHelp"));
+        var startDDays = new CheckBox { Content = Texts.Get("AutoStartDDays"), IsChecked = AutoStart.OpenDDays, Margin = new Thickness(28, -12, 0, 0) };
+        AutomationProperties.SetAutomationId(startDDays, "SettingsStartDDays");
+        var startNotes = new CheckBox { Content = Texts.Get("AutoStartNotes"), IsChecked = AutoStart.OpenNotes, Margin = new Thickness(28, -12, 0, 0) };
+        AutomationProperties.SetAutomationId(startNotes, "SettingsStartNotes");
+        void ShowStartup() => startHidden.IsEnabled = startDDays.IsEnabled = startNotes.IsEnabled = autoStart.IsChecked == true;
+        // Checked/Unchecked rather than Click: a touch, a click and UI automation all come through here.
+        void OnAutoStart(object sender, RoutedEventArgs e)
+        {
+            bool want = autoStart.IsChecked == true;
+            if (AutoStart.Enabled != want) AutoStart.Enabled = want;
+            ShowStartup();
+        }
+        autoStart.Checked += OnAutoStart;
+        autoStart.Unchecked += OnAutoStart;
+        startHidden.Checked += (_, _) => AutoStart.HideLauncher = true;
+        startHidden.Unchecked += (_, _) => AutoStart.HideLauncher = false;
+        startDDays.Checked += (_, _) => AutoStart.OpenDDays = true;
+        startDDays.Unchecked += (_, _) => AutoStart.OpenDDays = false;
+        startNotes.Checked += (_, _) => AutoStart.OpenNotes = true;
+        startNotes.Unchecked += (_, _) => AutoStart.OpenNotes = false;
+        ShowStartup();
+        panel.Children.Add(autoStart);
+        panel.Children.Add(startHidden);
+        panel.Children.Add(startDDays);
+        panel.Children.Add(startNotes);
 
         var update = new Button { Content = Texts.Get("CheckUpdates") };
         AutomationProperties.SetAutomationId(update, "SettingsUpdate");

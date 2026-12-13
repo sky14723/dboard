@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.Storage.Pickers;
 using Windows.UI;
 
 namespace DBoard;
@@ -69,6 +70,15 @@ public sealed partial class StickyNoteWindow : Window
             else { var fresh = new StickyNote(); notes.Add(fresh); Save(notes); shown.Add(fresh); }
         }
         foreach (var n in shown) Show(n, onTop);
+    }
+
+    /// <summary>Started with Windows: the notes left open come back (none open: the last one); no new empty note.</summary>
+    internal static void OpenSaved()
+    {
+        var notes = Load();
+        var shown = notes.Where(n => n.Open).ToList();
+        if (shown.Count == 0 && notes.LastOrDefault() is { } last) { last.Open = true; shown.Add(last); Save(notes); }
+        foreach (var n in shown) Show(n, false);
     }
 
     private static void Show(StickyNote n, bool onTop)
@@ -272,6 +282,16 @@ public sealed partial class StickyNoteWindow : Window
             swatch.Click += (_, _) => { note.Color = index; ApplyColor(); Store(); flyout.Hide(); };
             colors.Children.Add(swatch);
         }
+        // Save this note as a text file, all the notes in one file (to keep or take to another computer), or bring them back.
+        var saveText = new Button { Content = Texts.Get("NoteSaveText"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(saveText, "StickyNoteSaveText");
+        saveText.Click += async (_, _) => { flyout.Hide(); await SaveTextAsync(); };
+        var export = new Button { Content = Texts.Get("NoteExport"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(export, "StickyNoteExport");
+        export.Click += async (_, _) => { flyout.Hide(); await ExportAsync(); };
+        var import = new Button { Content = Texts.Get("NoteImport"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(import, "StickyNoteImport");
+        import.Click += async (_, _) => { flyout.Hide(); await ImportAsync(); };
         var delete = new Button { Content = Texts.Get("NoteDelete"), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(delete, "StickyNoteDelete");
         delete.Click += (_, _) =>
@@ -281,8 +301,89 @@ public sealed partial class StickyNoteWindow : Window
             Store();
             Close();
         };
-        flyout.Content = new StackPanel { Spacing = 12, Children = { colors, delete } };
+        flyout.Content = new StackPanel { Spacing = 8, Children = { colors, saveText, export, import, delete } };
         return flyout;
+    }
+
+    private const string NotesExtension = ".dboardnotes";
+
+    private async Task SaveTextAsync()
+    {
+        try
+        {
+            string first = note.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim() ?? "";
+            string name = string.Concat(first.Take(30).Where(c => !Path.GetInvalidFileNameChars().Contains(c)));
+            var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = name.Length > 0 ? name : Texts.Get("StickyNotes") };
+            picker.FileTypeChoices.Add(Texts.Get("NoteTextFile"), new List<string> { ".txt" });
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+            await File.WriteAllTextAsync(file.Path, note.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n"), new System.Text.UTF8Encoding(true));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            Notify(error.Message);
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        try
+        {
+            saveTimer.Stop();
+            Store();
+            var picker = new FileSavePicker(AppWindow.Id) { SuggestedFileName = Texts.Get("StickyNotes") + " " + DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) };
+            picker.FileTypeChoices.Add(Texts.Get("NoteNotesFile"), new List<string> { NotesExtension });
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+            await File.WriteAllTextAsync(file.Path, JsonSerializer.Serialize(Load(), StickyNoteJsonContext.Default.ListStickyNote));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            Notify(error.Message);
+        }
+    }
+
+    /// <summary>A text file becomes a new note; a notes file brings back every note in it (ones already here are left as they are).</summary>
+    private async Task ImportAsync()
+    {
+        try
+        {
+            var picker = new FileOpenPicker(AppWindow.Id);
+            picker.FileTypeFilter.Add(NotesExtension);
+            picker.FileTypeFilter.Add(".txt");
+            var file = await picker.PickSingleFileAsync();
+            if (file is null || new FileInfo(file.Path).Length > 4 * 1024 * 1024) return;
+            string content = await File.ReadAllTextAsync(file.Path);
+            bool onTop = AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: true };
+            var notes = Load();
+            var added = new List<StickyNote>();
+            if (file.Path.EndsWith(NotesExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                var imported = JsonSerializer.Deserialize(content, StickyNoteJsonContext.Default.ListStickyNote) ?? [];
+                foreach (var n in imported.Where(n => n is not null && !string.IsNullOrEmpty(n.Id)).Take(100))
+                {
+                    if (notes.Any(old => old.Id == n.Id)) continue;
+                    n.Open = true;
+                    n.Text ??= "";
+                    added.Add(n);
+                }
+            }
+            else added.Add(new StickyNote { Text = content.Length > 20000 ? content[..20000] : content, Color = note.Color });
+            if (added.Count == 0) return;
+            notes.AddRange(added);
+            Save(notes);
+            foreach (var n in added) Show(n, onTop);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or System.Runtime.InteropServices.COMException)
+        {
+            Notify(error.Message);
+        }
+    }
+
+    private void Notify(string message)
+    {
+        string title = Title;
+        _ = Task.Run(() => Native.MessageBoxW(0, Texts.Format("BoardFileError", message), title, 0x30 | 0x10000));
     }
 
     private void NewNote()

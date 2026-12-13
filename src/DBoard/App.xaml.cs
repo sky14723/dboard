@@ -75,7 +75,7 @@ public partial class App : Application
                 modeWindow.HandleHostMessage((uint)(compact && mode == BoardMode.Camera ? ModeWindows.CompactMessage : ModeWindows.RevealMessage));
                 return;
             }
-            StartTray(waitForPrevious: commandLine is [RestartArgument]);
+            StartTray(waitForPrevious: commandLine is [RestartArgument], startup: commandLine is [AutoStart.Argument]);
         }
         catch (Exception error) { FatalError(error); }
     }
@@ -108,7 +108,7 @@ public partial class App : Application
     /// <summary>"DBoard.exe --restart": started by an error window while the old tray may still be closing.</summary>
     internal const string RestartArgument = "--restart";
 
-    private async void StartTray(bool waitForPrevious)
+    private async void StartTray(bool waitForPrevious, bool startup = false)
     {
         instanceMutex = new Mutex(false, TrayCommands.MutexName);
         try { ownsMutex = instanceMutex.WaitOne(waitForPrevious ? TimeSpan.FromSeconds(10) : TimeSpan.Zero); }
@@ -124,7 +124,7 @@ public partial class App : Application
         CrashMonitor.Start(logId);
         Watchdog.EnsureRunning(logId);
         tray = new TrayHost(this);
-        tray.Start();
+        tray.Start(startup);
     }
 
     internal void Shutdown()

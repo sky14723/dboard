@@ -501,6 +501,14 @@ try {
     Invoke-AppUi $tray.Id 'SettingsTheme'
     Invoke-AppUi $tray.Id 'LauncherPenButton'
     Invoke-AppUi $tray.Id 'SettingsPenOnTop'
+    # Start with Windows: a Run entry for this user, taken away again when unchecked.
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    Invoke-AppUi $tray.Id 'SettingsAutoStart' 'Invoke'
+    Wait-For { (Get-ItemProperty -Path $runKey -Name DBoard -ErrorAction SilentlyContinue).DBoard -match '--startup' } 'Start with Windows did not add the Run entry.'
+    Invoke-AppUi $tray.Id 'SettingsStartHidden'
+    Invoke-AppUi $tray.Id 'SettingsStartDDays'
+    Invoke-AppUi $tray.Id 'SettingsAutoStart' 'Invoke'
+    Wait-For { $null -eq (Get-ItemProperty -Path $runKey -Name DBoard -ErrorAction SilentlyContinue) } 'Turning off start with Windows did not remove the Run entry.'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$settingsNames)) 'settings'
     $null = [DBoardWindowProbe]::Close([DBoardWindowProbe]::Find($tray.Id,$settingsNames))
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$settingsNames) -eq [IntPtr]::Zero } 'The settings window did not close.'
@@ -665,6 +673,8 @@ try {
     $dday = Invoke-AppUi $tray.Id 'DDayCount' 'Read'
     if (-not ($dday -match 'name=\[D-7\]')) { throw "The D-day did not count 7 days: $dday" }
     Wait-For { try { (Get-Content $ddayFile -Raw) -match 'Field trip' } catch { $false } } 'The D-day was not kept.'
+    Invoke-AppUi $tray.Id 'DDayPin' 'Invoke'
+    Wait-For { try { (Get-Content $ddayFile -Raw | ConvertFrom-Json)[0].OnTop } catch { $false } } 'The D-day pin was not kept.'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$ddayNames)) 'tool-dday'
     Invoke-AppUi $tray.Id 'DDayClose' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$ddayNames) -eq [IntPtr]::Zero } 'The D-day widget did not close.'
@@ -715,6 +725,63 @@ try {
     if (-not ($world -match '\d:\d\d|\d\d:\d\d')) { throw "The world clock did not show a time: $world" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$worldNames)) 'tool-world-clock'
     Close-Tool $worldNames
+    # The noise meter: with no microphone a message says so and the meter stays closed; with one it listens.
+    $noiseNames = Tool-Names 'NoiseMeter'
+    Invoke-AppUi $tray.Id 'LauncherNoiseMeter' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -ne [IntPtr]::Zero -or [DBoardWindowProbe]::Find($tray.Id,$noiseNames) -ne [IntPtr]::Zero } 'The noise meter neither opened nor said there is no microphone.'
+    if ([DBoardWindowProbe]::Find($tray.Id,$noiseNames) -ne [IntPtr]::Zero) {
+        Start-Sleep -Seconds 1
+        Invoke-AppUi $tray.Id 'NoiseMeterStatus' 'Read'
+        Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$noiseNames)) 'tool-noise-meter'
+        Close-Tool $noiseNames
+        'Noise meter: a microphone was found and the meter opened.'
+    } else {
+        $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),1)
+        Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -eq [IntPtr]::Zero } 'The no-microphone message did not close.'
+        if ([DBoardWindowProbe]::Find($tray.Id,$noiseNames) -ne [IntPtr]::Zero) { throw 'The noise meter opened without a microphone.' }
+        'Noise meter: no microphone, a message instead of the meter.'
+    }
+    # Seats and groups from the class list (numbers when there are no names), kept apart where asked.
+    $seatsNames = Tool-Names 'Seats'
+    $classroomFile = Join-Path $env:LOCALAPPDATA 'DBoard/classroom.json'
+    $classroomBefore = if (Test-Path $classroomFile) { Get-Content $classroomFile -Raw } else { $null }
+    Invoke-AppUi $tray.Id 'LauncherSeats' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$seatsNames) -ne [IntPtr]::Zero } 'The seats tool did not open.'
+    Invoke-AppUi $tray.Id 'SeatsModeSeats' 'Invoke'
+    $seat = Invoke-AppUi $tray.Id 'Seat0' 'Read'
+    if (-not ($seat -match 'name=\[.+\]')) { throw "The seating chart showed no seat: $seat" }
+    Invoke-AppUi $tray.Id 'SeatsShuffle' 'Invoke'
+    Start-Sleep -Seconds 2
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$seatsNames)) 'tool-seats'
+    Invoke-AppUi $tray.Id 'SeatsModeGroups' 'Invoke'
+    Invoke-AppUi $tray.Id 'SeatsShuffle' 'Invoke'
+    Start-Sleep -Seconds 2
+    $group = Invoke-AppUi $tray.Id 'SeatsGroup0' 'Read'
+    $group
+    if (-not ($group -match 'status=\[[^\]]+\]')) { throw "The first group has no one in it: $group" }
+    Invoke-AppUi $tray.Id 'SeatsToScoreboard' 'Invoke'
+    Wait-For { try { (Get-Content $classroomFile -Raw | ConvertFrom-Json).Groups.Count -ge 2 } catch { $false } } 'The groups did not go to the scoreboard.'
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$seatsNames)) 'tool-groups'
+    Invoke-AppUi $tray.Id 'SeatsModeSeats' 'Invoke'
+    Close-Tool $seatsNames
+    if ($null -ne $classroomBefore) { Set-Content -Path $classroomFile -Value $classroomBefore -NoNewline } else { Remove-Item $classroomFile -ErrorAction SilentlyContinue }
+    # The pointer highlight follows the mouse in a click-through window, and goes away when turned off.
+    $pointerNames = Tool-Names 'PointerHighlight'
+    Invoke-AppUi $tray.Id 'LauncherPointerHighlight' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$pointerNames) -ne [IntPtr]::Zero } 'The pointer highlight tool did not open.'
+    Invoke-AppUi $tray.Id 'PointerShape0' 'Invoke'
+    Invoke-AppUi $tray.Id 'PointerHighlightToggle' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPointer') -ne [IntPtr]::Zero } 'The pointer highlight did not appear.'
+    Invoke-AppUi $tray.Id 'PointerColor3' 'Invoke'
+    Invoke-AppUi $tray.Id 'PointerShape2' 'Invoke'
+    Start-Sleep -Milliseconds 300
+    if ([DBoardWindowProbe]::FindClass($tray.Id,'DBoardPointer') -eq [IntPtr]::Zero) { throw 'The spotlight did not appear.' }
+    Invoke-AppUi $tray.Id 'PointerShape0' 'Invoke'
+    $pointerState = Invoke-AppUi $tray.Id 'PointerHighlightToggle' 'Read'
+    if (-not ($pointerState -match 'status=\[on\]')) { throw "The pointer highlight is not shown as on: $pointerState" }
+    Invoke-AppUi $tray.Id 'PointerHighlightToggle' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPointer') -eq [IntPtr]::Zero } 'The pointer highlight did not go away.'
+    Close-Tool $pointerNames
     $dialNames = Tool-Names 'Timer'
     Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$dialNames) -ne [IntPtr]::Zero } 'The dial timer did not open.'

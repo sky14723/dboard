@@ -222,6 +222,10 @@ internal static class ClassTools
         ("StickyNotes", "\uE70B", "StickyNotes", StickyNoteWindow.OpenAll),
         ("Magnifier", "", "Magnifier", onTop => ToolWindow.Open("Magnifier", () => new MagnifierTool(), onTop)),
         ("QrCode", "", "Qr", QrWindow.Open),
+        // New tools go at the end: the board's pipe commands count from the start of this list.
+        ("NoiseMeter", "\uE720", "NoiseMeter", NoiseMeterTool.Open),
+        ("Seats", "\uE902", "Seats", onTop => ToolWindow.Open("Seats", () => new SeatsTool(), onTop)),
+        ("PointerHighlight", "\uE8B0", "PointerHighlight", onTop => ToolWindow.Open("PointerHighlight", () => new PointerHighlightTool(), onTop)),
     ];
 
     public static bool IsCommand(byte command) => command >= FirstCommand && command < FirstCommand + All.Length;
