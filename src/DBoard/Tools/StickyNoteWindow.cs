@@ -352,13 +352,28 @@ public sealed partial class StickyNoteWindow : Window
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
             bool markdown = string.Equals(Path.GetExtension(file.Path), ".md", StringComparison.OrdinalIgnoreCase);
-            string content = markdown ? ToMarkdown() : note.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n");
-            await File.WriteAllTextAsync(file.Path, content, new System.Text.UTF8Encoding(!markdown));
+            string plain = note.Text.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n").Replace("\uFFFC", "");
+            string marked = ToMarkdown();
+            await File.WriteAllTextAsync(file.Path, markdown ? marked : plain, new System.Text.UTF8Encoding(!markdown));
+            // Say what the file could not keep: formatting in a text file; pictures and text colors in Markdown.
+            bool pictures = note.Rtf.Contains("\\pict", StringComparison.Ordinal) || note.Text.Contains('\uFFFC');
+            bool colors = System.Text.RegularExpressions.Regex.IsMatch(note.Rtf, @"\\cf[1-9]");
+            string? left = markdown
+                ? pictures && colors ? "NoteSavedNoPicturesColors" : pictures ? "NoteSavedNoPictures" : colors ? "NoteSavedNoColors" : null
+                : marked.Replace("\r\n", "\n") != plain.Replace("\r\n", "\n") || pictures || colors ? "NoteSavedPlainOnly" : null;
+            if (left is not null) Tell(Texts.Get(left));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
             Notify(error.Message);
         }
+    }
+
+    /// <summary>An information box (not an error).</summary>
+    private void Tell(string message)
+    {
+        string title = Title;
+        _ = Task.Run(() => Native.MessageBoxW(0, message, title, 0x40 | 0x10000));
     }
 
     private void Notify(string message)

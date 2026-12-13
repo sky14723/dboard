@@ -652,5 +652,9 @@
   "WirelessMicReady": "Press the microphone to turn it on",
   "Compass": "Compass",
   "CompassRadius": "Radius (cm)",
-  "CompassHelp": "Drag the needle to move it and the ↔ knob to open or close it. Drag the pencil to draw a circle or an arc with the current pen."
+  "CompassHelp": "Drag the needle to move it and the ↔ knob to open or close it. Drag the pencil to draw a circle or an arc with the current pen.",
+  "NoteSavedPlainOnly": "Saved. A text file (.txt) keeps only the words: bold, italic, underline, bullets, text colors and pictures were left out. Save as Markdown (.md) to keep the formatting.",
+  "NoteSavedNoPictures": "Saved. The Markdown file (.md) keeps the formatting, but not the pictures.",
+  "NoteSavedNoColors": "Saved. The Markdown file (.md) keeps the formatting, but not the text colors.",
+  "NoteSavedNoPicturesColors": "Saved. The Markdown file (.md) keeps the formatting, but not the pictures or text colors."
 }
