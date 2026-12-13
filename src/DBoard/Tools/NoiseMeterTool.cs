@@ -21,8 +21,7 @@ internal sealed partial class NoiseMeterTool : ClassTool
 {
     private static readonly Color Green = Color.FromArgb(255, 72, 199, 116), Yellow = Color.FromArgb(255, 255, 196, 0), Red = Color.FromArgb(255, 235, 72, 47);
     private static readonly Color Off = Color.FromArgb(50, 255, 255, 255);
-    private static bool asking;
-
+    private static bool 
     private Microphone? microphone;
     private DispatcherQueueTimer? timer;
     private readonly Ellipse[] lights = new Ellipse[3];
@@ -37,31 +36,33 @@ internal sealed partial class NoiseMeterTool : ClassTool
     private DateTime loudSince = DateTime.MaxValue, lastWarning = DateTime.MinValue;
 
     public override string TitleKey => "NoiseMeter";
-    public override Windows.Foundation.Size DesignSize => new(520, 520);
+    public override Windows.Foundation.Size DesignSize => new(520, 580);
 
-    /// <summary>Opens the meter only when there is a microphone to listen to; otherwise a message box says so.</summary>
+    /// <summary>Opens the meter only when there is a microphone to listen to, and one the wireless microphone isn't using;
+    /// otherwise a message box says why.</summary>
     public static void Open(bool onTop)
     {
-        if (Microphone.Count() > 0)
-        {
-            ToolWindow.Open("NoiseMeter", () => new NoiseMeterTool(), onTop);
-            return;
-        }
-        ShowNoMicrophone();
+        var names = AudioDevices.Inputs();
+        if (names.Count == 0) { AudioDevices.Tell("NoiseMeter", "NoiseMeterNoMicrophone"); return; } // the box's title is not the meter window's
+        if (AudioDevices.FreeInput("NoiseMeter", "NoiseMeterDevice", names) < 0) { AudioDevices.Tell("NoiseMeter", "MicInUseByWireless"); return; }
+        ToolWindow.Open("NoiseMeter", () => new NoiseMeterTool(), onTop);
     }
 
-    private static void ShowNoMicrophone()
+    private ComboBox? devices;
+    private List<string> deviceNames = [];
+    private int device = -1;
+
+    /// <summary>Listens to <paramref name="index"/> (kept as the choice), or stops listening when it can't be opened.</summary>
+    private void Listen(int index)
     {
-        if (asking) return;
-        asking = true;
-        const uint Ok = 0x0, Warning = 0x30, Foreground = 0x10000, TopMost = 0x40000;
-        string title = Texts.Get("NoiseMeter"); // not the meter window's own title
-        // On a worker thread so the tray keeps answering while the box is open.
-        _ = Task.Run(() =>
-        {
-            try { Native.MessageBoxW(0, Texts.Get("NoiseMeterNoMicrophone"), title, Ok | Warning | Foreground | TopMost); }
-            finally { asking = false; }
-        });
+        microphone?.Dispose();
+        microphone = null;
+        AudioDevices.Release("NoiseMeter");
+        device = index;
+        if (index < 0) return;
+        AudioDevices.Claim("NoiseMeter", index);
+        AudioDevices.Choose("NoiseMeterDevice", deviceNames[index]);
+        microphone = Microphone.Start((uint)index);
     }
 
     public override FrameworkElement Build(ToolWindow window)
@@ -131,21 +132,57 @@ internal sealed partial class NoiseMeterTool : ClassTool
         root.Children.Add(controls);
         ShowWarnings();
 
-        microphone = Microphone.Start();
-        if (microphone is null)
+        // Which microphone: one the wireless microphone uses is shown but can't be picked.
+        deviceNames = AudioDevices.Inputs();
+        device = AudioDevices.FreeInput("NoiseMeter", "NoiseMeterDevice", deviceNames);
+        devices = MicPicker(deviceNames, device, AudioDevices.UsedByOther("NoiseMeter"), "MicUsedByWireless", "NoiseMeterDevice");
+        devices.SelectionChanged += (_, _) =>
         {
-            // Listed but it can't be opened (in use, or turned off in Windows privacy settings).
-            status.Text = Texts.Get("NoiseMeterCannotListen");
-            status.FontSize = 20;
-            status.TextWrapping = TextWrapping.Wrap;
-            status.TextAlignment = TextAlignment.Center;
-        }
+            if (devices.SelectedIndex < 0 || devices.SelectedIndex == device) return;
+            Listen(devices.SelectedIndex);
+            if (microphone is null) ShowCannotListen();
+            else if (status is not null) { status.FontSize = 34; status.TextWrapping = TextWrapping.NoWrap; }
+        };
+        var deviceRow = new Grid { ColumnSpacing = 10 };
+        deviceRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        deviceRow.ColumnDefinitions.Add(new ColumnDefinition());
+        deviceRow.Children.Add(new TextBlock { Text = Texts.Get("MicChoose"), Foreground = white, Opacity = .85, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(devices, 1);
+        deviceRow.Children.Add(devices);
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(deviceRow, 4);
+        root.Children.Add(deviceRow);
+
+        Listen(device);
+        if (microphone is null) ShowCannotListen();
         timer = window.Queue.CreateTimer();
         timer.Interval = TimeSpan.FromMilliseconds(50);
         timer.Tick += (_, _) => Tick();
         timer.Start();
         Show();
         return root;
+    }
+
+    /// <summary>Listed but it can't be opened (in use, or turned off in Windows privacy settings).</summary>
+    private void ShowCannotListen()
+    {
+        if (status is null) return;
+        status.Text = Texts.Get("NoiseMeterCannotListen");
+        status.FontSize = 20;
+        status.TextWrapping = TextWrapping.Wrap;
+        status.TextAlignment = TextAlignment.Center;
+    }
+
+    /// <summary>A list of the microphones, with the one another tool uses greyed out.</summary>
+    internal static ComboBox MicPicker(List<string> names, int selected, int taken, string takenKey, string id)
+    {
+        var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 200 };
+        for (int i = 0; i < names.Count; i++)
+            box.Items.Add(new ComboBoxItem { Content = i == taken ? $"{names[i]} ({Texts.Get(takenKey)})" : names[i], IsEnabled = i != taken });
+        box.SelectedIndex = selected;
+        AutomationProperties.SetAutomationId(box, id);
+        AutomationProperties.SetName(box, Texts.Get("MicChoose"));
+        return box;
     }
 
     private double Limit => limit?.Value ?? 65;
@@ -209,6 +246,7 @@ internal sealed partial class NoiseMeterTool : ClassTool
         timer?.Stop();
         microphone?.Dispose();
         microphone = null;
+        AudioDevices.Release("NoiseMeter");
     }
 
     [LibraryImport("user32.dll")]
@@ -229,14 +267,14 @@ internal sealed partial class NoiseMeterTool : ClassTool
             catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return 0; }
         }
 
-        public static Microphone? Start()
+        public static Microphone? Start(uint device)
         {
             var microphone = new Microphone();
             try
             {
                 var format = new WAVEFORMATEX { wFormatTag = 1, nChannels = 1, nSamplesPerSec = 16000, wBitsPerSample = 16, nBlockAlign = 2, nAvgBytesPerSec = 32000 };
                 nint opened;
-                if (waveInOpen(&opened, unchecked((uint)-1) /* WAVE_MAPPER */, &format, 0, 0, 0) != 0) return null;
+                if (waveInOpen(&opened, device, &format, 0, 0, 0) != 0) return null;
                 microphone.handle = opened;
                 for (int i = 0; i < Buffers; i++)
                 {

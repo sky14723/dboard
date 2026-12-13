@@ -767,6 +767,19 @@ try {
         if ([DBoardWindowProbe]::Find($tray.Id,$noiseNames) -ne [IntPtr]::Zero) { throw 'The noise meter opened without a microphone.' }
         'Noise meter: no microphone, a message instead of the meter.'
     }
+    # The wireless microphone: like the noise meter, a message when there is no microphone; with one, the window.
+    $micNames = Tool-Names 'WirelessMic'
+    Invoke-AppUi $tray.Id 'LauncherWirelessMic' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -ne [IntPtr]::Zero -or [DBoardWindowProbe]::Find($tray.Id,$micNames) -ne [IntPtr]::Zero } 'The wireless microphone neither opened nor said there is no microphone.'
+    if ([DBoardWindowProbe]::Find($tray.Id,$micNames) -ne [IntPtr]::Zero) {
+        Invoke-AppUi $tray.Id 'WirelessMicToggle' 'Read'
+        Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$micNames)) 'tool-wireless-mic'
+        Close-Tool $micNames
+    } else {
+        $null = [DBoardWindowProbe]::Answer([DBoardWindowProbe]::FindClass($tray.Id,'#32770'),2)
+        Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'#32770') -eq [IntPtr]::Zero } 'The wireless microphone message did not close.'
+        'Wireless microphone: no microphone, a message instead.'
+    }
     # Seats and groups from the class list (numbers when there are no names), kept apart where asked.
     $seatsNames = Tool-Names 'Seats'
     $classroomFile = Join-Path $env:LOCALAPPDATA 'DBoard/classroom.json'

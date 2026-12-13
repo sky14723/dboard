@@ -60,6 +60,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Magnifier"), true, () => ClassTools.Open("Magnifier")),
             (Texts.Get("QrCode"), true, QrWindow.Open),
             (Texts.Get("NoiseMeter"), true, () => ClassTools.Open("NoiseMeter")),
+            (Texts.Get(WirelessMicTool.IsOn ? "WirelessMicOff" : "WirelessMic"), true, () => { if (WirelessMicTool.IsOn) WirelessMicTool.TurnOff(); else ClassTools.Open("WirelessMic"); }),
             (Texts.Get("Seats"), true, () => ClassTools.Open("Seats")),
             (Texts.Get(PointerHighlight.IsOn ? "PointerHighlightOff" : "PointerHighlightOn"), true, PointerHighlight.Toggle),
             (Texts.Get("Vote"), true, () => ClassTools.Open("Vote")),

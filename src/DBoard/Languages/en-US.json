@@ -632,5 +632,22 @@
   "NoteAlignLeft": "Align left",
   "NoteAlignRight": "Align right",
   "NoteAlignJustify": "Justify",
-  "NoteOpenFile": "Open a note file"
+  "NoteOpenFile": "Open a note file",
+  "WirelessMic": "Wireless microphone",
+  "MicChoose": "Microphone",
+  "MicUsedByWireless": "used by the wireless microphone",
+  "MicUsedByNoiseMeter": "used by the noise meter",
+  "MicInUseByWireless": "The wireless microphone is using this computer's microphone. Turn it off or connect another microphone, then open the noise meter.",
+  "MicInUseByNoiseMeter": "The noise meter is using this computer's microphone. Close it or connect another microphone, then turn on the wireless microphone.",
+  "SpeakerDefault": "Windows default speaker",
+  "SpeakerChoose": "Speaker",
+  "WirelessMicVolume": "Volume",
+  "WirelessMicHint": "Pair a Bluetooth microphone in Windows' Bluetooth settings first. If the microphone won't open, turn on 'Let desktop apps access your microphone' in the microphone privacy settings. If it squeals (feedback), turn the volume down or move the microphone away from the speaker.",
+  "OpenBluetoothSettings": "Bluetooth settings",
+  "OpenMicPrivacy": "Microphone privacy",
+  "WirelessMicCannotStart": "The microphone or the speaker can't be opened. Another program may be using it, or microphone access may be off.",
+  "WirelessMicOn": "Turn on the wireless microphone",
+  "WirelessMicOff": "Turn off the wireless microphone",
+  "WirelessMicOnAir": "Playing through the speaker",
+  "WirelessMicReady": "Press the microphone to turn it on"
 }

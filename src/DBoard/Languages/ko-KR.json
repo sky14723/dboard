@@ -632,5 +632,22 @@
   "NoteAlignLeft": "왼쪽 정렬",
   "NoteAlignRight": "오른쪽 정렬",
   "NoteAlignJustify": "양쪽 정렬",
-  "NoteOpenFile": "메모 불러오기"
+  "NoteOpenFile": "메모 불러오기",
+  "WirelessMic": "무선 마이크",
+  "MicChoose": "마이크",
+  "MicUsedByWireless": "무선 마이크 사용 중",
+  "MicUsedByNoiseMeter": "소음측정기 사용 중",
+  "MicInUseByWireless": "무선 마이크가 이 컴퓨터의 마이크를 쓰고 있어요. 무선 마이크를 끄거나 마이크를 하나 더 연결한 뒤에 소음측정기를 열어 주세요.",
+  "MicInUseByNoiseMeter": "소음측정기가 이 컴퓨터의 마이크를 쓰고 있어요. 소음측정기를 닫거나 마이크를 하나 더 연결한 뒤에 무선 마이크를 켜 주세요.",
+  "SpeakerDefault": "Windows 기본 스피커",
+  "SpeakerChoose": "스피커",
+  "WirelessMicVolume": "볼륨",
+  "WirelessMicHint": "블루투스 마이크는 Windows 블루투스 설정에서 먼저 연결해 주세요. 마이크가 열리지 않으면 마이크 권한 설정에서 '데스크톱 앱이 마이크에 액세스하도록 허용'을 켜 주세요. 삐- 소리(하울링)가 나면 볼륨을 낮추거나 마이크를 스피커에서 멀리 두세요.",
+  "OpenBluetoothSettings": "블루투스 설정",
+  "OpenMicPrivacy": "마이크 권한 설정",
+  "WirelessMicCannotStart": "마이크나 스피커를 열 수 없어요. 다른 프로그램이 쓰고 있거나 마이크 권한이 꺼져 있을 수 있어요.",
+  "WirelessMicOn": "무선 마이크 켜기",
+  "WirelessMicOff": "무선 마이크 끄기",
+  "WirelessMicOnAir": "스피커로 나오고 있어요",
+  "WirelessMicReady": "마이크 버튼을 누르면 켜져요"
 }

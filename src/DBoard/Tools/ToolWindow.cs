@@ -321,6 +321,7 @@ internal static class ClassTools
         ("Shade", "\uE8A0", "Shade", ShadeWindow.Open),
         ("MathTools", "\uE8EF", "MathTools", onTop => ToolWindow.Open("MathTools", () => new MathTool(), onTop)),
         ("ClockLearn", "\uE916", "ClockLearn", onTop => ToolWindow.Open("ClockLearn", () => new AnalogClockTool(practice: true), onTop)),
+        ("WirelessMic", "\uE7F5", "WirelessMic", WirelessMicTool.Open),
     ];
 
     /// <summary>One clock window with three tabs: digital, analog, world time.</summary>
