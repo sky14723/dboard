@@ -30,7 +30,9 @@ internal sealed partial class DialTimerTool : ClassTool
     private TextBlock? time;
     private Button? start;
     private readonly List<Button> scaleButtons = [];
-    private readonly Button?[] pomodoroButtons = new Button?[2];
+    /// <summary>The pomodoro dial's sizes, in minutes: the whole circle is this long.</summary>
+    private static readonly int[] PomodoroSizes = [5, 10, 20, 40, 45, 50, 60, 90, 120];
+    private readonly Dictionary<int, Button> pomodoroButtons = [];
     private Grid? pomodoroScales;
     private ToggleButton? warnToggle, endToggle;
     private DispatcherQueueTimer? tick;
@@ -52,6 +54,8 @@ internal sealed partial class DialTimerTool : ClassTool
     public override FrameworkElement Build(ToolWindow window)
     {
         style = Math.Clamp(ToolSettings.Int("DialStyle", 4), 0, 6);
+        // The old 20-minute look (1) is now the pomodoro dial at 20 minutes.
+        if (style == 1) { style = 0; ToolSettings.Set("PomodoroMinutes", 20); }
         var white = new SolidColorBrush(Colors.White);
         var root = new Grid { Padding = new Thickness(12, 0, 12, 12), ColumnSpacing = 16 };
         root.ColumnDefinitions.Add(new ColumnDefinition());
@@ -102,7 +106,7 @@ internal sealed partial class DialTimerTool : ClassTool
         {
             var (label, value) = looks[i];
             var button = ToolWindow.CardButton(label, value == 0 ? "DialTimerPomodoro" : "DialTimerStyle" + value,
-                () => SetStyle(value == 0 ? Math.Clamp(ToolSettings.Int("PomodoroScale", 0), 0, 1) : value), 14);
+                () => SetStyle(value), 14);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             // Long names ("아날로그 시계") fit on two short lines instead of being cut off.
             button.Padding = new Thickness(4, 6, 4, 6);
@@ -114,18 +118,23 @@ internal sealed partial class DialTimerTool : ClassTool
             scales.Children.Add(button);
         }
         side.Children.Add(scales);
-        pomodoroScales = new Grid { ColumnSpacing = 6 };
-        pomodoroScales.ColumnDefinitions.Add(new ColumnDefinition());
-        pomodoroScales.ColumnDefinitions.Add(new ColumnDefinition());
-        foreach (int minutes in new[] { 60, 20 })
+        // The pomodoro dial's size, in a box of its own under the looks.
+        pomodoroScales = new Grid { ColumnSpacing = 6, RowSpacing = 6 };
+        for (int c = 0; c < 3; c++) pomodoroScales.ColumnDefinitions.Add(new ColumnDefinition());
+        pomodoroScales.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int r = 0; r < (PomodoroSizes.Length + 2) / 3; r++) pomodoroScales.RowDefinitions.Add(new RowDefinition());
+        pomodoroScales.Children.Add(new TextBlock { Text = Texts.Get("PomodoroSize"), Foreground = white, Opacity = .8, Margin = new Thickness(0, 4, 0, 0) });
+        Grid.SetColumnSpan(pomodoroScales.Children[0] as FrameworkElement, 3);
+        for (int i = 0; i < PomodoroSizes.Length; i++)
         {
-            int value = minutes == 60 ? 0 : 1;
-            var button = ToolWindow.CardButton(Texts.Format("DialTimerScale", minutes), "DialTimerStyle" + value, () => SetStyle(value), 14);
+            int minutes = PomodoroSizes[i];
+            var button = ToolWindow.CardButton(Texts.Format("TimerMinutes", minutes), "DialTimerScale" + minutes, () => SetPomodoro(minutes), 14);
             button.HorizontalAlignment = HorizontalAlignment.Stretch;
             button.MinHeight = 36;
             button.Padding = new Thickness(4, 4, 4, 4);
-            Grid.SetColumn(button, value);
-            pomodoroButtons[value] = button;
+            Grid.SetColumn(button, i % 3);
+            Grid.SetRow(button, 1 + i / 3);
+            pomodoroButtons[minutes] = button;
             pomodoroScales.Children.Add(button);
         }
         side.Children.Add(pomodoroScales);
@@ -192,20 +201,38 @@ internal sealed partial class DialTimerTool : ClassTool
     }
 
     private TimeSpan Max => TimeSpan.FromMinutes(dialMinutes);
+    /// <summary>The longest time to set: the pomodoro dial's size, else two hours.</summary>
+    private TimeSpan Limit => style == 0 ? Max : TimeSpan.FromMinutes(120);
+
+    private static int PomodoroMinutes
+    {
+        get
+        {
+            // Earlier versions kept 0 (60-minute) or 1 (20-minute) dial.
+            int saved = ToolSettings.Int("PomodoroMinutes", ToolSettings.Int("PomodoroScale", 0) == 1 ? 20 : 60);
+            return PomodoroSizes.Contains(saved) ? saved : 60;
+        }
+        set => ToolSettings.Set("PomodoroMinutes", value);
+    }
+
+    private void SetPomodoro(int minutes)
+    {
+        PomodoroMinutes = minutes;
+        SetStyle(0);
+    }
     private TimeSpan Current() => endsAt is { } end ? end - DateTime.UtcNow : remaining;
 
     private void SetStyle(int value)
     {
+        if (value == 1) { PomodoroMinutes = 20; value = 0; }
         style = value;
-        dialMinutes = value == 1 ? 20 : 60;
+        bool pomodoro = value == 0;
+        dialMinutes = pomodoro ? PomodoroMinutes : 60;
         ToolSettings.Set("DialStyle", value);
-        if (value is 0 or 1) ToolSettings.Set("PomodoroScale", value);
         var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
-        bool pomodoro = value is 0 or 1;
         for (int i = 0; i < scaleButtons.Count; i++)
-            if (scaleButtons[i] is { } button) button.Style = i == value || (i == 0 && pomodoro) ? accent : null;
-        for (int i = 0; i < 2; i++)
-            if (pomodoroButtons[i] is { } button) button.Style = i == value ? accent : null;
+            if (scaleButtons[i] is { } button) button.Style = i == value ? accent : null;
+        foreach (var (minutes, button) in pomodoroButtons) button.Style = minutes == dialMinutes ? accent : null;
         if (pomodoroScales is not null) pomodoroScales.Visibility = pomodoro ? Visibility.Visible : Visibility.Collapsed;
 
         // What each look shows, all in one place: the dial (Win2D), the LED/flip face, the plain time.
@@ -226,7 +253,7 @@ internal sealed partial class DialTimerTool : ClassTool
             time.VerticalAlignment = big ? VerticalAlignment.Center : VerticalAlignment.Top;
         }
         if (dial is not null) AutomationProperties.SetName(dial, Texts.Get(value == 3 ? "DialTimerHourglass" : "DialTimerHint"));
-        if (Current() > Max) SetTime(Max, true);
+        if (Current() > Limit) SetTime(Limit, true);
         Show(); // a new face is empty until it is shown the time
         dial?.Invalidate();
     }
@@ -235,8 +262,13 @@ internal sealed partial class DialTimerTool : ClassTool
     private void SetTime(TimeSpan value, bool fresh)
     {
         if (value < TimeSpan.Zero) value = TimeSpan.Zero;
-        if (value > TimeSpan.FromMinutes(60)) value = TimeSpan.FromMinutes(60);
-        if (value > Max) SetStyle(0);
+        if (value > TimeSpan.FromMinutes(120)) value = TimeSpan.FromMinutes(120);
+        if (style == 0 && value > Max)
+        {
+            // Longer than the pomodoro dial: the smallest dial it fits on.
+            PomodoroMinutes = PomodoroSizes.First(m => TimeSpan.FromMinutes(m) >= value);
+            SetStyle(0);
+        }
         remaining = value;
         if (fresh || endsAt is null) set = value;
         if (endsAt is not null) endsAt = DateTime.UtcNow + value;
@@ -253,7 +285,7 @@ internal sealed partial class DialTimerTool : ClassTool
         double angle = Math.Atan2(point.X - center.X, -(point.Y - center.Y)) * 180 / Math.PI;
         if (angle < 0) angle += 360;
         double minutes = angle / 360 * dialMinutes;
-        double step = dialMinutes == 20 ? .25 : 1;
+        double step = dialMinutes <= 20 ? .25 : 1;
         minutes = Math.Round(minutes / step) * step;
         // Near the top coming from the right means 0, not the full dial.
         if (minutes >= dialMinutes - step / 2 && Current() < Max / 2) minutes = 0;
@@ -376,7 +408,11 @@ internal sealed partial class DialTimerTool : ClassTool
             }
         }
         // Ticks and numbers.
-        int ticks = dialMinutes == 60 ? 60 : 80, majorEvery = dialMinutes == 60 ? 5 : 4;
+        // A tick every quarter, half, one or two minutes; numbers every 1, 5 or 10 minutes, as the dial is long.
+        int dialLength = clock ? 60 : dialMinutes;
+        double tickMinutes = dialLength switch { 5 or 20 => .25, 10 => .5, <= 60 => 1, _ => 2 };
+        int labelMinutes = dialLength switch { <= 20 => 1, <= 60 => 5, _ => 10 };
+        int ticks = (int)Math.Round(dialLength / tickMinutes), majorEvery = (int)Math.Round(labelMinutes / tickMinutes);
         using var format = new CanvasTextFormat
         {
             FontSize = radius * .13f, FontWeight = FontWeights.Bold,
@@ -391,7 +427,7 @@ internal sealed partial class DialTimerTool : ClassTool
             drawing.DrawLine(At(center, outer, degrees), At(center, inner, degrees), Ink, major ? Math.Max(3, radius * .018f) : Math.Max(1.5f, radius * .008f));
             if (major)
             {
-                int label = clock ? (i == 0 ? 12 : i / 5) : dialMinutes == 60 ? i : i / 4;
+                int label = clock ? (i == 0 ? 12 : i / 5) : (int)Math.Round(i * tickMinutes);
                 drawing.DrawText(label.ToString(System.Globalization.CultureInfo.InvariantCulture), At(center, clock ? radius * .76f : radius * .89f, degrees), Ink, format);
             }
         }

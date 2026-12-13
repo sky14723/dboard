@@ -859,7 +859,9 @@ try {
     Invoke-AppUi $tray.Id 'LauncherTimer' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$dialNames) -ne [IntPtr]::Zero } 'The dial timer did not open.'
     Invoke-AppUi $tray.Id 'DialTimerPomodoro' 'Invoke'
-    Invoke-AppUi $tray.Id 'DialTimerStyle0' 'Invoke'
+    Invoke-AppUi $tray.Id 'DialTimerScale5' 'Invoke'
+    Invoke-AppUi $tray.Id 'DialTimerScale120' 'Invoke'
+    Invoke-AppUi $tray.Id 'DialTimerScale60' 'Invoke'
     Invoke-AppUi $tray.Id 'DialTimerPreset3' 'Invoke'
     $dialTime = Invoke-AppUi $tray.Id 'DialTimerTime' 'Read'
     $dialTime

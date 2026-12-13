@@ -400,7 +400,7 @@
   "DialTimerHint": "바늘(빨간 부분)을 끌어서 시간을 맞춰요",
   "DialTimerStart": "시작",
   "DialTimerPause": "일시정지",
-  "DialTimerReset": "다시 맞추기",
+  "DialTimerReset": "초기화",
   "DialTimerScale": "{0}분 판",
   "DialTimerAdjust": "시간 늘리기·줄이기 (실행 중에도 돼요)",
   "DialTimerWarn": "10초 전 알림",
@@ -429,7 +429,7 @@
   "NoteBlue": "파랑",
   "NoteGray": "회색",
   "NoteCharcoal": "진회색",
-  "TimerQuick": "빠른 시간 맞추기",
+  "TimerQuick": "퀵 설정",
   "AnalogClock": "아날로그 시계",
   "AnalogClockSeconds": "초침",
   "AnalogClockLearn": "시계 공부",
@@ -467,7 +467,7 @@
   "TimerLook": "모양 선택",
   "TimerLookClock": "아날로그 시계",
   "TimerLookDigital": "디지털 시계",
-  "TimerLookPomodoro": "뽀모도로 타이머",
+  "TimerLookPomodoro": "뽀모도로",
   "Clock12": "12시간제",
   "Clock24": "24시간제",
   "ClockLookPlain": "기본",
@@ -619,5 +619,6 @@
   "NoteLime": "연두",
   "NoteMint": "민트",
   "NoteBeige": "베이지",
-  "NoteNavy": "남색"
+  "NoteNavy": "남색",
+  "PomodoroSize": "뽀모도로 판 크기 (한 바퀴)"
 }

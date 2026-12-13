@@ -429,7 +429,7 @@
   "NoteBlue": "Blue",
   "NoteGray": "Gray",
   "NoteCharcoal": "Charcoal",
-  "TimerQuick": "Quick times",
+  "TimerQuick": "Quick set",
   "AnalogClock": "Analog clock",
   "AnalogClockSeconds": "Second hand",
   "AnalogClockLearn": "Clock practice",
@@ -467,7 +467,7 @@
   "TimerLook": "Look",
   "TimerLookClock": "Analog clock",
   "TimerLookDigital": "Digital clock",
-  "TimerLookPomodoro": "Pomodoro timer",
+  "TimerLookPomodoro": "Pomodoro",
   "Clock12": "12-hour",
   "Clock24": "24-hour",
   "ClockLookPlain": "Numbers",
@@ -619,5 +619,6 @@
   "NoteLime": "Lime",
   "NoteMint": "Mint",
   "NoteBeige": "Beige",
-  "NoteNavy": "Navy"
+  "NoteNavy": "Navy",
+  "PomodoroSize": "Pomodoro dial (one full turn)"
 }
