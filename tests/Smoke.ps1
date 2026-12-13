@@ -501,6 +501,7 @@ try {
     Invoke-AppUi $tray.Id 'SettingsTheme'
     Invoke-AppUi $tray.Id 'LauncherPenButton'
     Invoke-AppUi $tray.Id 'SettingsPenOnTop'
+    Invoke-AppUi $tray.Id 'SettingsCameraSendOpensBoard'
     # Start with Windows: a Run entry for this user, taken away again when unchecked.
     $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
     Invoke-AppUi $tray.Id 'SettingsAutoStart' 'Invoke'

@@ -589,5 +589,10 @@
   "MathHundreds": "Hundreds",
   "MathTens": "Tens",
   "MathOnes": "Ones",
-  "MathRegroup": "Regroup tens"
+  "MathRegroup": "Regroup tens",
+  "CameraOptions": "Camera settings",
+  "CameraSendOpensBoard": "Open the board after sending from the document camera",
+  "SentToBoard": "Sent. The picture is on the board when you open it.",
+  "SentToBoardOpen": "Sent to the board.",
+  "SwitchCamera": "Switch camera"
 }

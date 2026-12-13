@@ -32,23 +32,60 @@ public sealed partial class MainWindow
     private CancellationTokenSource? cameraCancellation;
     private Task? cameraTask;
     private string? cameraFormatKey;
+    private AppBarButton? switchButton;
+
+    private bool CameraRunning => cameraTask is { IsCompleted: false };
+
+    /// <summary>After "send to board": open the board (with the camera small beside it), or stay on the camera.
+    /// Kept for every DBoard window (the settings window shows it too).</summary>
+    internal static bool SendOpensBoard
+    {
+        get => ToolSettings.Int("CameraSendOpensBoard", 1) != 0;
+        set => ToolSettings.Set("CameraSendOpensBoard", value ? 1 : 0);
+    }
+
+    private static ComboBox OptionPicker(string key, string id)
+    {
+        var picker = new ComboBox { Header = Texts.Get(key), PlaceholderText = Texts.Get(key), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(picker, Texts.Get(key));
+        AutomationProperties.SetAutomationId(picker, id);
+        return picker;
+    }
 
     private void BuildCamera()
     {
         cameraFormatKey = ReadCameraPreference("Format");
-        cameraPicker = AddPicker("ConnectedCameras", Array.Empty<UsbCamera>(), -1, picker =>
+        // Which camera and how sharp: set once, so they live in the camera settings, not on the bar.
+        // The bar keeps a "switch camera" button when more than one is plugged in.
+        cameraPicker = OptionPicker("ConnectedCameras", "CameraPicker");
+        cameraPicker.SelectionChanged += (_, _) =>
         {
-            if (!updatingCameraPicker && picker.SelectedItem is UsbCamera device) StartCamera(device);
-        }, 220);
-        formatPicker = AddPicker("Resolution", Array.Empty<CameraFormat>(), -1, picker =>
+            if (ready && !updatingCameraPicker && cameraPicker.SelectedItem is UsbCamera device) StartCamera(device);
+        };
+        formatPicker = OptionPicker("Resolution", "CameraResolution");
+        formatPicker.SelectionChanged += (_, _) =>
         {
-            if (updatingFormatPicker || picker.SelectedItem is not CameraFormat format || cameraPicker.SelectedItem is not UsbCamera device) return;
+            if (!ready || updatingFormatPicker || formatPicker.SelectedItem is not CameraFormat format || cameraPicker.SelectedItem is not UsbCamera device) return;
             cameraFormatKey = format.Key;
             WriteCameraPreference("Format", format.Key);
             StartCamera(device);
-        }, 190);
-        AutomationProperties.SetAutomationId(formatPicker, "CameraResolution");
-        AddButton("Reconnect", "", () => _ = RefreshCamerasAsync(true));
+        };
+        var reconnect = new Button { Content = Texts.Get("Reconnect"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(reconnect, "CameraReconnect");
+        reconnect.Click += (_, _) => _ = RefreshCamerasAsync(true);
+        var opensBoard = new CheckBox { Content = Texts.Get("CameraSendOpensBoard"), IsChecked = SendOpensBoard };
+        AutomationProperties.SetAutomationId(opensBoard, "CameraSendOpensBoard");
+        opensBoard.Checked += (_, _) => SendOpensBoard = true;
+        opensBoard.Unchecked += (_, _) => SendOpensBoard = false;
+        var optionsButton = AddButton("CameraOptions", "\uE713", () => { });
+        AutomationProperties.SetAutomationId(optionsButton, "CameraOptions");
+        var optionsFlyout = new Flyout { ShouldConstrainToRootBounds = false };
+        optionsFlyout.Opening += (_, _) => opensBoard.IsChecked = SendOpensBoard;
+        optionsFlyout.Content = new StackPanel { Spacing = 12, Width = 300, Children = { cameraPicker, formatPicker, reconnect, opensBoard } };
+        optionsButton.Flyout = optionsFlyout;
+        switchButton = AddButton("SwitchCamera", "\uE89E", SwitchCamera);
+        AutomationProperties.SetAutomationId(switchButton, "CameraSwitch");
+        switchButton.Visibility = Visibility.Collapsed;
         zoomOut = AddButton("ZoomOut", "", () => ChangeZoom(-1));
         zoomLabel = new TextBlock { Text = "100%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 8, 0) };
         Toolbar.PrimaryCommands.Add(Centered(zoomLabel));
@@ -258,6 +295,7 @@ public sealed partial class MainWindow
                     cameraPicker.ItemsSource = cameras;
                     cameraPicker.SelectedItem = cameras.FirstOrDefault(d => d.Path == previous?.Path) ?? cameras.FirstOrDefault();
                     cameraPicker.IsEnabled = cameras.Length > 0;
+                    if (switchButton is not null) switchButton.Visibility = cameras.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
                 }
                 finally
                 {
@@ -450,7 +488,16 @@ public sealed partial class MainWindow
         try
         {
             await BoardInbox.SendAsync(image);
-            if (!await TrayCommands.SendAsync(BoardMode.Touch)) await ShowErrorAsync(Texts.Get("CannotContactTray"));
+            // Beside the board already, or asked to stay here: the board picks the picture up by itself
+            // (now if it is open, else when it opens).
+            if (cameraCompact || !SendOpensBoard)
+            {
+                cameraStatus!.Text = Texts.Get(cameraCompact ? "SentToBoardOpen" : "SentToBoard");
+                return;
+            }
+            // The board opens, and the camera stays in sight as the small window beside it (it used to vanish).
+            if (!await TrayCommands.SendAsync(BoardMode.Touch)) { await ShowErrorAsync(Texts.Get("CannotContactTray")); return; }
+            await TrayCommands.SendAsync(TrayCommands.CameraBeside);
         }
         catch (Exception error)
         {

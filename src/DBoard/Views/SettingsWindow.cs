@@ -38,7 +38,7 @@ internal sealed partial class SettingsWindow : Window
         if (File.Exists(AppInfo.IconPath)) AppWindow.SetIcon(AppInfo.IconPath);
         Appearance.UseMica(this);
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) is var dpi and > 0 ? dpi / 96.0 : 1;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(520 * scale), (int)(640 * scale)));
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(520 * scale), (int)(700 * scale)));
         DisplayPlacement.CenterOnTarget(AppWindow);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
@@ -117,6 +117,12 @@ internal sealed partial class SettingsWindow : Window
         panel.Children.Add(startHidden);
         panel.Children.Add(startDDays);
         panel.Children.Add(startNotes);
+
+        var sendOpens = new CheckBox { Content = Texts.Get("CameraSendOpensBoard"), IsChecked = MainWindow.SendOpensBoard };
+        AutomationProperties.SetAutomationId(sendOpens, "SettingsCameraSendOpensBoard");
+        sendOpens.Checked += (_, _) => MainWindow.SendOpensBoard = true;
+        sendOpens.Unchecked += (_, _) => MainWindow.SendOpensBoard = false;
+        panel.Children.Add(sendOpens);
 
         var update = new Button { Content = Texts.Get("CheckUpdates") };
         AutomationProperties.SetAutomationId(update, "SettingsUpdate");

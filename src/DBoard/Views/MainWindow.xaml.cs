@@ -210,7 +210,12 @@ public sealed partial class MainWindow : Window
         }
         // The digital board opens on the background it was last used with (transparent included).
         else if (mode == BoardMode.Touch && !revealed && !boardPresentationInitialized) boardBackgroundMode = SavedBoardBackground();
-        if (revealed) return true;
+        if (revealed)
+        {
+            // Shown already, but the camera may have been stopped meanwhile: bring it back rather than a black picture.
+            if (mode == BoardMode.Camera && !CameraRunning) StartCameraMode();
+            return true;
+        }
         Appearance.ApplyCurrent(this);
         if (!windowPlaced) { windowPlaced = true; PlaceWindow(); }
         AppWindow.Show();

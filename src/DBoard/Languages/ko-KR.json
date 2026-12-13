@@ -589,5 +589,10 @@
   "MathHundreds": "백",
   "MathTens": "십",
   "MathOnes": "일",
-  "MathRegroup": "10개씩 묶기"
+  "MathRegroup": "10개씩 묶기",
+  "CameraOptions": "카메라 설정",
+  "CameraSendOpensBoard": "실물화상기에서 판서로 보낸 뒤 판서 바로 열기",
+  "SentToBoard": "판서로 보냈어요. 판서를 열면 그림이 붙어 있어요.",
+  "SentToBoardOpen": "판서로 보냈어요.",
+  "SwitchCamera": "카메라 전환"
 }
