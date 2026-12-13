@@ -389,6 +389,22 @@ public sealed partial class StickyNoteWindow
 
     private static readonly Regex InlineMarkdown = new(@"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|<u>(.+?)</u>|(?<![\w*])\*([^*]+?)\*(?!\*)|(?<![\w_])_([^_]+?)_(?![\w_])");
 
+    /// <summary>Text with inline marks, into <paramref name="plain"/>: marks inside marks too ("*&lt;u&gt;word&lt;/u&gt;*" italic and underlined).</summary>
+    private static void Inline(string text, System.Text.StringBuilder plain, List<(int Start, int Length, int Kind)> runs)
+    {
+        int at = 0;
+        foreach (Match match in InlineMarkdown.Matches(text))
+        {
+            plain.Append(text, at, match.Index - at);
+            int group = Enumerable.Range(1, 6).First(g => match.Groups[g].Success);
+            int start = plain.Length;
+            Inline(match.Groups[group].Value, plain, runs);
+            runs.Add((start, plain.Length - start, group switch { 1 or 2 => 0, 3 => 2, 4 => 3, _ => 1 }));
+            at = match.Index + match.Length;
+        }
+        plain.Append(text, at, text.Length - at);
+    }
+
     /// <summary>Puts the file's text in the box; Markdown marks become the formatting they stand for.</summary>
     private void Fill(string content, bool markdown)
     {
@@ -409,17 +425,7 @@ public sealed partial class StickyNoteWindow
                     paragraphs.Add((lineStart, mark.StartsWith('#') ? mark : mark == ">" ? ">" : char.IsDigit(mark[0]) ? "1" : "-"));
                     line = line[head.Length..];
                 }
-                int at = 0;
-                foreach (Match match in InlineMarkdown.Matches(line))
-                {
-                    plain.Append(line, at, match.Index - at);
-                    int group = Enumerable.Range(1, 6).First(g => match.Groups[g].Success);
-                    string inner = match.Groups[group].Value;
-                    runs.Add((plain.Length, inner.Length, group switch { 1 or 2 => 0, 3 => 2, 4 => 3, _ => 1 }));
-                    plain.Append(inner);
-                    at = match.Index + match.Length;
-                }
-                plain.Append(line, at, line.Length - at);
+                Inline(line, plain, runs);
             }
             else plain.Append(line);
             plain.Append('\r');
