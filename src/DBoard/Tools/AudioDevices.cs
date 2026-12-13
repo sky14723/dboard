@@ -6,41 +6,28 @@ namespace DBoard;
 /// The computer's microphones and speakers by name (waveIn / waveOut, as Windows lists them: a paired Bluetooth
 /// headset or a wireless microphone's receiver shows up here too), and the choice kept for each tool by name.
 /// </summary>
-internal static unsafe partial class AudioDevices
+internal static class AudioDevices
 {
     public const uint Default = 0xFFFFFFFF; // WAVE_MAPPER: the device chosen in Windows
 
+    private static List<(string Name, string Id)> inputs = [], outputs = [];
+
+    /// <summary>The working microphones, by name (the list <see cref="InputId"/> answers for).</summary>
     public static List<string> Inputs()
     {
-        var names = new List<string>();
-        try
-        {
-            uint count = waveInGetNumDevs();
-            for (uint i = 0; i < count; i++)
-            {
-                WAVEINCAPSW caps;
-                names.Add(waveInGetDevCapsW(i, &caps, (uint)sizeof(WAVEINCAPSW)) == 0 ? new string(caps.szPname) : $"#{i + 1}");
-            }
-        }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }
-        return names;
+        inputs = Wasapi.Devices(capture: true);
+        return inputs.Select(d => d.Name).ToList();
     }
 
     public static List<string> Outputs()
     {
-        var names = new List<string>();
-        try
-        {
-            uint count = waveOutGetNumDevs();
-            for (uint i = 0; i < count; i++)
-            {
-                WAVEOUTCAPSW caps;
-                names.Add(waveOutGetDevCapsW(i, &caps, (uint)sizeof(WAVEOUTCAPSW)) == 0 ? new string(caps.szPname) : $"#{i + 1}");
-            }
-        }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }
-        return names;
+        outputs = Wasapi.Devices(capture: false);
+        return outputs.Select(d => d.Name).ToList();
     }
+
+    public static string? InputId(int index) => index >= 0 && index < inputs.Count ? inputs[index].Id : null;
+
+    public static string? OutputId(int index) => index >= 0 && index < outputs.Count ? outputs[index].Id : null;
 
     /// <summary>The device kept under <paramref name="setting"/>, by name; <see cref="Default"/> when none is kept or it is gone.</summary>
     public static uint Chosen(string setting, List<string> names)
@@ -102,47 +89,17 @@ internal static unsafe partial class AudioDevices
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:" + page) { UseShellExecute = true }); }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WAVEINCAPSW
-    {
-        public ushort wMid, wPid;
-        public uint vDriverVersion;
-        public fixed char szPname[32];
-        public uint dwFormats;
-        public ushort wChannels, wReserved1;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WAVEOUTCAPSW
-    {
-        public ushort wMid, wPid;
-        public uint vDriverVersion;
-        public fixed char szPname[32];
-        public uint dwFormats;
-        public ushort wChannels, wReserved1;
-        public uint dwSupport;
-    }
-
-    [LibraryImport("winmm.dll")] private static partial uint waveInGetNumDevs();
-    [LibraryImport("winmm.dll")] private static partial uint waveOutGetNumDevs();
-    [LibraryImport("winmm.dll")] private static partial uint waveInGetDevCapsW(nuint device, WAVEINCAPSW* caps, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutGetDevCapsW(nuint device, WAVEOUTCAPSW* caps, uint size);
 }
 
 /// <summary>
 /// The wireless microphone: what a microphone hears, played at once through a speaker (the board's or the TV's),
-/// louder or softer. 48 kHz mono in 10 ms pieces on a thread of its own; when the speaker falls behind,
-/// pieces are dropped rather than let the delay grow.
+/// louder or softer, through Windows' low-delay audio (WASAPI). On a thread of its own; when the speaker has more
+/// than a few milliseconds waiting, the oldest sound is dropped so the delay never grows.
 /// </summary>
-internal sealed unsafe partial class MicRelay : IDisposable
+internal sealed class MicRelay : IDisposable
 {
-    private const int Rate = 48000, Samples = 480, InBuffers = 6, OutBuffers = 10, MostQueued = 5;
-    private const uint WHDR_DONE = 1;
-
-    private nint input, output;
-    private readonly WAVEHDR*[] ins = new WAVEHDR*[InBuffers], outs = new WAVEHDR*[OutBuffers];
-    private readonly bool[] outUsed = new bool[OutBuffers];
+    /// <summary>Most sound kept waiting for the speaker: 15 ms.</summary>
+    private const int MostQueued = Wasapi.Rate * 15 / 1000;
     private Thread? thread;
     private volatile bool running;
 
@@ -151,156 +108,77 @@ internal sealed unsafe partial class MicRelay : IDisposable
     /// <summary>0 to 100, for the level bar.</summary>
     public double Level { get; private set; }
 
-    public static MicRelay? Start(uint inDevice, uint outDevice, double gain)
+    /// <summary>Starts relaying from microphone <paramref name="inId"/> to speaker <paramref name="outId"/> (null: Windows' default);
+    /// null when either can't be opened.</summary>
+    public static MicRelay? Start(string? inId, string? outId, double gain)
     {
         var relay = new MicRelay { Gain = gain };
-        try
+        var ready = new ManualResetEventSlim(); // not disposed: the thread sets it again when it ends
+        bool started = false;
+        relay.running = true;
+        relay.thread = new Thread(() =>
         {
-            var format = new WAVEFORMATEX { wFormatTag = 1, nChannels = 1, nSamplesPerSec = Rate, wBitsPerSample = 16, nBlockAlign = 2, nAvgBytesPerSec = Rate * 2 };
-            nint opened;
-            if (waveInOpen(&opened, inDevice, &format, 0, 0, 0) != 0) return null;
-            relay.input = opened;
-            if (waveOutOpen(&opened, outDevice, &format, 0, 0, 0) != 0) { relay.Dispose(); return null; }
-            relay.output = opened;
-            for (int i = 0; i < InBuffers; i++)
+            AudioStream? input = null, output = null;
+            try
             {
-                relay.ins[i] = NewHeader();
-                if (waveInPrepareHeader(relay.input, relay.ins[i], (uint)sizeof(WAVEHDR)) != 0 || waveInAddBuffer(relay.input, relay.ins[i], (uint)sizeof(WAVEHDR)) != 0) { relay.Dispose(); return null; }
+                input = Wasapi.Open(inId, capture: true, bufferMs: 20);
+                output = Wasapi.Open(outId, capture: false, bufferMs: 30);
+                started = input is not null && output is not null && input.Start() && output.Start();
+                ready.Set();
+                if (started) relay.Run(input!, output!);
             }
-            for (int i = 0; i < OutBuffers; i++)
+            finally
             {
-                relay.outs[i] = NewHeader();
-                if (waveOutPrepareHeader(relay.output, relay.outs[i], (uint)sizeof(WAVEHDR)) != 0) { relay.Dispose(); return null; }
+                ready.Set();
+                input?.Dispose();
+                output?.Dispose();
             }
-            if (waveInStart(relay.input) != 0) { relay.Dispose(); return null; }
-            relay.running = true;
-            relay.thread = new Thread(relay.Run) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "Wireless microphone" };
-            relay.thread.Start();
-            return relay;
-        }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
-        {
-            relay.Dispose();
-            return null;
-        }
+        }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "Wireless microphone" };
+        relay.thread.Start();
+        ready.Wait(TimeSpan.FromSeconds(4));
+        if (started) return relay;
+        relay.Dispose();
+        return null;
     }
 
-    private static WAVEHDR* NewHeader()
-    {
-        var header = (WAVEHDR*)NativeMemory.AllocZeroed((nuint)sizeof(WAVEHDR));
-        header->lpData = (nint)NativeMemory.AllocZeroed(Samples * 2);
-        header->dwBufferLength = Samples * 2;
-        return header;
-    }
-
-    private void Run()
+    private void Run(AudioStream input, AudioStream output)
     {
         timeBeginPeriod(1);
         try
         {
-            int next = 0;
+            var heard = new List<short>(4800);
+            var louder = new short[Wasapi.Rate];
             while (running)
             {
-                bool any = false;
-                for (int i = 0; i < InBuffers; i++)
+                heard.Clear();
+                input.ReadAll(heard);
+                if (heard.Count == 0) { Thread.Sleep(1); continue; }
+                double gain = Gain, sum = 0;
+                int count = Math.Min(heard.Count, louder.Length);
+                for (int i = 0; i < count; i++)
                 {
-                    var header = ins[i];
-                    if ((header->dwFlags & WHDR_DONE) == 0) continue;
-                    any = true;
-                    int count = (int)header->dwBytesRecorded / 2;
-                    if (count > 0) Relay(new ReadOnlySpan<short>((void*)header->lpData, count), ref next);
-                    header->dwFlags &= ~WHDR_DONE;
-                    header->dwBytesRecorded = 0;
-                    if (running) waveInAddBuffer(input, header, (uint)sizeof(WAVEHDR));
+                    double value = heard[i] * gain;
+                    sum += value * value;
+                    louder[i] = (short)Math.Clamp(value, short.MinValue, short.MaxValue);
                 }
-                if (!any) Thread.Sleep(1);
+                Level = Math.Clamp((20 * Math.Log10(Math.Max(Math.Sqrt(sum / count) / 32768, 1e-6)) + 60) / 60 * 100, 0, 100);
+                // Only what fits under the most we let wait: the newest sound, the rest dropped.
+                int room = MostQueued - output.Queued;
+                if (room <= 0) continue;
+                int take = Math.Min(room, count);
+                output.Write(new ReadOnlySpan<short>(louder, count - take, take));
             }
         }
         finally { timeEndPeriod(1); }
     }
 
-    private void Relay(ReadOnlySpan<short> samples, ref int next)
-    {
-        int queued = 0;
-        for (int i = 0; i < OutBuffers; i++)
-            if (outUsed[i] && (outs[i]->dwFlags & WHDR_DONE) == 0) queued++;
-        double gain = Gain, sum = 0;
-        foreach (short sample in samples) sum += (double)sample * sample;
-        double rms = Math.Sqrt(sum / samples.Length) * gain / 32768;
-        Level = Math.Clamp((20 * Math.Log10(Math.Max(rms, 1e-6)) + 60) / 60 * 100, 0, 100);
-        if (queued >= MostQueued) return; // the speaker is behind: drop this piece, keep the delay short
-        var header = outs[next];
-        if (outUsed[next] && (header->dwFlags & WHDR_DONE) == 0) return;
-        var target = new Span<short>((void*)header->lpData, Samples);
-        int length = Math.Min(samples.Length, Samples);
-        for (int i = 0; i < length; i++) target[i] = (short)Math.Clamp(samples[i] * gain, short.MinValue, short.MaxValue);
-        header->dwBufferLength = (uint)(length * 2);
-        header->dwFlags &= ~WHDR_DONE;
-        outUsed[next] = true;
-        waveOutWrite(output, header, (uint)sizeof(WAVEHDR));
-        next = (next + 1) % OutBuffers;
-    }
-
     public void Dispose()
     {
         running = false;
-        thread?.Join(500);
+        if (thread is not null && thread != Thread.CurrentThread) thread.Join(1000);
         thread = null;
-        if (input != 0)
-        {
-            waveInReset(input);
-            for (int i = 0; i < InBuffers; i++) if (ins[i] is not null) waveInUnprepareHeader(input, ins[i], (uint)sizeof(WAVEHDR));
-            waveInClose(input);
-            input = 0;
-        }
-        if (output != 0)
-        {
-            waveOutReset(output);
-            for (int i = 0; i < OutBuffers; i++) if (outs[i] is not null) waveOutUnprepareHeader(output, outs[i], (uint)sizeof(WAVEHDR));
-            waveOutClose(output);
-            output = 0;
-        }
-        foreach (var list in new[] { ins, outs })
-            for (int i = 0; i < list.Length; i++)
-            {
-                if (list[i] is null) continue;
-                NativeMemory.Free((void*)list[i]->lpData);
-                NativeMemory.Free(list[i]);
-                list[i] = null;
-            }
     }
 
-    [StructLayout(LayoutKind.Sequential, Pack = 2)]
-    private struct WAVEFORMATEX
-    {
-        public ushort wFormatTag, nChannels;
-        public uint nSamplesPerSec, nAvgBytesPerSec;
-        public ushort nBlockAlign, wBitsPerSample, cbSize;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WAVEHDR
-    {
-        public nint lpData;
-        public uint dwBufferLength, dwBytesRecorded;
-        public nint dwUser;
-        public uint dwFlags, dwLoops;
-        public nint lpNext, reserved;
-    }
-
-    [LibraryImport("winmm.dll")] private static partial uint waveInOpen(nint* handle, uint device, WAVEFORMATEX* format, nint callback, nint instance, uint flags);
-    [LibraryImport("winmm.dll")] private static partial uint waveInPrepareHeader(nint handle, WAVEHDR* header, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveInUnprepareHeader(nint handle, WAVEHDR* header, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveInAddBuffer(nint handle, WAVEHDR* header, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveInStart(nint handle);
-    [LibraryImport("winmm.dll")] private static partial uint waveInReset(nint handle);
-    [LibraryImport("winmm.dll")] private static partial uint waveInClose(nint handle);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutOpen(nint* handle, uint device, WAVEFORMATEX* format, nint callback, nint instance, uint flags);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutPrepareHeader(nint handle, WAVEHDR* header, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutUnprepareHeader(nint handle, WAVEHDR* header, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutWrite(nint handle, WAVEHDR* header, uint size);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutReset(nint handle);
-    [LibraryImport("winmm.dll")] private static partial uint waveOutClose(nint handle);
-    [LibraryImport("winmm.dll")] private static partial uint timeBeginPeriod(uint period);
-    [LibraryImport("winmm.dll")] private static partial uint timeEndPeriod(uint period);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint period);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint period);
 }

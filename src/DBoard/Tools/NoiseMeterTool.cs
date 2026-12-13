@@ -252,123 +252,44 @@ internal sealed partial class NoiseMeterTool : ClassTool
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool MessageBeep(uint type);
 
-    /// <summary>The default microphone through the plain waveIn API: 16 kHz mono 16-bit, read in 50 ms buffers.</summary>
-    private sealed unsafe partial class Microphone : IDisposable
+    /// <summary>A microphone through Windows' audio (WASAPI): how loud it was since the last look.</summary>
+    private sealed class Microphone : IDisposable
     {
-        private const int Buffers = 4, Samples = 800; // 50 ms at 16 kHz
-        private const uint WHDR_DONE = 1;
-        private nint handle;
-        private readonly WAVEHDR*[] headers = new WAVEHDR*[Buffers];
-
-        public static int Count()
-        {
-            try { return (int)waveInGetNumDevs(); }
-            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { return 0; }
-        }
+        private AudioStream? stream;
+        private readonly List<short> heard = new(9600);
 
         public static Microphone? Start(uint device)
         {
-            var microphone = new Microphone();
-            try
-            {
-                var format = new WAVEFORMATEX { wFormatTag = 1, nChannels = 1, nSamplesPerSec = 16000, wBitsPerSample = 16, nBlockAlign = 2, nAvgBytesPerSec = 32000 };
-                nint opened;
-                if (waveInOpen(&opened, device, &format, 0, 0, 0) != 0) return null;
-                microphone.handle = opened;
-                for (int i = 0; i < Buffers; i++)
-                {
-                    var header = (WAVEHDR*)NativeMemory.AllocZeroed((nuint)sizeof(WAVEHDR));
-                    header->lpData = (nint)NativeMemory.AllocZeroed(Samples * 2);
-                    header->dwBufferLength = Samples * 2;
-                    microphone.headers[i] = header;
-                    if (waveInPrepareHeader(opened, header, (uint)sizeof(WAVEHDR)) != 0 || waveInAddBuffer(opened, header, (uint)sizeof(WAVEHDR)) != 0)
-                    {
-                        microphone.Dispose();
-                        return null;
-                    }
-                }
-                if (waveInStart(opened) != 0) { microphone.Dispose(); return null; }
-                return microphone;
-            }
-            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
-            {
-                microphone.Dispose();
-                return null;
-            }
+            var stream = Wasapi.Open(AudioDevices.InputId((int)device), capture: true, bufferMs: 200);
+            if (stream is null) return null;
+            if (!stream.Start()) { stream.Dispose(); return null; }
+            return new Microphone { stream = stream };
         }
 
-        /// <summary>The loudness of the buffers recorded since the last call, 0 (silence) to 100 (very loud); null when none is ready.</summary>
+        /// <summary>The loudness of what was recorded since the last call, 0 (silence) to 100 (very loud); null when nothing came.</summary>
         public double? Read()
         {
-            if (handle == 0) return null;
-            double? loudest = null;
-            for (int i = 0; i < Buffers; i++)
+            if (stream is null) return null;
+            heard.Clear();
+            stream.ReadAll(heard);
+            if (heard.Count == 0) return null;
+            // The loudest 50 ms piece, from -60 dBFS (a quiet room) to 0 dBFS as 0 to 100.
+            double loudest = 0;
+            for (int start = 0; start < heard.Count; start += 2400)
             {
-                var header = headers[i];
-                if (header is null || (header->dwFlags & WHDR_DONE) == 0) continue;
-                int count = (int)header->dwBytesRecorded / 2;
-                if (count > 0)
-                {
-                    var samples = new ReadOnlySpan<short>((void*)header->lpData, count);
-                    double sum = 0;
-                    foreach (short sample in samples) sum += (double)sample * sample;
-                    double rms = Math.Sqrt(sum / count) / 32768;
-                    // -60 dBFS (a quiet room) to 0 dBFS, as 0 to 100.
-                    double db = 20 * Math.Log10(Math.Max(rms, 1e-6));
-                    double value = Math.Clamp((db + 60) / 60 * 100, 0, 100);
-                    loudest = Math.Max(loudest ?? 0, value);
-                }
-                header->dwFlags &= ~WHDR_DONE;
-                header->dwBytesRecorded = 0;
-                waveInAddBuffer(handle, header, (uint)sizeof(WAVEHDR));
+                int end = Math.Min(heard.Count, start + 2400);
+                double sum = 0;
+                for (int i = start; i < end; i++) sum += (double)heard[i] * heard[i];
+                double rms = Math.Sqrt(sum / (end - start)) / 32768;
+                loudest = Math.Max(loudest, Math.Clamp((20 * Math.Log10(Math.Max(rms, 1e-6)) + 60) / 60 * 100, 0, 100));
             }
             return loudest;
         }
 
         public void Dispose()
         {
-            if (handle != 0)
-            {
-                waveInReset(handle);
-                for (int i = 0; i < Buffers; i++)
-                    if (headers[i] is not null) waveInUnprepareHeader(handle, headers[i], (uint)sizeof(WAVEHDR));
-                waveInClose(handle);
-                handle = 0;
-            }
-            for (int i = 0; i < Buffers; i++)
-            {
-                if (headers[i] is null) continue;
-                NativeMemory.Free((void*)headers[i]->lpData);
-                NativeMemory.Free(headers[i]);
-                headers[i] = null;
-            }
+            stream?.Dispose();
+            stream = null;
         }
-
-        [StructLayout(LayoutKind.Sequential, Pack = 2)]
-        private struct WAVEFORMATEX
-        {
-            public ushort wFormatTag, nChannels;
-            public uint nSamplesPerSec, nAvgBytesPerSec;
-            public ushort nBlockAlign, wBitsPerSample, cbSize;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct WAVEHDR
-        {
-            public nint lpData;
-            public uint dwBufferLength, dwBytesRecorded;
-            public nint dwUser;
-            public uint dwFlags, dwLoops;
-            public nint lpNext, reserved;
-        }
-
-        [LibraryImport("winmm.dll")] private static partial uint waveInGetNumDevs();
-        [LibraryImport("winmm.dll")] private static partial uint waveInOpen(nint* handle, uint device, WAVEFORMATEX* format, nint callback, nint instance, uint flags);
-        [LibraryImport("winmm.dll")] private static partial uint waveInPrepareHeader(nint handle, WAVEHDR* header, uint size);
-        [LibraryImport("winmm.dll")] private static partial uint waveInUnprepareHeader(nint handle, WAVEHDR* header, uint size);
-        [LibraryImport("winmm.dll")] private static partial uint waveInAddBuffer(nint handle, WAVEHDR* header, uint size);
-        [LibraryImport("winmm.dll")] private static partial uint waveInStart(nint handle);
-        [LibraryImport("winmm.dll")] private static partial uint waveInReset(nint handle);
-        [LibraryImport("winmm.dll")] private static partial uint waveInClose(nint handle);
     }
 }

@@ -160,8 +160,8 @@ internal sealed class WirelessMicTool : ClassTool
         if (inputs is null || outputs is null) return;
         int device = inputs.SelectedIndex;
         if (device < 0 || device == AudioDevices.UsedByOther(Owner)) { Show(Texts.Get("MicInUseByNoiseMeter")); return; }
-        uint speaker = outputs.SelectedIndex > 0 ? (uint)(outputs.SelectedIndex - 1) : AudioDevices.Default;
-        relay = MicRelay.Start((uint)device, speaker, Gain);
+        string? speaker = outputs.SelectedIndex > 0 ? AudioDevices.OutputId(outputs.SelectedIndex - 1) : null;
+        relay = MicRelay.Start(AudioDevices.InputId(device), speaker, Gain);
         if (relay is null) { Show(Texts.Get("WirelessMicCannotStart")); return; }
         inDevice = device;
         AudioDevices.Claim(Owner, device);
