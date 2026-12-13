@@ -60,13 +60,34 @@ public sealed partial class StickyNoteWindow
         }
         finally { loading = false; }
         editor.SelectionChanged += (_, _) => ShowFormat();
+        // Korean is typed through the IME: the marks are looked at once a letter is finished.
+        editor.TextCompositionStarted += (_, _) => composing = true;
+        editor.TextCompositionEnded += (_, _) => { composing = false; OnEditorChanged(); };
         return editor;
     }
 
     private void OnEditorChanged()
     {
         if (loading || formatting) return;
-        MarkdownAtCaret();
+        // After the box has finished with the keystroke (and the IME with its letter), not inside its own event.
+        if (!markdownQueued)
+        {
+            markdownQueued = true;
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                markdownQueued = false;
+                if (loading || formatting || composing) return;
+                MarkdownAtCaret();
+                Remember();
+            });
+        }
+        Remember();
+    }
+
+    private bool markdownQueued, composing;
+
+    private void Remember()
+    {
         text.Document.GetText(TextGetOptions.UseCrlf, out string plain);
         // The box always ends with a paragraph mark of its own.
         note.Text = plain.TrimEnd('\r', '\n');
@@ -471,14 +492,48 @@ public sealed partial class StickyNoteWindow
 
     // ---- Markdown as you type ----
 
-    private static readonly (Regex Pattern, Action<ITextCharacterFormat> Apply)[] InlineMarks =
-    [
-        (new Regex(@"\*\*([^*\r\n]+)\*\*$"), f => f.Bold = FormatEffect.On),
-        (new Regex(@"__([^_\r\n]+)__$"), f => f.Bold = FormatEffect.On),
-        (new Regex(@"~~([^~\r\n]+)~~$"), f => f.Strikethrough = FormatEffect.On),
-        (new Regex(@"(?<![*\w])\*([^*\r\n]+)\*$"), f => f.Italic = FormatEffect.On),
-        (new Regex(@"(?<![_\w])_([^_\r\n]+)_$"), f => f.Italic = FormatEffect.On),
-    ];
+
+    /// <summary>
+    /// Every finished inline mark in the line so far ("**bold**", "*italic*", "_italic_", "~~struck~~", "&lt;u&gt;underlined&lt;/u&gt;",
+    /// marks inside marks too) becomes formatting: the marks go, the words keep any formatting they already had.
+    /// The whole line is looked at, so a mark finished while typing in Korean (the IME holds the last letter back) is not missed.
+    /// </summary>
+    private void InlineAtCaret(ITextDocument document, int lineStart, int caret)
+    {
+        bool changed = false;
+        for (int pass = 0; pass < 6; pass++)
+        {
+            var line = document.GetRange(lineStart, caret);
+            line.GetText(TextGetOptions.None, out string before);
+            var matches = InlineMarkdown.Matches(before);
+            if (matches.Count == 0) break;
+            // From the end, so earlier positions stay right.
+            for (int m = matches.Count - 1; m >= 0; m--)
+            {
+                var match = matches[m];
+                int group = Enumerable.Range(1, 6).First(g => match.Groups[g].Success);
+                int open = group switch { 1 or 2 or 3 => 2, 4 => 3, _ => 1 }, close = group == 4 ? 4 : open;
+                int start = lineStart + match.Index, end = start + match.Length;
+                document.GetRange(end - close, end).Text = "";
+                document.GetRange(start, start + open).Text = "";
+                var format = document.GetRange(start, end - close - open).CharacterFormat;
+                if (group is 1 or 2) format.Bold = FormatEffect.On;
+                else if (group == 3) format.Strikethrough = FormatEffect.On;
+                else if (group == 4) format.Underline = UnderlineType.Single;
+                else format.Italic = FormatEffect.On;
+                caret -= open + close;
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        document.Selection.SetRange(caret, caret);
+        // What comes next is plain again.
+        var next = document.Selection.CharacterFormat;
+        next.Bold = FormatEffect.Off;
+        next.Italic = FormatEffect.Off;
+        next.Strikethrough = FormatEffect.Off;
+        next.Underline = UnderlineType.None;
+    }
 
     /// <summary>
     /// Markdown typed in the note turns into formatting as soon as it is complete: "**word**" bold, "*word*" italic,
@@ -527,25 +582,7 @@ public sealed partial class StickyNoteWindow
                 document.Selection.SetRange(lineStart, lineStart);
                 return;
             }
-            foreach (var (pattern, apply) in InlineMarks)
-            {
-                var match = pattern.Match(before);
-                if (!match.Success) continue;
-                string inner = match.Groups[1].Value;
-                int from = lineStart + match.Index;
-                var whole = document.GetRange(from, caret);
-                whole.Text = inner;
-                var styled = document.GetRange(from, from + inner.Length);
-                apply(styled.CharacterFormat);
-                int end = from + inner.Length;
-                document.Selection.SetRange(end, end);
-                // What comes next is plain again.
-                var next = document.Selection.CharacterFormat;
-                next.Bold = FormatEffect.Off;
-                next.Italic = FormatEffect.Off;
-                next.Strikethrough = FormatEffect.Off;
-                return;
-            }
+            InlineAtCaret(document, lineStart, caret);
         }
         finally { formatting = false; }
     }
