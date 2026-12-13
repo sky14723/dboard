@@ -180,6 +180,7 @@ public sealed partial class MainWindow
         {
             int index = i;
             var (key, glyph, id, _) = ClassTools.All[i];
+            if (ClassTools.Hidden(id)) continue;
             var item = new MenuFlyoutItem { Text = Texts.Get(key), Icon = new FontIcon { Glyph = glyph } };
             AutomationProperties.SetAutomationId(item, idPrefix + id);
             item.Click += (_, _) => { palettePopup?.Hide(); _ = OpenClassToolAsync(index); };

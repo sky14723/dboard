@@ -31,11 +31,25 @@ public sealed partial class ToolWindow : Window
     internal static readonly Color CardColor = Color.FromArgb(255, 38, 61, 51);
     private static readonly Dictionary<string, ToolWindow> open = [];
 
-    internal static void Open(string id, Func<ClassTool> create, bool onTop)
+    internal static void Open(string id, Func<ClassTool> create, bool onTop) => Open(id, create, onTop, null, -1);
+
+    /// <summary>A window with tabs in its title row (the clock: digital, analog, world time). <paramref name="tab"/> -1 opens
+    /// the tab used last, or keeps the open window's tab.</summary>
+    internal static void OpenTabs(string id, string titleKey, (string Key, Func<ClassTool> Create)[] tabs, int tab, bool onTop)
+    {
+        if (open.TryGetValue(id, out var shown))
+        {
+            if (tab >= 0) shown.SelectTab(tab);
+        }
+        else if (tab < 0) tab = Math.Clamp(ToolSettings.Int(id + "Tab", 0), 0, tabs.Length - 1);
+        Open(id, () => tabs[Math.Max(tab, 0)].Create(), onTop, (titleKey, tabs), Math.Max(tab, 0));
+    }
+
+    private static void Open(string id, Func<ClassTool> create, bool onTop, (string TitleKey, (string Key, Func<ClassTool> Create)[] List)? tabs, int tab)
     {
         if (!open.TryGetValue(id, out var window))
         {
-            window = new ToolWindow(id, create());
+            window = new ToolWindow(id, create(), tabs, tab);
             open[id] = window;
             App.Track(window);
             window.Closed += (_, _) => open.Remove(id);
@@ -45,30 +59,64 @@ public sealed partial class ToolWindow : Window
         window.Activate();
     }
 
-    private readonly ClassTool tool;
+    private ClassTool tool;
+    private readonly string id;
+    private readonly Grid root;
+    private FrameworkElement? body;
+    private readonly (string TitleKey, (string Key, Func<ClassTool> Create)[] List)? tabs;
+    private readonly List<Button> tabButtons = [];
+    private int tab;
     private readonly Button expand;
     private bool dragging;
     private Windows.Graphics.PointInt32 dragCursor, dragWindow;
 
     internal DispatcherQueue Queue => DispatcherQueue;
 
-    private ToolWindow(string id, ClassTool tool)
+    private ToolWindow(string id, ClassTool tool, (string TitleKey, (string Key, Func<ClassTool> Create)[] List)? tabs = null, int tab = 0)
     {
         this.tool = tool;
-        string title = Texts.Get(tool.TitleKey);
+        this.id = id;
+        this.tabs = tabs;
+        this.tab = tab;
+        string title = Texts.Get(tabs?.TitleKey ?? tool.TitleKey);
         Title = $"DBoard · {title}";
         ExtendsContentIntoTitleBar = true;
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Collapsed;
         if (AppWindow.Presenter is OverlappedPresenter overlapped) overlapped.SetBorderAndTitleBar(true, false);
 
         var white = new SolidColorBrush(Colors.White);
-        var root = new Grid { Background = new SolidColorBrush(CardColor), RequestedTheme = ElementTheme.Dark };
+        root = new Grid { Background = new SolidColorBrush(CardColor), RequestedTheme = ElementTheme.Dark };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
 
         // The title row moves the window.
         var header = new Grid { Padding = new Thickness(16, 8, 8, 4), Background = new SolidColorBrush(Colors.Transparent) };
-        header.Children.Add(new TextBlock { Text = title, Foreground = white, Opacity = .8, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(0, 0, 100, 0) };
+        titleRow.Children.Add(new TextBlock { Text = title, Foreground = white, Opacity = .8, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+        if (tabs is { } list)
+        {
+            // The tabs: one window, several faces of the same tool.
+            var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(3), CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromArgb(60, 0, 0, 0)) };
+            for (int i = 0; i < list.List.Length; i++)
+            {
+                int index = i;
+                var button = new Button
+                {
+                    Content = Texts.Get(list.List[i].Key),
+                    Padding = new Thickness(12, 5, 12, 5),
+                    MinHeight = 34,
+                    CornerRadius = new CornerRadius(8),
+                    BorderThickness = new Thickness(0),
+                };
+                AutomationProperties.SetName(button, Texts.Get(list.List[i].Key));
+                AutomationProperties.SetAutomationId(button, id + "Tab" + i);
+                button.Click += (_, _) => SelectTab(index);
+                tabButtons.Add(button);
+                strip.Children.Add(button);
+            }
+            titleRow.Children.Add(strip);
+        }
+        header.Children.Add(titleRow);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         expand = HeaderButton("", "TimerLarge", id + "Expand", ToggleLarge);
         buttons.Children.Add(expand);
@@ -77,8 +125,36 @@ public sealed partial class ToolWindow : Window
         HookDrag(header);
         root.Children.Add(header);
 
+        Content = root;
+        ShowTool();
+        TouchKeyboard.Attach(root, () => WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+        AppWindow.Resize(StartSize());
+        DisplayPlacement.CenterOnTarget(AppWindow);
+        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
+        Closed += (_, _) => this.tool.Closed();
+    }
+
+    /// <summary>The tool's design size in pixels, never taller or wider than most of the screen (a small classroom
+    /// screen still shows the whole card, with room left for the "large" button to make it larger).</summary>
+    private Windows.Graphics.SizeInt32 StartSize()
+    {
+        double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
+        if (scale <= 0) scale = 1;
+        double width = tool.DesignSize.Width + 16, height = tool.DesignSize.Height + 56;
+        if (tabs is not null) width = Math.Max(width, 520);
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+        double fit = Math.Min(1, Math.Min(area.Width * .9 / (width * scale), area.Height * .88 / (height * scale)));
+        if (fit <= 0) fit = 1;
+        return new Windows.Graphics.SizeInt32((int)(width * scale * fit), (int)(height * scale * fit));
+    }
+
+    /// <summary>Builds the tool's content under the title row; the tab buttons show which tab is chosen.</summary>
+    private void ShowTool()
+    {
+        if (body is not null) root.Children.Remove(body);
         var content = tool.Build(this);
-        FrameworkElement body = tool.Scaled
+        body = tool.Scaled
             // Designed at a fixed size and scaled with the window; content wider than the design (a long time,
             // a long name) shrinks to fit instead of being cut off. No layout rounding: it cuts big text's edges.
             ? new Viewbox
@@ -96,20 +172,32 @@ public sealed partial class ToolWindow : Window
             : content;
         Grid.SetRow(body, 1);
         root.Children.Add(body);
-        Content = root;
-        TouchKeyboard.Attach(root, () => WinRT.Interop.WindowNative.GetWindowHandle(this));
+        var accent = (Style)Application.Current.Resources["AccentButtonStyle"];
+        for (int i = 0; i < tabButtons.Count; i++)
+        {
+            tabButtons[i].Style = i == tab ? accent : null;
+            tabButtons[i].Background = i == tab ? null : new SolidColorBrush(Colors.Transparent);
+            AutomationProperties.SetItemStatus(tabButtons[i], i == tab ? "selected" : "");
+        }
+    }
 
-        double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
-        if (scale <= 0) scale = 1;
-        // Never taller or wider than most of the screen (a small classroom screen still shows the whole card,
-        // with room left for the "large" button to make it larger).
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        double fit = Math.Min(1, Math.Min(area.Width * .9 / ((tool.DesignSize.Width + 16) * scale), area.Height * .88 / ((tool.DesignSize.Height + 56) * scale)));
-        if (fit <= 0) fit = 1;
-        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)((tool.DesignSize.Width + 16) * scale * fit), (int)((tool.DesignSize.Height + 56) * scale * fit)));
-        DisplayPlacement.CenterOnTarget(AppWindow);
-        AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "DBoard.ico"));
-        Closed += (_, _) => tool.Closed();
+    /// <summary>Another tab of a tabbed window: its tool replaces the shown one, the window keeps its middle.</summary>
+    internal void SelectTab(int index)
+    {
+        if (tabs is not { } list || index < 0 || index >= list.List.Length || index == tab) return;
+        tool.Closed();
+        tab = index;
+        ToolSettings.Set(id + "Tab", index);
+        tool = list.List[index].Create();
+        ShowTool();
+        if (smallBounds is not null) return; // large: stays filling the screen
+        var size = StartSize();
+        var position = AppWindow.Position;
+        int x = position.X + (AppWindow.Size.Width - size.Width) / 2, y = position.Y + (AppWindow.Size.Height - size.Height) / 2;
+        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        x = Math.Clamp(x, area.X, Math.Max(area.X, area.X + area.Width - size.Width));
+        y = Math.Clamp(y, area.Y, Math.Max(area.Y, area.Y + area.Height - size.Height));
+        AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(x, y, size.Width, size.Height));
     }
 
     private static Button HeaderButton(string glyph, string key, string id, Action click)
@@ -215,9 +303,10 @@ internal static class ClassTools
         ("Roulette", "", "Roulette", onTop => ToolWindow.Open("Roulette", () => new RouletteTool(), onTop)),
         ("Lottery", "", "Lottery", onTop => ToolWindow.Open("Lottery", () => new LotteryTool(), onTop)),
         ("Dice", "", "Dice", onTop => ToolWindow.Open("Dice", () => new DiceTool(), onTop)),
-        ("DigitalClock", "", "Clock", onTop => ToolWindow.Open("Clock", () => new ClockTool(), onTop)),
-        ("AnalogClock", "\uE823", "AnalogClock", onTop => ToolWindow.Open("AnalogClock", () => new AnalogClockTool(), onTop)),
-        ("WorldClock", "\uE909", "WorldClock", onTop => ToolWindow.Open("WorldClock", () => new WorldClockTool(), onTop)),
+        ("Clock", "\uE823", "Clock", onTop => OpenClock(-1, onTop)),
+        // The analog clock and world time are tabs of the clock now; their commands open it at that tab.
+        ("AnalogClock", "\uE823", "AnalogClock", onTop => OpenClock(1, onTop)),
+        ("WorldClock", "\uE909", "WorldClock", onTop => OpenClock(2, onTop)),
         ("DDay", "\uE787", "DDay", DDayWindow.OpenAll),
         ("StickyNotes", "\uE70B", "StickyNotes", StickyNoteWindow.OpenAll),
         ("Magnifier", "", "Magnifier", onTop => ToolWindow.Open("Magnifier", () => new MagnifierTool(), onTop)),
@@ -231,7 +320,22 @@ internal static class ClassTools
         ("Attention", "\uE7B3", "Attention", AttentionWindow.Open),
         ("Shade", "\uE8A0", "Shade", ShadeWindow.Open),
         ("MathTools", "\uE8EF", "MathTools", onTop => ToolWindow.Open("MathTools", () => new MathTool(), onTop)),
+        ("ClockLearn", "\uE916", "ClockLearn", onTop => ToolWindow.Open("ClockLearn", () => new AnalogClockTool(practice: true), onTop)),
     ];
+
+    /// <summary>One clock window with three tabs: digital, analog, world time.</summary>
+    internal static void OpenClock(int tab, bool onTop) => ToolWindow.OpenTabs("Clock", "Clock",
+    [
+        ("ClockTabDigital", () => new ClockTool()),
+        ("ClockTabAnalog", () => new AnalogClockTool()),
+        ("ClockTabWorld", () => new WorldClockTool()),
+    ], tab, onTop);
+
+    /// <summary>Kept only for their old commands: the menus show the clock instead.</summary>
+    public static bool Hidden(string id) => id is "AnalogClock" or "WorldClock";
+
+    /// <summary>Tools for the teacher's own day rather than for the lesson: D-days, sticky notes, the clock.</summary>
+    public static bool IsWork(string id) => id is "DDay" or "StickyNotes" or "Clock";
 
     public static bool IsCommand(byte command) => command >= FirstCommand && command < FirstCommand + All.Length;
 

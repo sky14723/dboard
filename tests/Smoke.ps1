@@ -108,6 +108,8 @@ try {
     } 'Closing the launcher terminated the tray or failed to hide it.'
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Hidden launcher did not reopen.'
+    Start-Sleep -Milliseconds 800
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$launcherNames)) 'launcher'
     Wait-For { [DBoardWindowProbe]::FindClass($tray.Id,'DBoardPen') -ne [IntPtr]::Zero } 'The floating pen button did not appear.'
     $modePids = @{}
     foreach ($mode in 1,2,3) {
@@ -632,9 +634,11 @@ try {
     if (-not ($rolled -match '\d')) { throw "The dice did not show a total: $rolled" }
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$diceNames)) 'tool-dice'
     Close-Tool $diceNames
-    $clockNames = Tool-Names 'DigitalClock'
+    # One clock window with tabs: digital, analog, world time.
+    $clockNames = Tool-Names 'Clock'
     Invoke-AppUi $tray.Id 'LauncherClock' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$clockNames) -ne [IntPtr]::Zero } 'The clock did not open.'
+    Invoke-AppUi $tray.Id 'ClockTab0' 'Invoke'
     $clock = Invoke-AppUi $tray.Id 'ClockTime' 'Read'
     $clock
     if (-not ($clock -match '\d:\d\d')) { throw "The clock did not show the time: $clock" }
@@ -699,13 +703,31 @@ try {
     Wait-For { try { -not ((Get-Content $notesFile -Raw | ConvertFrom-Json)[0].Open) } catch { $false } } 'The closed sticky note was not remembered as closed.'
     Send-Mode 0
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$launcherNames) -ne [IntPtr]::Zero } 'Launcher did not reopen after the sticky note.'
-    # A wall clock with hands, and the world's time in a few cities.
-    $analogNames = Tool-Names 'AnalogClock'
-    Invoke-AppUi $tray.Id 'LauncherAnalogClock' 'Invoke'
-    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$analogNames) -ne [IntPtr]::Zero } 'The analog clock did not open.'
-    Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
-    # Clock practice: the hands stop and turn by taps (or a drag), with the time read out below.
-    Invoke-AppUi $tray.Id 'AnalogClockLearn' 'Invoke'
+    # The clock's other tabs: a wall clock with hands, and the world's time in a few cities.
+    Invoke-AppUi $tray.Id 'LauncherClock' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$clockNames) -ne [IntPtr]::Zero } 'The clock did not open again.'
+    Invoke-AppUi $tray.Id 'ClockTab1' 'Invoke'
+    $tab = Invoke-AppUi $tray.Id 'ClockTab1' 'Read'
+    if (-not ($tab -match 'status=\[selected\]')) { throw "The analog tab was not chosen: $tab" }
+    $analog = Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
+    $analog
+    # The card's "large" button fills the screen, and goes back.
+    $clockWindow = [DBoardWindowProbe]::Find($tray.Id,$clockNames)
+    $smallHeight = [DBoardWindowProbe]::WindowHeight($clockWindow)
+    Invoke-AppUi $tray.Id 'ClockExpand' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::WindowHeight($clockWindow) -gt $smallHeight + 50 } 'The large button did not make the clock larger.'
+    Save-WindowPicture $clockWindow 'tool-analog-clock'
+    Invoke-AppUi $tray.Id 'ClockExpand' 'Invoke'
+    Wait-For { [Math]::Abs([DBoardWindowProbe]::WindowHeight($clockWindow) - $smallHeight) -lt 4 } 'The clock did not go back to its size.'
+    Invoke-AppUi $tray.Id 'ClockTab2' 'Invoke'
+    $world = Invoke-AppUi $tray.Id 'WorldClockTime0' 'Read'
+    if (-not ($world -match '\d:\d\d|\d\d:\d\d')) { throw "The world clock did not show a time: $world" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$clockNames)) 'tool-world-clock'
+    Close-Tool $clockNames
+    # Clock practice, a tool of its own: the hands stand still and turn by taps (or a drag), the time read out below.
+    $practiceNames = Tool-Names 'ClockLearn'
+    Invoke-AppUi $tray.Id 'LauncherClockLearn' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$practiceNames) -ne [IntPtr]::Zero } 'Clock practice did not open.'
     Invoke-AppUi $tray.Id 'AnalogClockNow' 'Invoke'
     $before = Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
     Invoke-AppUi $tray.Id 'AnalogClockForward' 'Invoke'
@@ -713,24 +735,8 @@ try {
     $after = Invoke-AppUi $tray.Id 'AnalogClockDate' 'Read'
     $after
     if (-not ($after -match 'status=\[[^\]]*\d') -or "$after" -eq "$before") { throw "Clock practice did not turn the hands: $before / $after" }
-    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$analogNames)) 'tool-analog-practice'
-    Invoke-AppUi $tray.Id 'AnalogClockLearn' 'Invoke'
-    # The card's "large" button fills the screen, and goes back.
-    $analogWindow = [DBoardWindowProbe]::Find($tray.Id,$analogNames)
-    $smallHeight = [DBoardWindowProbe]::WindowHeight($analogWindow)
-    Invoke-AppUi $tray.Id 'AnalogClockExpand' 'Invoke'
-    Wait-For { [DBoardWindowProbe]::WindowHeight($analogWindow) -gt $smallHeight + 50 } 'The large button did not make the clock larger.'
-    Save-WindowPicture $analogWindow 'tool-analog-clock'
-    Invoke-AppUi $tray.Id 'AnalogClockExpand' 'Invoke'
-    Wait-For { [Math]::Abs([DBoardWindowProbe]::WindowHeight($analogWindow) - $smallHeight) -lt 4 } 'The clock did not go back to its size.'
-    Close-Tool $analogNames
-    $worldNames = Tool-Names 'WorldClock'
-    Invoke-AppUi $tray.Id 'LauncherWorldClock' 'Invoke'
-    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$worldNames) -ne [IntPtr]::Zero } 'The world clock did not open.'
-    $world = Invoke-AppUi $tray.Id 'WorldClockTime0' 'Read'
-    if (-not ($world -match '\d:\d\d|\d\d:\d\d')) { throw "The world clock did not show a time: $world" }
-    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$worldNames)) 'tool-world-clock'
-    Close-Tool $worldNames
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$practiceNames)) 'tool-analog-practice'
+    Close-Tool $practiceNames
     # The noise meter: with no microphone a message says so and the meter stays closed; with one it listens.
     $noiseNames = Tool-Names 'NoiseMeter'
     Invoke-AppUi $tray.Id 'LauncherNoiseMeter' 'Invoke'

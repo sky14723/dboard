@@ -620,5 +620,11 @@
   "NoteMint": "Mint",
   "NoteBeige": "Beige",
   "NoteNavy": "Navy",
-  "PomodoroSize": "Pomodoro dial (one full turn)"
+  "PomodoroSize": "Pomodoro dial (one full turn)",
+  "Clock": "Clock",
+  "ClockLearn": "Clock practice",
+  "ClockTabDigital": "Digital",
+  "ClockTabAnalog": "Analog",
+  "ClockTabWorld": "World time",
+  "WorkTools": "Teacher tools"
 }

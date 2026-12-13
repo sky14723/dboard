@@ -56,11 +56,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Roulette"), true, () => ClassTools.Open("Roulette")),
             (Texts.Get("Lottery"), true, () => ClassTools.Open("Lottery")),
             (Texts.Get("Dice"), true, () => ClassTools.Open("Dice")),
-            (Texts.Get("DigitalClock"), true, () => ClassTools.Open("Clock")),
-            (Texts.Get("AnalogClock"), true, () => ClassTools.Open("AnalogClock")),
-            (Texts.Get("WorldClock"), true, () => ClassTools.Open("WorldClock")),
-            (Texts.Get("DDay"), true, () => ClassTools.Open("DDay")),
-            (Texts.Get("StickyNotes"), true, () => ClassTools.Open("StickyNotes")),
+            (Texts.Get("ClockLearn"), true, () => ClassTools.Open("ClockLearn")),
             (Texts.Get("Magnifier"), true, () => ClassTools.Open("Magnifier")),
             (Texts.Get("QrCode"), true, QrWindow.Open),
             (Texts.Get("NoiseMeter"), true, () => ClassTools.Open("NoiseMeter")),
@@ -72,6 +68,11 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("Shade"), true, () => ClassTools.Open("Shade")),
             (Texts.Get("MathTools"), true, () => ClassTools.Open("MathTools")),
             (null, false, null),
+            (Texts.Get("DDay"), true, () => ClassTools.Open("DDay")),
+            (Texts.Get("StickyNotes"), true, () => ClassTools.Open("StickyNotes")),
+            (Texts.Get("Clock"), true, () => ClassTools.Open("Clock")),
+            (null, false, null),
+            (Texts.Get("AppSettings"), true, SettingsWindow.Open),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
         };
     }

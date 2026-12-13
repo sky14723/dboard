@@ -26,7 +26,7 @@ internal sealed class AnalogClockTool : ClassTool
     private DispatcherQueueTimer? timer;
     private int shownSecond = -1;
     private bool showSeconds;
-    private Button? secondsButton, learnButton, answerButton;
+    private Button? secondsButton, answerButton;
     private StackPanel? learnRow;
     /// <summary>Practice mode: the hands show <see cref="learnMinutes"/> (0 to 719 minutes past 12) instead of now.</summary>
     private bool learning, answerShown = true;
@@ -34,7 +34,17 @@ internal sealed class AnalogClockTool : ClassTool
     /// <summary>The hand being turned: 0 none, 1 hour, 2 minute.</summary>
     private int turning;
 
-    public override string TitleKey => "AnalogClock";
+    /// <summary>"Clock practice" is a tool of its own: always stopped, the hands turned by the children.</summary>
+    private readonly bool practice;
+
+    public AnalogClockTool(bool practice = false)
+    {
+        this.practice = practice;
+        learning = practice;
+        if (practice) { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; }
+    }
+
+    public override string TitleKey => practice ? "ClockLearn" : "AnalogClock";
     public override Windows.Foundation.Size DesignSize => new(460, 620);
 
     public override FrameworkElement Build(ToolWindow window)
@@ -64,13 +74,6 @@ internal sealed class AnalogClockTool : ClassTool
         Grid.SetRow(date, 1);
         root.Children.Add(date);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
-        learnButton = ToolWindow.CardButton(Texts.Get("AnalogClockLearn"), "AnalogClockLearn", () =>
-        {
-            learning = !learning;
-            if (learning) { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; }
-            ShowButton();
-            ShowTime();
-        }, 15);
         secondsButton = ToolWindow.CardButton(Texts.Get("AnalogClockSeconds"), "AnalogClockSeconds", () =>
         {
             showSeconds = !showSeconds;
@@ -79,9 +82,8 @@ internal sealed class AnalogClockTool : ClassTool
             face?.Invalidate();
         }, 15);
         buttons.Children.Add(secondsButton);
-        buttons.Children.Add(learnButton);
         Grid.SetRow(buttons, 2);
-        root.Children.Add(buttons);
+        if (!practice) root.Children.Add(buttons);
         // Practice: turn by 5 minutes or an hour with a tap, show or hide the answer, back to now.
         learnRow = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed };
         var turnRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
@@ -103,7 +105,7 @@ internal sealed class AnalogClockTool : ClassTool
         timer.Interval = TimeSpan.FromMilliseconds(200);
         timer.Tick += (_, _) => Tick();
         timer.Start();
-        Tick();
+        if (learning) ShowTime(); else Tick();
         return root;
     }
 
@@ -115,7 +117,6 @@ internal sealed class AnalogClockTool : ClassTool
             secondsButton.Style = showSeconds && !learning ? accent : null;
             secondsButton.IsEnabled = !learning;
         }
-        if (learnButton is not null) learnButton.Style = learning ? accent : null;
         if (answerButton is not null) answerButton.Style = answerShown ? accent : null;
         if (learnRow is not null) learnRow.Visibility = learning ? Visibility.Visible : Visibility.Collapsed;
     }

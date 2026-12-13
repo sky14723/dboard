@@ -620,5 +620,11 @@
   "NoteMint": "민트",
   "NoteBeige": "베이지",
   "NoteNavy": "남색",
-  "PomodoroSize": "뽀모도로 판 크기 (한 바퀴)"
+  "PomodoroSize": "뽀모도로 판 크기 (한 바퀴)",
+  "Clock": "시계",
+  "ClockLearn": "시계 공부",
+  "ClockTabDigital": "디지털",
+  "ClockTabAnalog": "아날로그",
+  "ClockTabWorld": "세계 시간",
+  "WorkTools": "업무 도구"
 }
