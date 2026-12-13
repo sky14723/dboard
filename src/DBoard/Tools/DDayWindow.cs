@@ -40,7 +40,7 @@ internal partial class DDayJsonContext : JsonSerializerContext { }
 public sealed partial class DDayWindow : Window
 {
     private static readonly Color Card = Color.FromArgb(255, 38, 61, 51);
-    private static string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "ddays.json");
+    private static string DataFile => Path.Combine(AppStorage.DataFolder, "ddays.json");
     private static readonly Dictionary<string, DDayWindow> openDays = [];
 
     private readonly DDayItem day;

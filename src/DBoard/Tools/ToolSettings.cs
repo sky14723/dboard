@@ -11,7 +11,7 @@ internal static class ToolSettings
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            using var key = AppStorage.OpenSubKey(Key);
             return key?.GetValue(name) is int value ? value : fallback;
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return fallback; }
@@ -21,7 +21,7 @@ internal static class ToolSettings
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            using var key = AppStorage.OpenSubKey(Key);
             return key?.GetValue(name) is string[] value ? value : fallback;
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return fallback; }
@@ -34,7 +34,7 @@ internal static class ToolSettings
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(Key);
+            using var key = AppStorage.CreateSubKey(Key);
             key.SetValue(name, value, kind);
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }

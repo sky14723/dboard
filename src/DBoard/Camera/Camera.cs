@@ -509,7 +509,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(CameraPreferenceKey);
+            using var key = AppStorage.OpenSubKey(CameraPreferenceKey);
             return key?.GetValue(name) as string;
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException)
@@ -522,7 +522,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(CameraPreferenceKey);
+            using var key = AppStorage.CreateSubKey(CameraPreferenceKey);
             key.SetValue(name, value);
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException)

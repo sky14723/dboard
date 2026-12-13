@@ -62,7 +62,7 @@ public sealed partial class StickyNoteWindow : Window
 
     internal static bool IsDark(int color) => Colors[Math.Clamp(color, 0, Colors.Length - 1)].Key is "NoteCharcoal" or "NoteNavy";
 
-    private static string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "notes.json");
+    private static string DataFile => Path.Combine(AppStorage.DataFolder, "notes.json");
     internal static readonly Dictionary<string, StickyNoteWindow> openNotes = [];
 
     private readonly StickyNote note;

@@ -11,8 +11,7 @@ namespace DBoard;
 /// </summary>
 internal static class CrashMonitor
 {
-    public static readonly string Folder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "sessions");
+    public static readonly string Folder = Path.Combine(AppStorage.DataFolder, "sessions");
 
     private static string? marker;
 

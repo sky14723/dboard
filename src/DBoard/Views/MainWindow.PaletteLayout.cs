@@ -294,7 +294,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey);
+            using var key=AppStorage.OpenSubKey(InkPreferenceKey);
             if(key?.GetValue("RulerCorrection") is string text && double.TryParse(text,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out var value))
                 return Math.Clamp(value,50,200);
         }
@@ -306,7 +306,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            using var key=AppStorage.CreateSubKey(InkPreferenceKey);
             key.SetValue("RulerCorrection",rulerCorrection.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }

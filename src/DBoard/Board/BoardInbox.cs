@@ -8,8 +8,7 @@ namespace DBoard;
 /// </summary>
 internal static class BoardInbox
 {
-    public static readonly string Folder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "inbox");
+    public static readonly string Folder = Path.Combine(AppStorage.DataFolder, "inbox");
 
     public static async Task SendAsync(CanvasBitmap image)
     {

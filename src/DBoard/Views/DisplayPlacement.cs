@@ -150,7 +150,7 @@ internal static class DisplayPlacement
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(Key);
+            using var key = AppStorage.OpenSubKey(Key);
             return key?.GetValue(name) as string;
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
@@ -160,7 +160,7 @@ internal static class DisplayPlacement
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(Key);
+            using var key = AppStorage.CreateSubKey(Key);
             key.SetValue(name, value);
         }
         catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }

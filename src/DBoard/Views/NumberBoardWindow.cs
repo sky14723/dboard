@@ -68,7 +68,7 @@ internal sealed class NumberBoardTool : ClassTool
     private static readonly Color Green = Color.FromArgb(255, 31, 150, 90);
     private static readonly Color OffFill = Color.FromArgb(60, 255, 255, 255);
     private static readonly Color OffStroke = Color.FromArgb(150, 255, 255, 255);
-    private static string Folder => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard");
+    private static string Folder => System.IO.Path.Combine(AppStorage.DataFolder);
     private static string DataFile => System.IO.Path.Combine(Folder, "numberboard.json");
 
     public override string TitleKey => "NumberBoard";

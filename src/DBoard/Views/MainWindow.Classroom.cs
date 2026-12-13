@@ -56,7 +56,7 @@ public sealed partial class MainWindow
 {
     private static readonly Color ClassAccent = Color.FromArgb(255, 31, 122, 82);
     private static readonly Color ClassAccentSoft = Color.FromArgb(40, 31, 122, 82);
-    private static string ClassroomFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "classroom.json");
+    private static string ClassroomFile => System.IO.Path.Combine(AppStorage.DataFolder, "classroom.json");
 
     private ClassroomData classroom = new();
     private Grid? dashboardView, waitingView;
@@ -152,7 +152,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(ClassroomStartViewKey, writable: true);
+            using var key = AppStorage.OpenSubKey(ClassroomStartViewKey, writable: true);
             if (key?.GetValue("StartView") is not int view) return;
             key.DeleteValue("StartView", false);
             ShowClassroomView(view);

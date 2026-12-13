@@ -12,9 +12,7 @@ internal sealed record CrashInfo(BoardMode? Mode, int? ProcessId, int ExitCode, 
 
 internal static class CrashLog
 {
-    public static string PathFor(Guid id) => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "DBoard", "Logs", $"{id:N}.log");
+    public static string PathFor(Guid id) => Path.Combine(AppStorage.DataFolder, "Logs", $"{id:N}.log");
 
     public static void Append(Guid id, string heading, string message)
     {

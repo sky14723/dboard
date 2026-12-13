@@ -20,7 +20,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key=Registry.CurrentUser.OpenSubKey(InkPreferenceKey);
+            using var key=AppStorage.OpenSubKey(InkPreferenceKey);
             for(int i=0;i<3;i++)
             {
                 if(key?.GetValue("PenColor"+i) is string text && uint.TryParse(text,System.Globalization.NumberStyles.HexNumber,null,out var value))
@@ -47,7 +47,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key=Registry.CurrentUser.OpenSubKey(InkPreferenceKey);
+            using var key=AppStorage.OpenSubKey(InkPreferenceKey);
             return key?.GetValue("Background") is int value && value is >= 0 and <= 3 ? value : 0;
         }
         catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return 0; }
@@ -56,7 +56,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key=Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            using var key=AppStorage.CreateSubKey(InkPreferenceKey);
             key.SetValue("Background",value,RegistryValueKind.DWord);
         }
         catch(Exception error) when(error is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
@@ -65,7 +65,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            using var key=Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            using var key=AppStorage.CreateSubKey(InkPreferenceKey);
             for(int i=0;i<3;i++) {key.SetValue("PenColor"+i,ColorValue(PenColor(i)).ToString("X8"));key.SetValue("PenWidth"+i,penWidths[i].ToString(System.Globalization.CultureInfo.InvariantCulture));}
             for(int i=0;i<3;i++) key.SetValue("PenStyle"+i,penStyles[i],RegistryValueKind.DWord);
             key.SetValue("TouchHold",touchHold?1:0,RegistryValueKind.DWord);

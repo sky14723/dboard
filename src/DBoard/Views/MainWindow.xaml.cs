@@ -253,7 +253,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(InkPreferenceKey);
+            using var key = AppStorage.CreateSubKey(InkPreferenceKey);
             key.SetValue(TransparentStartName, Math.Clamp(background, 0, 3) + 1, Microsoft.Win32.RegistryValueKind.DWord);
             if (near is { } r) key.SetValue(TransparentNearName, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.X},{r.Y},{r.Width},{r.Height}"));
             else key.DeleteValue(TransparentNearName, false);
@@ -266,7 +266,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(InkPreferenceKey, writable: true);
+            using var key = AppStorage.OpenSubKey(InkPreferenceKey, writable: true);
             if (key?.GetValue(TransparentStartName) is not int value) return -1;
             key.DeleteValue(TransparentStartName, false);
             overlayAnchor = null;

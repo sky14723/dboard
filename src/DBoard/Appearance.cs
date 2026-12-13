@@ -20,7 +20,7 @@ internal static class Appearance
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(Key);
+                using var key = AppStorage.OpenSubKey(Key);
                 return key?.GetValue("Theme") is string s && Enum.TryParse(s, out AppThemeChoice t) ? t : AppThemeChoice.System;
             }
             catch
@@ -55,7 +55,7 @@ internal static class Appearance
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(Key);
+            using var key = AppStorage.CreateSubKey(Key);
             key.SetValue("Theme", theme.ToString());
         }
         catch

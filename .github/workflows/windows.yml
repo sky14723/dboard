@@ -75,6 +75,34 @@ jobs:
           [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "out/win-${{ matrix.arch }}"), (Join-Path $PWD $zip), [IO.Compression.CompressionLevel]::Optimal, $false)
           "{0}: {1:N1} MB" -f $zip, ((Get-Item $zip).Length / 1MB)
 
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          # The same files plus DBoard.portable: settings and data stay in a Data folder beside DBoard.exe.
+          $portable = "out/portable-${{ matrix.arch }}"
+          Copy-Item "out/win-${{ matrix.arch }}" $portable -Recurse
+          Set-Content "$portable/DBoard.portable" "DBoard keeps its settings and files in the Data folder beside DBoard.exe while this file is here."
+          $zip = "dist/DBoard-$env:VERSION-win-${{ matrix.arch }}-portable.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $portable), (Join-Path $PWD $zip), [IO.Compression.CompressionLevel]::Optimal, $false)
+          "{0}: {1:N1} MB" -f $zip, ((Get-Item $zip).Length / 1MB)
+
+      - name: Portable smoke test
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          # Started from the portable folder, DBoard keeps what it writes in Data beside the exe.
+          $dir = Resolve-Path "out/portable-x64"
+          $process = Start-Process (Join-Path $dir 'DBoard.exe') -PassThru
+          $deadline = (Get-Date).AddSeconds(40)
+          while (-not (Test-Path (Join-Path $dir 'Data')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+          $found = Test-Path (Join-Path $dir 'Data')
+          if ($found) { Get-ChildItem (Join-Path $dir 'Data') -Recurse | Select-Object -ExpandProperty FullName }
+          Get-Process DBoard, DBoardUpdater -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          Remove-Item (Join-Path $dir 'Data') -Recurse -Force -ErrorAction SilentlyContinue
+          if (-not $found) { throw 'The portable copy did not keep its data in the Data folder beside DBoard.exe.' }
+
       - name: Installer (Inno Setup)
         shell: pwsh
         run: |
@@ -96,6 +124,11 @@ jobs:
         with:
           name: DBoard-win-${{ matrix.arch }}
           path: out/win-${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DBoard-win-${{ matrix.arch }}-portable
+          path: out/portable-${{ matrix.arch }}
 
       - uses: actions/upload-artifact@v7
         with:

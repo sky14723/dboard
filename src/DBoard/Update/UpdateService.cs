@@ -41,7 +41,7 @@ public static class UpdateService
 
     private static string Rid => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "win-arm64" : "win-x64";
 
-    private static string DownloadFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "updates");
+    private static string DownloadFolder => Path.Combine(AppStorage.DataFolder, "updates");
 
     /// <summary>Updating needs the updater next to the exe (it isn't there in a dev build).</summary>
     public static bool CanUpdate => File.Exists(Path.Combine(AppContext.BaseDirectory, UpdaterName));
@@ -95,7 +95,7 @@ public static class UpdateService
         {
             try
             {
-                using var key = Registry.CurrentUser.OpenSubKey(SettingsKey);
+                using var key = AppStorage.OpenSubKey(SettingsKey);
                 return key?.GetValue("AutoCheck") is not int v || v != 0;
             }
             catch
@@ -107,7 +107,7 @@ public static class UpdateService
         {
             try
             {
-                using var key = Registry.CurrentUser.CreateSubKey(SettingsKey);
+                using var key = AppStorage.CreateSubKey(SettingsKey);
                 key.SetValue("AutoCheck", value ? 1 : 0, RegistryValueKind.DWord);
             }
             catch
@@ -213,7 +213,7 @@ public static class UpdateService
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(SettingsKey);
+            using var key = AppStorage.OpenSubKey(SettingsKey);
             if (key?.GetValue("SnoozedVersion") is not string v || v != version.ToString(3)) return false;
             return key.GetValue("SnoozedAt") is string at && DateTime.TryParse(at, null, System.Globalization.DateTimeStyles.RoundtripKind, out var when)
                 && DateTime.UtcNow - when < TimeSpan.FromDays(1);
@@ -228,7 +228,7 @@ public static class UpdateService
     {
         try
         {
-            using var key = Registry.CurrentUser.CreateSubKey(SettingsKey);
+            using var key = AppStorage.CreateSubKey(SettingsKey);
             key.SetValue("SnoozedVersion", version.ToString(3));
             key.SetValue("SnoozedAt", DateTime.UtcNow.ToString("o"));
         }
