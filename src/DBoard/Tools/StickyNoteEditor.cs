@@ -498,7 +498,7 @@ public sealed partial class StickyNoteWindow
     /// marks inside marks too) becomes formatting: the marks go, the words keep any formatting they already had.
     /// The whole line is looked at, so a mark finished while typing in Korean (the IME holds the last letter back) is not missed.
     /// </summary>
-    private void InlineAtCaret(ITextDocument document, int lineStart, int caret)
+    private void InlineAtCaret(RichEditTextDocument document, int lineStart, int caret)
     {
         bool changed = false;
         for (int pass = 0; pass < 6; pass++)
