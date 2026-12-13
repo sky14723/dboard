@@ -28,7 +28,12 @@ do {
             if($Action -eq 'Visible') { "Visible: $AutomationId";exit 0 }
             if($Action -eq 'Read') { "Read: $AutomationId name=[$($match.Current.Name)] enabled=$($match.Current.IsEnabled) status=[$($match.Current.ItemStatus)]";exit 0 }
             if($Action -eq 'Invoke') { $invoke=$null; if($match.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern,[ref]$invoke)) {$invoke.Invoke()} else {$match.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()}; "Invoked: $AutomationId";exit 0 }
-            if($Action -eq 'Text') { $match.SetFocus();$match.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($Text); "Set text: $AutomationId";exit 0 }
+            if($Action -eq 'Text') {
+                $match.SetFocus();$value=$null
+                if($match.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern,[ref]$value)) { $value.SetValue($Text) }
+                else { Add-Type -AssemblyName System.Windows.Forms; Start-Sleep -Milliseconds 200; [System.Windows.Forms.SendKeys]::SendWait($Text) } # rich text boxes: typed
+                "Set text: $AutomationId";exit 0
+            }
         }
     } catch { $lastError=$_.Exception.Message }
     Start-Sleep -Milliseconds 100

@@ -688,6 +688,11 @@ try {
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteNames) -ne [IntPtr]::Zero } 'The sticky note did not open.'
     Invoke-AppUi $tray.Id 'StickyNoteText' 'Text' 'Bring crayons'
     Wait-For { try { (Get-Content $notesFile -Raw) -match 'Bring crayons' } catch { $false } } 'The sticky note did not keep its text.'
+    # Formatting like Windows Sticky Notes, and the list of every note.
+    Invoke-AppUi $tray.Id 'StickyNoteBold' 'Invoke'
+    Invoke-AppUi $tray.Id 'StickyNoteBullets'
+    Invoke-AppUi $tray.Id 'StickyNoteList' 'Invoke'
+    Invoke-AppUi $tray.Id 'StickyNoteListItem0'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$noteNames)) 'tool-sticky-note'
     Invoke-AppUi $tray.Id 'StickyNoteClose' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteNames) -eq [IntPtr]::Zero } 'The sticky note did not close.'

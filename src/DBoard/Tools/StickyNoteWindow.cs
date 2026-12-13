@@ -16,6 +16,9 @@ internal sealed class StickyNote
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Text { get; set; } = "";
+    /// <summary>The note with its formatting (bold, colors, lists, pictures) as RTF; empty for plain notes.</summary>
+    public string Rtf { get; set; } = "";
+    public DateTime Changed { get; set; } = DateTime.Now;
     public int Color { get; set; }
     public bool Open { get; set; } = true;
     /// <summary>Where the note was, in screen pixels (0 size: not placed yet).</summary>
@@ -53,7 +56,7 @@ public sealed partial class StickyNoteWindow : Window
     private readonly StickyNote note;
     private readonly Grid root;
     private readonly Grid strip;
-    private readonly TextBox text;
+    private readonly RichEditBox text;
     private readonly DispatcherQueueTimer saveTimer;
     private bool dragging, deleted;
     private Windows.Graphics.PointInt32 dragCursor, dragWindow;
@@ -152,12 +155,16 @@ public sealed partial class StickyNoteWindow : Window
         root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         strip = new Grid { Height = 40, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         var add = StripButton("", "NoteNew", "StickyNoteNew");
         add.HorizontalAlignment = HorizontalAlignment.Left;
         add.Click += (_, _) => NewNote();
         strip.Children.Add(add);
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var list = StripButton("\uE8FD", "NoteList", "StickyNoteList");
+        list.Flyout = NotesList();
+        right.Children.Add(list);
         var more = StripButton("", "NoteMenu", "StickyNoteMenu");
         more.Flyout = Menu();
         right.Children.Add(more);
@@ -168,24 +175,12 @@ public sealed partial class StickyNoteWindow : Window
         HookDrag(strip);
         root.Children.Add(strip);
 
-        text = new TextBox
-        {
-            Text = note.Text,
-            AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = 20,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(14, 10, 14, 10),
-            PlaceholderText = Texts.Get("NotePlaceholder"),
-            MaxLength = 20000,
-        };
-        ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
-        AutomationProperties.SetAutomationId(text, "StickyNoteText");
-        // The text box draws its own background on hover and focus: keep the note's color throughout.
-        foreach (string key in new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused" })
-            text.Resources[key] = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        text = CreateEditor();
         Grid.SetRow(text, 1);
         root.Children.Add(text);
+        var tools = CreateFormatBar();
+        Grid.SetRow(tools, 2);
+        root.Children.Add(tools);
         Content = root;
         TouchKeyboard.Attach(root, () => WinRT.Interop.WindowNative.GetWindowHandle(this));
 
@@ -193,7 +188,7 @@ public sealed partial class StickyNoteWindow : Window
         saveTimer.Interval = TimeSpan.FromMilliseconds(600);
         saveTimer.IsRepeating = false;
         saveTimer.Tick += (_, _) => Store();
-        text.TextChanged += (_, _) => { note.Text = text.Text; saveTimer.Stop(); saveTimer.Start(); };
+        text.TextChanged += (_, _) => OnEditorChanged();
         ApplyColor();
 
         double scale = Native.GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id)) / 96.0;
