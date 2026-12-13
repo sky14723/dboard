@@ -1,9 +1,9 @@
 ; Inno Setup script for DBoard. Built by CI:
-;   iscc /DAppVersion=1.0.0 /DArch=x64 /DSourceDir=..\out\win-x64 /DOutputDir=..\dist /DKoreanIsl=<path> installer\DBoard.iss
+;   iscc /DAppVersion=1.0.1 /DArch=x64 /DSourceDir=..\out\win-x64 /DOutputDir=..\dist /DKoreanIsl=<path> installer\DBoard.iss
 ; Installs per user (no admin prompt) so the built-in updater can replace files later.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 #ifndef Arch
   #define Arch "x64"

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>DBoard.Portable</RootNamespace>
+    <AssemblyName>DBoardPortable</AssemblyName>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>..\DBoard\Assets\DBoard.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- One small exe carrying the portable zip: no UI framework, Native AOT. -->
+    <SelfContained>true</SelfContained>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\DBoard\Diagnostics\ErrorDialog.cs" Link="ErrorDialog.cs" />
+    <!-- The portable folder, zipped; CI passes it in with -p:PortableZip=<path>. -->
+    <EmbeddedResource Include="$(PortableZip)" LogicalName="DBoard.zip" Condition="'$(PortableZip)' != ''" />
+  </ItemGroup>
+
+</Project>

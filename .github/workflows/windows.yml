@@ -75,33 +75,38 @@ jobs:
           [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "out/win-${{ matrix.arch }}"), (Join-Path $PWD $zip), [IO.Compression.CompressionLevel]::Optimal, $false)
           "{0}: {1:N1} MB" -f $zip, ((Get-Item $zip).Length / 1MB)
 
-      - name: Portable zip
+      - name: Portable exe
         shell: pwsh
         run: |
-          # The same files plus DBoard.portable: settings and data stay in a Data folder beside DBoard.exe.
+          # The app folder plus DBoard.portable, zipped into one exe that unpacks it beside itself and starts it.
           $portable = "out/portable-${{ matrix.arch }}"
           Copy-Item "out/win-${{ matrix.arch }}" $portable -Recurse
           Set-Content "$portable/DBoard.portable" "DBoard keeps its settings and files in the Data folder beside DBoard.exe while this file is here."
-          $zip = "dist/DBoard-$env:VERSION-win-${{ matrix.arch }}-portable.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "portable-${{ matrix.arch }}.zip"
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $portable), (Join-Path $PWD $zip), [IO.Compression.CompressionLevel]::Optimal, $false)
-          "{0}: {1:N1} MB" -f $zip, ((Get-Item $zip).Length / 1MB)
+          [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $portable), $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+          dotnet publish src/DBoard.Portable/DBoard.Portable.csproj -c Release -r win-${{ matrix.arch }} -p:Version=${{ env.VERSION }} "-p:PortableZip=$zip" -o out/portable-exe-${{ matrix.arch }}
+          if ($LASTEXITCODE -ne 0) { throw "The portable exe did not build." }
+          $exe = "dist/DBoard-$env:VERSION-win-${{ matrix.arch }}-portable.exe"
+          Copy-Item "out/portable-exe-${{ matrix.arch }}/DBoardPortable.exe" $exe
+          "{0}: {1:N1} MB" -f $exe, ((Get-Item $exe).Length / 1MB)
 
       - name: Portable smoke test
         if: matrix.arch == 'x64'
         shell: pwsh
         run: |
-          # Started from the portable folder, DBoard keeps what it writes in Data beside the exe.
-          $dir = Resolve-Path "out/portable-x64"
-          $process = Start-Process (Join-Path $dir 'DBoard.exe') -PassThru
-          $deadline = (Get-Date).AddSeconds(40)
-          while (-not (Test-Path (Join-Path $dir 'Data')) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
-          $found = Test-Path (Join-Path $dir 'Data')
-          if ($found) { Get-ChildItem (Join-Path $dir 'Data') -Recurse | Select-Object -ExpandProperty FullName }
+          # Run from an empty folder: it unpacks DBoard beside itself, starts it, and DBoard keeps its data there.
+          $dir = Join-Path $env:RUNNER_TEMP 'portable-run'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item "dist/DBoard-$env:VERSION-win-x64-portable.exe" $dir
+          Start-Process (Join-Path $dir "DBoard-$env:VERSION-win-x64-portable.exe")
+          $data = Join-Path $dir 'DBoard/Data'
+          $deadline = (Get-Date).AddSeconds(60)
+          while (-not (Test-Path $data) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 1 }
+          $found = Test-Path $data
+          Get-ChildItem $dir -Recurse -Depth 1 | Select-Object -ExpandProperty FullName
           Get-Process DBoard, DBoardUpdater -ErrorAction SilentlyContinue | Stop-Process -Force
-          Start-Sleep -Seconds 2
-          Remove-Item (Join-Path $dir 'Data') -Recurse -Force -ErrorAction SilentlyContinue
-          if (-not $found) { throw 'The portable copy did not keep its data in the Data folder beside DBoard.exe.' }
+          if (-not $found) { throw 'The portable exe did not unpack and start DBoard with its data beside it.' }
 
       - name: Installer (Inno Setup)
         shell: pwsh
@@ -128,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: DBoard-win-${{ matrix.arch }}-portable
-          path: out/portable-${{ matrix.arch }}
+          path: dist/*-portable.exe
 
       - uses: actions/upload-artifact@v7
         with:
@@ -160,6 +165,15 @@ jobs:
           merge-multiple: true
           path: dist
 
+      # The release notes written for this version (updates/notes/<version>.md at the tag), when there are some.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: updates/notes
+          path: tagged
+
+      - name: Release notes
+        run: mkdir -p notes && cp tagged/updates/notes/*.md notes/ 2>/dev/null || true
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -169,6 +183,9 @@ jobs:
           # The release may already exist when it was made on the GitHub website (that also creates the tag).
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            [ -f "notes/$ver.md" ] && gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "notes/$ver.md"
+          elif [ -f "notes/$ver.md" ]; then
+            gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "DBoard $ver" --notes-file "notes/$ver.md"
           else
             gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "DBoard $ver" --generate-notes
           fi
