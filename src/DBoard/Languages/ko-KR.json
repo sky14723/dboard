@@ -649,5 +649,8 @@
   "WirelessMicOn": "무선 마이크 켜기",
   "WirelessMicOff": "무선 마이크 끄기",
   "WirelessMicOnAir": "스피커로 나오고 있어요",
-  "WirelessMicReady": "마이크 버튼을 누르면 켜져요"
+  "WirelessMicReady": "마이크 버튼을 누르면 켜져요",
+  "Compass": "컴퍼스",
+  "CompassRadius": "반지름 (cm)",
+  "CompassHelp": "가운데 바늘을 끌면 옮겨지고, ↔ 손잡이를 끌면 벌어지거나 좁혀져요. 연필 끝을 끌면 지금 펜 색과 굵기로 원이나 호가 그려져요."
 }

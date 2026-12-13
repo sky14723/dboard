@@ -211,6 +211,13 @@ try {
     Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
     Invoke-BoardUi 'GuideSettingsMenu' 'Invoke'
     Invoke-BoardUi 'HideGuideButton' 'Invoke'
+    # The compass: its settings give the radius in centimetres.
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideMenuCompass' 'Invoke'
+    Invoke-BoardUi 'ShapeMenuTool' 'Invoke'
+    Invoke-BoardUi 'GuideSettingsMenu' 'Invoke'
+    Invoke-BoardUi 'CompassRadius'
+    Invoke-BoardUi 'HideGuideButton' 'Invoke'
     Invoke-BoardUi 'PenTool0' 'Invoke'
     Invoke-BoardUi 'name:#FF4169E1' 'Invoke'
     Invoke-BoardUi ('name:'+$english.CustomColor) 'Invoke'

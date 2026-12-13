@@ -109,7 +109,7 @@ internal sealed partial class BoardInk : IDisposable
     public void End()
     {
         // A steadied line catches up with the pen where it was lifted.
-        if (current is not null && Smoothing > 0 && current.Points.Count > 1 && Vector2.DistanceSquared(current.Points[^1], lastRaw) > .25f / (Zoom * Zoom)) current.Points.Add(lastRaw);
+        if (current is not null && current != compassStroke && Smoothing > 0 && current.Points.Count > 1 && Vector2.DistanceSquared(current.Points[^1], lastRaw) > .25f / (Zoom * Zoom)) current.Points.Add(lastRaw);
         if (current is not null) FinishStroke(current);
         current = null;
         eraseCheckpointPending = false;
@@ -131,6 +131,7 @@ internal sealed partial class BoardInk : IDisposable
     /// <summary>Straightens a finished pen stroke into a line, triangle, rectangle or ellipse when that option is on.</summary>
     private void FinishStroke(Stroke stroke)
     {
+        if (stroke == compassStroke) { compassStroke = null; return; }
         if (!ShapeRecognition || stroke.Marker || rulerEdge is not null) return;
         if (Recognize(stroke.Points) is not { } shaped) return;
         int index = strokes.IndexOf(stroke);

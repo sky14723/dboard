@@ -649,5 +649,8 @@
   "WirelessMicOn": "Turn on the wireless microphone",
   "WirelessMicOff": "Turn off the wireless microphone",
   "WirelessMicOnAir": "Playing through the speaker",
-  "WirelessMicReady": "Press the microphone to turn it on"
+  "WirelessMicReady": "Press the microphone to turn it on",
+  "Compass": "Compass",
+  "CompassRadius": "Radius (cm)",
+  "CompassHelp": "Drag the needle to move it and the ↔ knob to open or close it. Drag the pencil to draw a circle or an arc with the current pen."
 }

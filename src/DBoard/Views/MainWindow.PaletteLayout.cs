@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         var group=new StackPanel {Orientation=Orientation.Horizontal,Spacing=4,Visibility=Visibility.Collapsed};
         foreach(var kind in Enum.GetValues<BoardGuideKind>())
         {
-            var button=PaletteButton(Texts.Get(kind.ToString()));button.Content=new TextBlock {Text=kind==BoardGuideKind.Ruler?"▱":"◠",FontSize=28};
+            var button=PaletteButton(Texts.Get(kind.ToString()));button.Content=new TextBlock {Text=kind switch {BoardGuideKind.Ruler=>"▱",BoardGuideKind.Compass=>"⊙",_=>"◠"},FontSize=28};
             AutomationProperties.SetAutomationId(button,"Direct"+kind);
             button.Click+=(_,_)=>UseGuide(kind,button);group.Children.Add(button);
         }
@@ -355,6 +355,17 @@ public sealed partial class MainWindow
             };
             panel.Children.Add(correction);
             panel.Children.Add(new TextBlock {Text=Texts.Get("RulerCorrectionHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.75});
+        }
+        else if(guide.Kind==BoardGuideKind.Compass)
+        {
+            // The radius in real centimetres, like the ruler.
+            double perCm=ink.DipPerMm*10/ink.Zoom;
+            var radius=new NumberBox {Header=Texts.Get("CompassRadius"),Minimum=.5,Maximum=100,SmallChange=.5,LargeChange=1,Value=Math.Round(guide.Radius/perCm,1),
+                SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
+            AutomationProperties.SetAutomationId(radius,"CompassRadius");
+            radius.ValueChanged+=(_,_)=>{if(double.IsFinite(radius.Value)) ink.ChangeGuide(g=>g.Radius=(float)(Math.Clamp(radius.Value,.5,100)*perCm));};
+            panel.Children.Add(radius);
+            panel.Children.Add(new TextBlock {Text=Texts.Get("CompassHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.75});
         }
         else
         {

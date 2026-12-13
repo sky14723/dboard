@@ -6,7 +6,7 @@ using Microsoft.UI;
 using Windows.Foundation;
 
 namespace DBoard;
-internal enum BoardGuideKind { Ruler, Protractor }
+internal enum BoardGuideKind { Ruler, Protractor, Compass }
 internal sealed class BoardGuide
 {
     public BoardGuideKind Kind { get; init; }
@@ -18,6 +18,8 @@ internal sealed class BoardGuide
     public float LengthMm { get; set; } = 300;
     /// <summary>Ruler numbers: false = centimetres (0, 1, 2 …), true = millimetres (0, 10, 20 …).</summary>
     public bool Millimetres { get; set; }
+    /// <summary>Compass: how far the pencil is from the needle, in world units.</summary>
+    public float Radius { get; set; } = 180;
 }
 internal sealed partial class BoardInk
 {
@@ -37,7 +39,7 @@ internal sealed partial class BoardInk
 
     public void ToggleGuide(BoardGuideKind kind,float width,float height)
     {
-        Guide=Guide?.Kind==kind?null:new BoardGuide {Kind=kind,Center=ToWorld(new Vector2(width/2,height*.65f))};
+        Guide=Guide?.Kind==kind?null:new BoardGuide {Kind=kind,Center=ToWorld(new Vector2(width/2,height*(kind==BoardGuideKind.Compass?.5f:.65f))),Radius=150/Zoom};
         guideDrag=0;rulerEdge=null;Invalidate();
     }
     public void HideGuide() {Guide=null;guideDrag=0;rulerEdge=null;Invalidate();}
@@ -47,7 +49,9 @@ internal sealed partial class BoardInk
     {
         guideDrag=0;
         if(Guide is not {} guide) return false;
-        var local=GuideLocal(point);float half=GuideHalf(guide);
+        var local=GuideLocal(point);
+        if(guide.Kind==BoardGuideKind.Compass) return BeginCompass(guide,point,local);
+        float half=GuideHalf(guide);
         if(Vector2.Distance(local,new Vector2(-half-24,0))<18) {HideGuide();return true;}
         if(Vector2.Distance(local,new Vector2(half+24,0))<20) guideDrag=2;
         else if(guide.Kind==BoardGuideKind.Protractor &&
@@ -60,6 +64,7 @@ internal sealed partial class BoardInk
     private bool MoveGuideInteraction(Vector2 point)
     {
         if(guideDrag==0 || Guide is not {} guide) return false;
+        if(guideDrag>=4) {MoveCompass(guide,point);return true;}
         if(guideDrag==1) guide.Center=guideOriginalCenter+point-guideDragStart;
         else if(guideDrag==2) guide.Rotation=MathF.Round(MathF.Atan2(point.Y-guide.Center.Y,point.X-guide.Center.X)*180/MathF.PI)*MathF.PI/180;
         else
@@ -86,7 +91,112 @@ internal sealed partial class BoardInk
         local=new Vector2(Math.Clamp(local.X,-GuideHalf(guide),GuideHalf(guide)),edge);
         return Vector2.Transform(local,Matrix3x2.CreateRotation(guide.Rotation))+guide.Center;
     }
-    private void EndGuideInteraction() {guideDrag=0;rulerEdge=null;}
+    private void EndGuideInteraction() {guideDrag=0;rulerEdge=null;compassAngle=null;}
+
+    // ---- The compass: a needle that stays put and a pencil that turns around it ----
+    // Drag the needle to move it, the ↔ knob to open or close it (and turn it without drawing),
+    // and the pencil to draw a circle or an arc with the pen's color and width.
+
+    /// <summary>The pencil's angle while drawing, unwound (it can go round more than once).</summary>
+    private float? compassAngle;
+    /// <summary>The stroke being drawn by the compass: it is never straightened into a shape.</summary>
+    private Stroke? compassStroke;
+
+    private const float CompassKnob=34,CompassClose=44;
+
+    private bool BeginCompass(BoardGuide guide,Vector2 point,Vector2 local)
+    {
+        float r=guide.Radius,s=1/Zoom;
+        if(Vector2.Distance(local,new Vector2(-CompassClose*s,0))<18*s) {HideGuide();return true;}
+        if(Vector2.Distance(local,new Vector2(r+CompassKnob*s,0))<20*s) guideDrag=4;
+        else if(Vector2.Distance(local,new Vector2(r,0))<22*s)
+        {
+            guideDrag=5;
+            compassAngle=guide.Rotation;
+            if(Tool is PenTool or MarkerTool)
+            {
+                var start=guide.Center+new Vector2(MathF.Cos(guide.Rotation),MathF.Sin(guide.Rotation))*r;
+                Checkpoint();
+                current=compassStroke=new Stroke([start],Color,Width,PenStyle,Tool==MarkerTool,PenKind);
+                strokes.Add(current);
+                Touch();
+            }
+        }
+        else if(local.Length()<24*s || MathF.Abs(local.Y)<10*s && local.X>0 && local.X<r) guideDrag=1;
+        if(guideDrag==0) return false;
+        guideDragStart=point;guideOriginalCenter=guide.Center;return true;
+    }
+
+    private void MoveCompass(BoardGuide guide,Vector2 point)
+    {
+        var offset=point-guide.Center;
+        if(offset.LengthSquared()<1) return;
+        float angle=MathF.Atan2(offset.Y,offset.X);
+        if(guideDrag==4)
+        {
+            guide.Radius=Math.Clamp(offset.Length()-CompassKnob/Zoom,20/Zoom,4000);
+            guide.Rotation=angle;
+            Invalidate();return;
+        }
+        // The pencil follows the pointer round the needle; the line follows the circle in small steps.
+        float from=compassAngle??guide.Rotation;
+        float delta=angle-Wrap(from);
+        while(delta>MathF.PI) delta-=2*MathF.PI;
+        while(delta<-MathF.PI) delta+=2*MathF.PI;
+        float to=from+delta;
+        if(compassStroke is {} arc && current==arc)
+        {
+            float step=Math.Max(.01f,Math.Min(.05f,3/(guide.Radius*Zoom)));
+            int count=Math.Max(1,(int)MathF.Ceiling(MathF.Abs(delta)/step));
+            for(int i=1;i<=count;i++)
+            {
+                float a=from+delta*i/count;
+                arc.Points.Add(guide.Center+new Vector2(MathF.Cos(a),MathF.Sin(a))*guide.Radius);
+            }
+            Touch();
+        }
+        compassAngle=to;
+        guide.Rotation=Wrap(to);
+        Invalidate();
+    }
+
+    private static float Wrap(float angle)
+    {
+        angle%=2*MathF.PI;
+        return angle<-MathF.PI?angle+2*MathF.PI:angle>MathF.PI?angle-2*MathF.PI:angle;
+    }
+
+    /// <summary>Needle, arm, pencil, the ↔ knob and ×, drawn turned to the pencil's angle; the circle it would draw faintly.</summary>
+    private void DrawCompass(CanvasDrawingSession drawing,BoardGuide guide,Windows.UI.Color line)
+    {
+        float r=guide.Radius,s=1/Zoom;
+        // The whole circle, faint, around the needle (the drawing is turned, so it is drawn about the origin).
+        using(var dash=new CanvasStrokeStyle {DashStyle=CanvasDashStyle.Dash})
+            drawing.DrawCircle(Vector2.Zero,r,Windows.UI.Color.FromArgb(70,30,144,255),1.5f*s,dash);
+        // The arm, with a hinge at the top like a real compass.
+        var hinge=new Vector2(r/2,-Math.Min(r*.35f,90*s));
+        drawing.DrawLine(Vector2.Zero,hinge,Windows.UI.Color.FromArgb(230,96,106,120),7*s);
+        drawing.DrawLine(hinge,new Vector2(r,0),Windows.UI.Color.FromArgb(230,96,106,120),7*s);
+        drawing.FillCircle(hinge,9*s,Windows.UI.Color.FromArgb(255,70,78,90));
+        // The needle.
+        drawing.FillCircle(Vector2.Zero,12*s,Windows.UI.Color.FromArgb(255,70,78,90));
+        drawing.FillCircle(Vector2.Zero,4*s,Colors.White);
+        // The pencil: its point on the circle, in the pen's color.
+        drawing.FillCircle(new Vector2(r,0),12*s,Colors.White);
+        drawing.FillCircle(new Vector2(r,0),8*s,Color);
+        drawing.DrawCircle(new Vector2(r,0),12*s,line,1.5f*s);
+        // Open or close it, and take it away.
+        drawing.FillCircle(new Vector2(r+CompassKnob*s,0),16*s,Colors.White);
+        drawing.DrawCircle(new Vector2(r+CompassKnob*s,0),16*s,line,s);
+        using var format=new CanvasTextFormat {FontFamily="Segoe UI",FontSize=14*s,HorizontalAlignment=CanvasHorizontalAlignment.Center,VerticalAlignment=CanvasVerticalAlignment.Center};
+        drawing.DrawText("↔",new Rect(r+(CompassKnob-16)*s,-16*s,32*s,32*s),Colors.Black,format);
+        drawing.FillCircle(new Vector2(-CompassClose*s,0),16*s,Colors.White);
+        drawing.DrawCircle(new Vector2(-CompassClose*s,0),16*s,line,s);
+        drawing.DrawText("×",new Rect(-(CompassClose+16)*s,-16*s,32*s,32*s),Colors.Black,format);
+        // The radius, in real centimetres.
+        float cm=r/WorldPerMm/10;
+        drawing.DrawText(cm.ToString("0.0")+" cm",new Rect(r/2-50*s,6*s,100*s,24*s),line,format);
+    }
 
     /// <summary>
     /// A real-size ruler: millimetre ticks along the top edge, numbered in centimetres or millimetres.
@@ -134,6 +244,11 @@ internal sealed partial class BoardInk
             var line=Colors.DarkSlateGray;
             var fill=Windows.UI.Color.FromArgb(165,218,243,248);
             using var format=new CanvasTextFormat {FontFamily="Segoe UI",FontSize=12};
+            if(guide.Kind==BoardGuideKind.Compass)
+            {
+                DrawCompass(drawing,guide,line);
+                return;
+            }
             if(guide.Kind==BoardGuideKind.Ruler)
             {
                 DrawRuler(drawing,guide,half,line,fill);
