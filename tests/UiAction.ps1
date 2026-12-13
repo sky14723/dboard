@@ -17,7 +17,7 @@ do {
                 $parent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($candidate)
                 while($parent) {
                     $pattern=$null
-                    if($parent.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern) -and $pattern.Current.VerticallyScrollable) {$pattern.SetScrollPercent(-1,100);break}
+                    if($parent.TryGetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern,[ref]$pattern) -and $pattern.Current.VerticallyScrollable) {$pattern.SetScrollPercent(-1,$(if($pattern.Current.VerticalScrollPercent -ge 50){0}else{100}));break} # off screen above or below: try the top and the bottom in turn
                     $parent=[Windows.Automation.TreeWalker]::ControlViewWalker.GetParent($parent)
                 }
             }
