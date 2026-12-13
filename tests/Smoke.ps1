@@ -695,8 +695,18 @@ try {
     # Formatting like Windows Sticky Notes, and the list of every note.
     Invoke-AppUi $tray.Id 'StickyNoteBold' 'Invoke'
     Invoke-AppUi $tray.Id 'StickyNoteBullets'
+    # The list of every note: a window of its own, with a search box.
+    $noteListNames = Tool-Names 'NoteList'
     Invoke-AppUi $tray.Id 'StickyNoteList' 'Invoke'
-    Invoke-AppUi $tray.Id 'StickyNoteListItem0'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteListNames) -ne [IntPtr]::Zero } 'The list of notes did not open.'
+    Invoke-AppUi $tray.Id 'StickyNoteSearch' 'Text' 'crayons'
+    Start-Sleep -Milliseconds 600
+    $found = Invoke-AppUi $tray.Id 'StickyNoteListItem0' 'Read'
+    $found
+    if (-not ($found -match 'Bring crayons')) { throw "The note search did not find the note: $found" }
+    Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$noteListNames)) 'tool-sticky-note-list'
+    Invoke-AppUi $tray.Id 'StickyNoteListClose' 'Invoke'
+    Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteListNames) -eq [IntPtr]::Zero } 'The list of notes did not close.'
     Save-WindowPicture ([DBoardWindowProbe]::Find($tray.Id,$noteNames)) 'tool-sticky-note'
     Invoke-AppUi $tray.Id 'StickyNoteClose' 'Invoke'
     Wait-For { [DBoardWindowProbe]::Find($tray.Id,$noteNames) -eq [IntPtr]::Zero } 'The sticky note did not close.'

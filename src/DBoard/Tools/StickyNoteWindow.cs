@@ -39,7 +39,7 @@ internal partial class StickyNoteJsonContext : JsonSerializerContext { }
 public sealed partial class StickyNoteWindow : Window
 {
     /// <summary>Note colors as Windows Sticky Notes has them: body, top strip.</summary>
-    private static readonly (Color Body, Color Strip, string Key)[] Colors =
+    internal static readonly (Color Body, Color Strip, string Key)[] Colors =
     [
         (Color.FromArgb(255, 255, 247, 209), Color.FromArgb(255, 255, 235, 129), "NoteYellow"),
         (Color.FromArgb(255, 228, 249, 224), Color.FromArgb(255, 196, 238, 186), "NoteGreen"),
@@ -60,17 +60,15 @@ public sealed partial class StickyNoteWindow : Window
     /// <summary>The colors in the menu's order: light ones by hue, then the dark ones.</summary>
     private static readonly int[] ColorOrder = [0, 7, 8, 2, 9, 1, 10, 4, 3, 11, 5, 6, 12];
 
-    private static bool IsDark(int color) => Colors[Math.Clamp(color, 0, Colors.Length - 1)].Key is "NoteCharcoal" or "NoteNavy";
+    internal static bool IsDark(int color) => Colors[Math.Clamp(color, 0, Colors.Length - 1)].Key is "NoteCharcoal" or "NoteNavy";
 
     private static string DataFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DBoard", "notes.json");
-    private static readonly Dictionary<string, StickyNoteWindow> openNotes = [];
+    internal static readonly Dictionary<string, StickyNoteWindow> openNotes = [];
 
     private readonly StickyNote note;
     private readonly Grid root;
     private readonly Grid strip;
     private readonly RichEditBox text;
-    private readonly Button listButton;
-    private readonly Flyout listFlyout;
     private readonly DispatcherQueueTimer saveTimer;
     private bool dragging, deleted;
     private Windows.Graphics.PointInt32 dragCursor, dragWindow;
@@ -98,7 +96,7 @@ public sealed partial class StickyNoteWindow : Window
         foreach (var n in shown) Show(n, false);
     }
 
-    private static void Show(StickyNote n, bool onTop)
+    internal static void Show(StickyNote n, bool onTop)
     {
         if (!openNotes.TryGetValue(n.Id, out var window))
         {
@@ -111,7 +109,7 @@ public sealed partial class StickyNoteWindow : Window
         window.Activate();
     }
 
-    private static List<StickyNote> Load()
+    internal static List<StickyNote> Load()
     {
         try
         {
@@ -126,7 +124,7 @@ public sealed partial class StickyNoteWindow : Window
         return [];
     }
 
-    private static void Save(List<StickyNote> notes)
+    internal static void Save(List<StickyNote> notes)
     {
         try
         {
@@ -134,11 +132,28 @@ public sealed partial class StickyNoteWindow : Window
             string temp = DataFile + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(notes, StickyNoteJsonContext.Default.ListStickyNote));
             File.Move(temp, DataFile, true);
+            StickyNoteListWindow.Refresh();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             CrashLog.Append(Guid.Empty, "Sticky notes", error.ToString());
         }
+    }
+
+    /// <summary>Takes the note out of the file and closes it.</summary>
+    internal void Delete()
+    {
+        deleted = true;
+        Store();
+        Close();
+    }
+
+    /// <summary>The window with every note, this note's newest text saved first.</summary>
+    private void ShowList()
+    {
+        saveTimer.Stop();
+        Store();
+        StickyNoteListWindow.Open(AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: true });
     }
 
     /// <summary>Writes this note into the file, keeping the other notes as they are there.</summary>
@@ -176,8 +191,8 @@ public sealed partial class StickyNoteWindow : Window
         add.Click += (_, _) => NewNote();
         strip.Children.Add(add);
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        listButton = StripButton("\uE8FD", "NoteList", "StickyNoteList");
-        listButton.Flyout = listFlyout = NotesList();
+        var listButton = StripButton("\uE8FD", "NoteList", "StickyNoteList");
+        listButton.Click += (_, _) => ShowList();
         right.Children.Add(listButton);
         var more = StripButton("", "NoteMenu", "StickyNoteMenu");
         more.Flyout = Menu();
@@ -253,10 +268,15 @@ public sealed partial class StickyNoteWindow : Window
         root.Background = new SolidColorBrush(body);
         root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         strip.Background = new SolidColorBrush(stripColor);
-        text.Foreground = new SolidColorBrush(dark ? Microsoft.UI.Colors.White : Color.FromArgb(255, 30, 30, 30));
+        // One brush for every state of the box: the box paints its whole text in its Foreground whenever that changes
+        // (hover, focus, a flyout taking the focus), which wiped the colors chosen for words.
+        var ink = new SolidColorBrush(dark ? Microsoft.UI.Colors.White : Color.FromArgb(255, 30, 30, 30));
+        foreach (string key in new[] { "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused", "TextControlForegroundDisabled" })
+            text.Resources[key] = ink;
+        text.Foreground = ink;
     }
 
-    private static Button StripButton(string glyph, string key, string id)
+    internal static Button StripButton(string glyph, string key, string id)
     {
         var button = new Button
         {
@@ -303,15 +323,13 @@ public sealed partial class StickyNoteWindow : Window
         saveText.Click += async (_, _) => { flyout.Hide(); await SaveTextAsync(); };
         var showList = new Button { Content = Texts.Get("NoteList"), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(showList, "StickyNoteMenuList");
-        showList.Click += (_, _) => { flyout.Hide(); listFlyout.ShowAt(listButton); };
+        showList.Click += (_, _) => { flyout.Hide(); ShowList(); };
         var delete = new Button { Content = Texts.Get("NoteDelete"), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(delete, "StickyNoteDelete");
         delete.Click += (_, _) =>
         {
             flyout.Hide();
-            deleted = true;
-            Store();
-            Close();
+            Delete();
         };
         flyout.Content = new StackPanel { Spacing = 8, Children = { colors, saveText, showList, delete } };
         return flyout;
