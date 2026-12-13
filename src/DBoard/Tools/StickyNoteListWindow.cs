@@ -70,6 +70,11 @@ public sealed partial class StickyNoteListWindow : Window
         add.HorizontalAlignment = HorizontalAlignment.Left;
         add.Click += (_, _) => NewNote();
         strip.Children.Add(add);
+        var openFile = StickyNoteWindow.StripButton("\uE8E5", "NoteOpenFile", "StickyNoteListOpenFile");
+        openFile.Margin = new Thickness(44, 0, 0, 0);
+        openFile.HorizontalAlignment = HorizontalAlignment.Left;
+        openFile.Click += async (_, _) => await StickyNoteWindow.OpenFileAsync(AppWindow, OnTop);
+        strip.Children.Add(openFile);
         var close = StickyNoteWindow.StripButton("", "CloseTool", "StickyNoteListClose");
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.Click += (_, _) => Close();

@@ -359,6 +359,110 @@ public sealed partial class StickyNoteWindow
         return string.Join("\r\n", lines);
     }
 
+    // ---- Opening a file ----
+
+    /// <summary>"Open a note": a .txt or .md file becomes a new note (Markdown with its formatting).</summary>
+    internal static async Task OpenFileAsync(AppWindow owner, bool onTop)
+    {
+        try
+        {
+            var picker = new FileOpenPicker(owner.Id);
+            picker.FileTypeFilter.Add(".txt");
+            picker.FileTypeFilter.Add(".md");
+            var file = await picker.PickSingleFileAsync();
+            if (file is null) return;
+            if (new FileInfo(file.Path).Length > 2 * 1024 * 1024) return;
+            string content = await File.ReadAllTextAsync(file.Path);
+            bool markdown = string.Equals(Path.GetExtension(file.Path), ".md", StringComparison.OrdinalIgnoreCase);
+            var fresh = new StickyNote { Text = content.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n").TrimEnd() };
+            var notes = Load();
+            notes.Add(fresh);
+            Save(notes);
+            Show(fresh, onTop);
+            if (openNotes.TryGetValue(fresh.Id, out var window)) window.Fill(content, markdown);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            CrashLog.Append(Guid.Empty, "Sticky notes", error.ToString());
+        }
+    }
+
+    private static readonly Regex InlineMarkdown = new(@"\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|<u>(.+?)</u>|(?<![\w*])\*([^*]+?)\*(?!\*)|(?<![\w_])_([^_]+?)_(?![\w_])");
+
+    /// <summary>Puts the file's text in the box; Markdown marks become the formatting they stand for.</summary>
+    private void Fill(string content, bool markdown)
+    {
+        var lines = content.Replace("\r\n", "\n").Replace('\r', '\n').TrimEnd('\n').Split('\n');
+        var plain = new System.Text.StringBuilder();
+        var runs = new List<(int Start, int Length, int Kind)>(); // 0 bold, 1 italic, 2 strike, 3 underline
+        var paragraphs = new List<(int Start, string Kind)>();
+        foreach (string raw in lines)
+        {
+            int lineStart = plain.Length;
+            string line = raw;
+            if (markdown)
+            {
+                var head = Regex.Match(line, @"^(#{1,3}|[-*+]|\d+[.)]|>) ");
+                if (head.Success)
+                {
+                    string mark = head.Groups[1].Value;
+                    paragraphs.Add((lineStart, mark.StartsWith('#') ? mark : mark == ">" ? ">" : char.IsDigit(mark[0]) ? "1" : "-"));
+                    line = line[head.Length..];
+                }
+                int at = 0;
+                foreach (Match match in InlineMarkdown.Matches(line))
+                {
+                    plain.Append(line, at, match.Index - at);
+                    int group = Enumerable.Range(1, 6).First(g => match.Groups[g].Success);
+                    string inner = match.Groups[group].Value;
+                    runs.Add((plain.Length, inner.Length, group switch { 1 or 2 => 0, 3 => 2, 4 => 3, _ => 1 }));
+                    plain.Append(inner);
+                    at = match.Index + match.Length;
+                }
+                plain.Append(line, at, line.Length - at);
+            }
+            else plain.Append(line);
+            plain.Append('\r');
+        }
+        loading = true;
+        try
+        {
+            var document = text.Document;
+            document.SetText(TextSetOptions.None, plain.ToString().TrimEnd('\r'));
+            foreach (var (start, length, kind) in runs)
+            {
+                var format = document.GetRange(start, start + length).CharacterFormat;
+                if (kind == 0) format.Bold = FormatEffect.On;
+                else if (kind == 1) format.Italic = FormatEffect.On;
+                else if (kind == 2) format.Strikethrough = FormatEffect.On;
+                else format.Underline = UnderlineType.Single;
+            }
+            foreach (var (start, kind) in paragraphs)
+            {
+                var paragraph = document.GetRange(start, start);
+                paragraph.Expand(TextRangeUnit.Paragraph);
+                if (kind.StartsWith('#'))
+                {
+                    paragraph.CharacterFormat.Bold = FormatEffect.On;
+                    paragraph.CharacterFormat.Size = kind.Length == 1 ? 30 : kind.Length == 2 ? 25 : 22;
+                }
+                else if (kind == ">")
+                {
+                    paragraph.ParagraphFormat.SetIndents(0, 24, 0);
+                    paragraph.CharacterFormat.ForegroundColor = Color.FromArgb(255, 110, 110, 110);
+                }
+                else paragraph.ParagraphFormat.ListType = kind == "1" ? MarkerType.Arabic : MarkerType.Bullet;
+            }
+            document.Selection.SetRange(0, 0);
+        }
+        catch (Exception error) when (error is ArgumentException or System.Runtime.InteropServices.COMException)
+        {
+            CrashLog.Append(Guid.Empty, "Sticky notes", error.ToString());
+        }
+        finally { loading = false; }
+        OnEditorChanged();
+    }
+
     // ---- Markdown as you type ----
 
     private static readonly (Regex Pattern, Action<ITextCharacterFormat> Apply)[] InlineMarks =

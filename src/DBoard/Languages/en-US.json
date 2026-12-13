@@ -631,5 +631,6 @@
   "NoteAlign": "Alignment",
   "NoteAlignLeft": "Align left",
   "NoteAlignRight": "Align right",
-  "NoteAlignJustify": "Justify"
+  "NoteAlignJustify": "Justify",
+  "NoteOpenFile": "Open a note file"
 }

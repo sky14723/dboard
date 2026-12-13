@@ -332,7 +332,10 @@ public sealed partial class StickyNoteWindow : Window
             flyout.Hide();
             Delete();
         };
-        flyout.Content = new StackPanel { Spacing = 8, Children = { colors, saveText, showList, delete } };
+        var openFile = new Button { Content = Texts.Get("NoteOpenFile"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(openFile, "StickyNoteOpenFile");
+        openFile.Click += async (_, _) => { flyout.Hide(); await OpenFileAsync(AppWindow, AppWindow.Presenter is OverlappedPresenter { IsAlwaysOnTop: true }); };
+        flyout.Content = new StackPanel { Spacing = 8, Children = { colors, saveText, openFile, showList, delete } };
         return flyout;
     }
 

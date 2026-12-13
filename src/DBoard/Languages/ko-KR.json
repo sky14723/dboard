@@ -631,5 +631,6 @@
   "NoteAlign": "정렬",
   "NoteAlignLeft": "왼쪽 정렬",
   "NoteAlignRight": "오른쪽 정렬",
-  "NoteAlignJustify": "양쪽 정렬"
+  "NoteAlignJustify": "양쪽 정렬",
+  "NoteOpenFile": "메모 불러오기"
 }
