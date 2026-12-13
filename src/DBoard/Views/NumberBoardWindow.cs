@@ -90,7 +90,8 @@ internal sealed class NumberBoardTool : ClassTool
     private Microsoft.UI.Xaml.Media.Imaging.BitmapImage? magnetPicture;
     // One brush for every magnet, made once: a new brush per redraw made the pictures blink.
     private ImageBrush? magnetBrush;
-    private TextBlock count = null!;
+    /// <summary>The boards' tabs, where the "placed magnets" count used to be (its numbers stay readable for screen readers).</summary>
+    private ScrollViewer count = null!;
     private Button clear = null!;
     private StackPanel legend = null!;
     private readonly List<Magnet> magnets = [];
@@ -115,15 +116,15 @@ internal sealed class NumberBoardTool : ClassTool
         EnsureBoards();
         var root = new Grid { Padding = new Thickness(16, 4, 16, 16), RowSpacing = 10 };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
 
         var top = new Grid { ColumnSpacing = 8 };
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new ColumnDefinition());
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        count = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        count = new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled, VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetAutomationId(count, "NumberBoardCount");
         top.Children.Add(count);
         legend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -167,11 +168,7 @@ internal sealed class NumberBoardTool : ClassTool
         };
         ToolTipService.SetToolTip(frame, Texts.Get("NumberBoardHelp"));
         board.SizeChanged += (_, _) => Arrange();
-        Grid.SetRow(frame, 2);
-        tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var tabScroller = new ScrollViewer { Content = tabs, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled };
-        Grid.SetRow(tabScroller, 1);
-        root.Children.Add(tabScroller);
+        Grid.SetRow(frame, 1);
         root.Children.Add(frame);
 
         ShowTabs();
@@ -408,7 +405,7 @@ internal sealed class NumberBoardTool : ClassTool
             if (isOn) on++;
             Draw(magnet, isOn);
         }
-        count.Text = Texts.Format("NumberBoardCount", on, magnets.Count);
+        AutomationProperties.SetName(count, Texts.Format("NumberBoardCount", on, magnets.Count));
         clear.Content = Texts.Get(undo is null ? "NumberBoardClear" : "NumberBoardUndo");
         clear.IsEnabled = undo is not null || on > 0;
     }
