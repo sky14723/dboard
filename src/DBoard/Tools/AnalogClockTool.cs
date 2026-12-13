@@ -44,11 +44,11 @@ internal sealed class AnalogClockTool : ClassTool
     {
         this.practice = practice;
         learning = practice;
-        if (practice) { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; }
+        if (practice) { var now = DateTime.Now; learnMinutes = now.Hour * 60 + now.Minute; }
     }
 
     public override string TitleKey => practice ? "ClockLearn" : "AnalogClock";
-    public override Windows.Foundation.Size DesignSize => new(460, 620);
+    public override Windows.Foundation.Size DesignSize => practice ? new(540, 680) : new(460, 620);
 
     public override FrameworkElement Build(ToolWindow window)
     {
@@ -96,11 +96,11 @@ internal sealed class AnalogClockTool : ClassTool
         foreach (var (label, id, minutes) in new[] { ("−1" + Texts.Get("AnalogClockHourUnit"), "AnalogClockHourBack", -60), ("−5" + Texts.Get("AnalogClockMinuteUnit"), "AnalogClockBack", -5), ("+5" + Texts.Get("AnalogClockMinuteUnit"), "AnalogClockForward", 5), ("+1" + Texts.Get("AnalogClockHourUnit"), "AnalogClockHourForward", 60) })
         {
             int step = minutes;
-            turnRow.Children.Add(ToolWindow.CardButton(label, id, () => { learnMinutes = ((learnMinutes + step) % 720 + 720) % 720; ShowTime(); }, 15));
+            turnRow.Children.Add(ToolWindow.CardButton(label, id, () => { learnMinutes = ((learnMinutes + step) % 1440 + 1440) % 1440; ShowTime(); }, 15));
         }
         answerButton = ToolWindow.CardButton(Texts.Get("AnalogClockAnswer"), "AnalogClockAnswer", () => { answerShown = !answerShown; ShowButton(); ShowTime(); }, 15);
         answerRow.Children.Add(answerButton);
-        answerRow.Children.Add(ToolWindow.CardButton(Texts.Get("AnalogClockNow"), "AnalogClockNow", () => { var now = DateTime.Now; learnMinutes = now.Hour % 12 * 60 + now.Minute; learnSeconds = now.Second; ShowTime(); }, 15));
+        answerRow.Children.Add(ToolWindow.CardButton(Texts.Get("AnalogClockNow"), "AnalogClockNow", () => { var now = DateTime.Now; learnMinutes = now.Hour * 60 + now.Minute; learnSeconds = now.Second; ShowTime(); }, 15));
         // The second hand: shown, turned like the others, and read out.
         practiceSeconds = ToolSettings.Int("ClockLearnSeconds", 0) != 0;
         practiceSecondsButton = ToolWindow.CardButton(Texts.Get("AnalogClockSeconds"), "AnalogClockLearnSeconds", () =>
@@ -111,6 +111,8 @@ internal sealed class AnalogClockTool : ClassTool
             ShowTime();
         }, 15);
         answerRow.Children.Add(practiceSecondsButton);
+        // Morning or afternoon: the same hands, 12 hours apart; the 24-hour time is read out too.
+        turnRow.Children.Insert(0, ToolWindow.CardButton(Texts.Get("AnalogClockAmPm"), "AnalogClockAmPm", () => { learnMinutes = (learnMinutes + 720) % 1440; ShowTime(); }, 15));
         Grid.SetRow(learnRow, 3);
         root.Children.Add(learnRow);
         ShowButton();
@@ -143,6 +145,11 @@ internal sealed class AnalogClockTool : ClassTool
         return minute == 0 ? Texts.Format("AnalogClockOClock", hour) : Texts.Format("AnalogClockTime", hour, minute.ToString("00", System.Globalization.CultureInfo.InvariantCulture), minute);
     }
 
+    /// <summary>The same time on the 24-hour clock: "13시 12분" (with seconds when the second hand is on).</summary>
+    private string Spoken24() => practiceSeconds
+        ? Texts.Format("AnalogClockTimeSeconds", learnMinutes / 60, learnMinutes % 60, learnSeconds)
+        : Texts.Format("AnalogClock24", learnMinutes / 60, learnMinutes % 60);
+
     private string SpokenNow() => practiceSeconds
         ? Texts.Format("AnalogClockTimeSeconds", learnMinutes / 60 % 12 == 0 ? 12 : learnMinutes / 60 % 12, learnMinutes % 60, learnSeconds)
         : Spoken(learnMinutes);
@@ -152,12 +159,20 @@ internal sealed class AnalogClockTool : ClassTool
         shownSecond = -1;
         if (learning && date is not null)
         {
-            date.Text = answerShown ? SpokenNow() : "?";
+            date.Inlines.Clear();
+            if (answerShown)
+            {
+                date.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Texts.Get(learnMinutes < 720 ? "AnalogClockAm" : "AnalogClockPm") + " " + SpokenNow() });
+                date.Inlines.Add(new Microsoft.UI.Xaml.Documents.LineBreak());
+                date.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = Spoken24(), FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Normal });
+            }
+            else date.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = "?" });
+            date.TextAlignment = TextAlignment.Center;
             date.FontSize = 34;
             date.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             date.Opacity = 1;
             if (face is not null) AutomationProperties.SetName(face, SpokenNow());
-            AutomationProperties.SetItemStatus(date, SpokenNow());
+            AutomationProperties.SetItemStatus(date, SpokenNow() + " / " + Spoken24());
             face?.Invalidate();
         }
         else if (date is not null)
@@ -204,7 +219,7 @@ internal sealed class AnalogClockTool : ClassTool
         double distance = Math.Sqrt(Math.Pow(point.X - face.ActualWidth / 2, 2) + Math.Pow(point.Y - face.ActualHeight / 2, 2));
         if (distance > radius) return 0;
         double angle = AngleOf(point);
-        double hour = Apart(angle, learnMinutes / 2.0), minute = Apart(angle, learnMinutes % 60 * 6);
+        double hour = Apart(angle, learnMinutes % 720 / 2.0), minute = Apart(angle, learnMinutes % 60 * 6);
         double second = practiceSeconds ? Apart(angle, learnSeconds * 6) : double.MaxValue;
         if (distance < radius * .55 && hour < 30) return 1;
         if (second < minute && second + 10 < hour) return 3;
@@ -224,8 +239,8 @@ internal sealed class AnalogClockTool : ClassTool
             else if (step < -30) step += 60;
             if (step == 0) return;
             int total = learnSeconds + step;
-            if (total >= 60) learnMinutes = (learnMinutes + 1) % 720;
-            else if (total < 0) learnMinutes = (learnMinutes + 719) % 720;
+            if (total >= 60) learnMinutes = (learnMinutes + 1) % 1440;
+            else if (total < 0) learnMinutes = (learnMinutes + 1439) % 1440;
             learnSeconds = (total % 60 + 60) % 60;
             ShowTime();
             return;
@@ -241,12 +256,12 @@ internal sealed class AnalogClockTool : ClassTool
         else
         {
             int target = (int)Math.Round(angle * 2) % 720;
-            delta = target - learnMinutes;
+            delta = target - learnMinutes % 720;
             if (delta > 360) delta -= 720;
             else if (delta < -360) delta += 720;
         }
         if (delta == 0) return;
-        learnMinutes = ((learnMinutes + delta) % 720 + 720) % 720;
+        learnMinutes = ((learnMinutes + delta) % 1440 + 1440) % 1440;
         ShowTime();
     }
 

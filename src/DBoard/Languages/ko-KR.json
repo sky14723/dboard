@@ -657,5 +657,9 @@
   "NoteSavedNoPictures": "저장했어요. 마크다운(.md)에 서식은 모두 담겼지만 사진은 저장되지 않아요.",
   "NoteSavedNoColors": "저장했어요. 마크다운(.md)에 서식은 담겼지만 글자 색은 저장되지 않아요.",
   "NoteSavedNoPicturesColors": "저장했어요. 마크다운(.md)에 서식은 담겼지만 사진과 글자 색은 저장되지 않아요.",
-  "AnalogClockTimeSeconds": "{0}시 {1}분 {2}초"
+  "AnalogClockTimeSeconds": "{0}시 {1}분 {2}초",
+  "AnalogClockAmPm": "오전/오후",
+  "AnalogClockAm": "오전",
+  "AnalogClockPm": "오후",
+  "AnalogClock24": "{0}시 {1}분"
 }
