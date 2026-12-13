@@ -87,6 +87,7 @@ internal sealed class TrayHost : IDisposable
         // The updater replaces this exe: take the icon out of the notification area before leaving.
         Update.UpdateService.ExitingForUpdate = () => { closing = true; penTimer.Stop(); pen?.Dispose(); pen = null; icon.Dispose(); };
         Listen();
+        ToolLayer.Start();
         try
         {
             pen = new FloatingPen();

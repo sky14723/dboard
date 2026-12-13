@@ -51,7 +51,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetAutomationId(textEditor,"BoardTextEditor");
             var editor=textEditor;
             editor.TextChanged+=(_,_)=>ink.UpdateSelectedShape(s=>s.Text=editor.Text);panel.Children.Add(editor);
-            var keyboard=new Button {Content=Texts.Get("TouchKeyboard")};
+            var keyboard=new Button {Content=Texts.Get("TouchKeyboard"),AllowFocusOnInteraction=false}; // the text box keeps the focus for the keys
             keyboard.Click+=(_,_)=>ShowTouchKeyboard(editor);panel.Children.Add(keyboard);
             var fontSize=new NumberBox {Header=Texts.Get("TextSize"),Minimum=8,Maximum=200,Value=textShape.FontSize,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
             fontSize.ValueChanged+=(_,_)=>{if(double.IsFinite(fontSize.Value)) ink.UpdateSelectedShape(s=>s.FontSize=(float)fontSize.Value);};panel.Children.Add(fontSize);

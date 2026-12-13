@@ -54,6 +54,9 @@ internal static unsafe partial class TouchKeyboard
     {
         bool asked = !automatic;
         automatic = false;
+        // The keys go to the window in front: make sure that is the one with the text box (the board over the
+        // screen or a tool window may have been in front).
+        if (window != 0) SetForegroundWindow(window);
         try
         {
             if (Windows.UI.ViewManagement.InputPaneInterop.GetForWindow(window).TryShow()) return;
@@ -101,4 +104,5 @@ internal static unsafe partial class TouchKeyboard
     [LibraryImport("ole32.dll")] private static partial int CoCreateInstance(Guid* clsid, nint outer, uint context, Guid* iid, out nint instance);
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)] private static partial nint FindWindowW(string? className, string? windowName);
     [LibraryImport("user32.dll")] private static partial nint GetDesktopWindow();
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetForegroundWindow(nint window);
 }
