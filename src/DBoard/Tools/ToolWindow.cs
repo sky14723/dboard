@@ -57,6 +57,15 @@ public sealed partial class ToolWindow : Window
         if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = onTop;
         window.AppWindow.Show();
         window.Activate();
+        if (onTop) ToolLayer.Lift(WinRT.Interop.WindowNative.GetWindowHandle(window));
+    }
+
+    /// <summary>Lifts the open on-top tool windows over the board again (it is always on top over the screen too).</summary>
+    internal static void LiftAll()
+    {
+        foreach (var window in open.Values)
+            if (window.AppWindow is { IsVisible: true, Presenter: OverlappedPresenter { IsAlwaysOnTop: true } })
+                ToolLayer.Lift(WinRT.Interop.WindowNative.GetWindowHandle(window));
     }
 
     private ClassTool tool;
@@ -342,10 +351,11 @@ internal static class ClassTools
 
     public static void Run(byte command) => All[command - FirstCommand].Open(true);
 
-    /// <summary>Opens a tool by its id, as from the start window or the tray (not on top).</summary>
+    /// <summary>Opens a tool by its id, as from the start window or the tray: on top, so a board opened later does
+    /// not hide it (D-days and sticky notes keep their own pin).</summary>
     public static void Open(string id)
     {
         foreach (var tool in All)
-            if (tool.Id == id) { tool.Open(false); return; }
+            if (tool.Id == id) { tool.Open(id is not ("DDay" or "StickyNotes")); return; }
     }
 }
