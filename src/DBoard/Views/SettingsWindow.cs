@@ -96,7 +96,9 @@ internal sealed partial class SettingsWindow : Window
         AutomationProperties.SetAutomationId(startDDays, "SettingsStartDDays");
         var startNotes = new CheckBox { Content = Texts.Get("AutoStartNotes"), IsChecked = AutoStart.OpenNotes, Margin = new Thickness(28, -12, 0, 0) };
         AutomationProperties.SetAutomationId(startNotes, "SettingsStartNotes");
-        void ShowStartup() => startHidden.IsEnabled = startDDays.IsEnabled = startNotes.IsEnabled = autoStart.IsChecked == true;
+        var startCalendar = new CheckBox { Content = Texts.Get("AutoStartCalendar"), IsChecked = AutoStart.OpenCalendar, Margin = new Thickness(28, -12, 0, 0) };
+        AutomationProperties.SetAutomationId(startCalendar, "SettingsStartCalendar");
+        void ShowStartup() => startHidden.IsEnabled = startDDays.IsEnabled = startNotes.IsEnabled = startCalendar.IsEnabled = autoStart.IsChecked == true;
         // Checked/Unchecked rather than Click: a touch, a click and UI automation all come through here.
         void OnAutoStart(object sender, RoutedEventArgs e)
         {
@@ -112,11 +114,14 @@ internal sealed partial class SettingsWindow : Window
         startDDays.Unchecked += (_, _) => AutoStart.OpenDDays = false;
         startNotes.Checked += (_, _) => AutoStart.OpenNotes = true;
         startNotes.Unchecked += (_, _) => AutoStart.OpenNotes = false;
+        startCalendar.Checked += (_, _) => AutoStart.OpenCalendar = true;
+        startCalendar.Unchecked += (_, _) => AutoStart.OpenCalendar = false;
         ShowStartup();
         panel.Children.Add(autoStart);
         panel.Children.Add(startHidden);
         panel.Children.Add(startDDays);
         panel.Children.Add(startNotes);
+        panel.Children.Add(startCalendar);
 
         var sendOpens = new CheckBox { Content = Texts.Get("CameraSendOpensBoard"), IsChecked = MainWindow.SendOpensBoard };
         AutomationProperties.SetAutomationId(sendOpens, "SettingsCameraSendOpensBoard");

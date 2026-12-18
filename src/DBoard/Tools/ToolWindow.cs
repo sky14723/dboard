@@ -322,6 +322,7 @@ internal static class ClassTools
         ("MathTools", "\uE8EF", "MathTools", onTop => ToolWindow.Open("MathTools", () => new MathTool(), onTop)),
         ("ClockLearn", "\uE916", "ClockLearn", onTop => ToolWindow.Open("ClockLearn", () => new AnalogClockTool(practice: true), onTop)),
         ("WirelessMic", "\uE7F5", "WirelessMic", WirelessMicTool.Open),
+        ("Calendar", "\uE8BF", "Calendar", CalendarWindow.Open),
     ];
 
     /// <summary>One clock window with three tabs: digital, analog, world time.</summary>
@@ -335,8 +336,8 @@ internal static class ClassTools
     /// <summary>Kept only for their old commands: the menus show the clock instead.</summary>
     public static bool Hidden(string id) => id is "AnalogClock" or "WorldClock";
 
-    /// <summary>Tools for the teacher's own day rather than for the lesson: D-days, sticky notes, the clock.</summary>
-    public static bool IsWork(string id) => id is "DDay" or "StickyNotes" or "Clock";
+    /// <summary>Tools for the teacher's own day rather than for the lesson: D-days, sticky notes, the clock, the calendar.</summary>
+    public static bool IsWork(string id) => id is "DDay" or "StickyNotes" or "Clock" or "Calendar";
 
     public static bool IsCommand(byte command) => command >= FirstCommand && command < FirstCommand + All.Length;
 
