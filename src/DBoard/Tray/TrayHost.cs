@@ -72,6 +72,7 @@ internal sealed class TrayHost : IDisposable
             (Texts.Get("DDay"), true, () => ClassTools.Open("DDay")),
             (Texts.Get("StickyNotes"), true, () => ClassTools.Open("StickyNotes")),
             (Texts.Get("Clock"), true, () => ClassTools.Open("Clock")),
+            (Texts.Get("Calendar"), true, () => ClassTools.Open("Calendar")),
             (null, false, null),
             (Texts.Get("AppSettings"), true, SettingsWindow.Open),
             (Texts.Get("Exit"), true, () => _ = ExitAsync())
@@ -104,6 +105,7 @@ internal sealed class TrayHost : IDisposable
         if (!startup || !AutoStart.HideLauncher) ShowLauncher();
         if (startup && AutoStart.OpenDDays) DDayWindow.OpenSaved();
         if (startup && AutoStart.OpenNotes) StickyNoteWindow.OpenSaved();
+        if (startup && AutoStart.OpenCalendar) CalendarWindow.OpenSaved();
     }
 
     /// <summary>The pen button shows while the digital board is closed or hidden; it follows the chosen monitor.</summary>

@@ -57,6 +57,13 @@ internal static class AutoStart
         set => ToolSettings.Set("StartupNotes", value ? 1 : 0);
     }
 
+    /// <summary>The calendar widget comes back on the desktop (if it was left open).</summary>
+    public static bool OpenCalendar
+    {
+        get => ToolSettings.Int("StartupCalendar", 1) != 0;
+        set => ToolSettings.Set("StartupCalendar", value ? 1 : 0);
+    }
+
     /// <summary>The installed exe moved (an update into another folder): the entry follows it.</summary>
     public static void Refresh()
     {
